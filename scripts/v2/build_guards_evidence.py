@@ -52,6 +52,26 @@ def stale_day():
     return datetime.fromtimestamp(int(r[194:258], 16), timezone.utc).strftime("%Y-%m-%d")
 
 
+def load_broadcast(path):
+    """A Foundry broadcast record's transactions, each with the hash that was really mined for it.
+
+    Foundry can store the hashes of a run in the wrong order (seen on BSC Testnet on 2026-12-10), so every
+    transaction is matched again with a receipt of the same run by sender and nonce."""
+    rec = json.load(open(path))
+    mined = {}
+    for r in rec.get("receipts", []):
+        t = chain("eth_getTransactionByHash", r["transactionHash"])
+        mined[(t["from"].lower(), int(t["nonce"], 16))] = (r["transactionHash"], t["input"][:10])
+    txs = rec["transactions"]
+    for t in txs:
+        key = (t["transaction"]["from"].lower(), int(t["transaction"]["nonce"], 16))
+        if key in mined:
+            h, sel = mined[key]
+            assert (t["transaction"].get("input") or "0x")[:10] == sel, f"{path}: nonce {key[1]} has another call on-chain"
+            t["hash"] = h
+    return txs
+
+
 def att_last():
     return "A14" if OPBNB else "A13"
 
@@ -62,12 +82,12 @@ def main():
     delay = f"{dep['delay'] // 60}-minute" if dep["delay"] < 3600 else f"{dep['delay'] // 3600}-hour"
     run = json.load(open(f"{D}/epk-guards-run.json"))
     cid = NET["chainId"]
-    deploy_txs = json.load(open(f"broadcast/DeployGuardDemo.s.sol/{cid}/run-latest.json"))["transactions"]
-    allowed_txs = json.load(open(f"broadcast/RunGuardDemo.s.sol/{cid}/allowed-latest.json"))["transactions"]
+    deploy_txs = load_broadcast(f"broadcast/DeployGuardDemo.s.sol/{cid}/run-latest.json")
+    allowed_txs = load_broadcast(f"broadcast/RunGuardDemo.s.sol/{cid}/allowed-latest.json")
     control_path = f"broadcast/RunGuardDemo.s.sol/{cid}/control-latest.json"
     # the plain-wallet control trade is only run when the real WBNB/BUSD pool is mispriced (BSC Testnet)
-    control_tx = None if OPBNB or not os.path.exists(control_path) else json.load(open(control_path))["transactions"][0]
-    block_tx = json.load(open(f"broadcast/RunGuardDemo.s.sol/{cid}/blockSupplier-latest.json"))["transactions"][0]
+    control_tx = None if OPBNB or not os.path.exists(control_path) else load_broadcast(control_path)[0]
+    block_tx = load_broadcast(f"broadcast/RunGuardDemo.s.sol/{cid}/blockSupplier-latest.json")[0]
     attacks = json.load(open(f"{D}/epk-guards-attacks-results.json"))["results"] + \
         json.load(open(f"{D}/epk-guards-blocked-results.json"))["results"]
 
@@ -261,9 +281,17 @@ def main():
             # the real pool is not always mispriced: at a fair (or better) quote the guard rightly lets the trade through
             rc = receipt(r["tx"])
             got_busd = words(log_data(rc, dep["busd"], TRANSFER, [busd_pool, dep["vault"]]), 1)
-            add(step, "operator key signs a swap on the REAL WBNB/BUSD pool at that pool's own quote — at the time of this run "
-                "the pool paid more than the Chainlink price, so it is a fair trade and the guard lets it through "
-                "(a bad price is refused in A2)", r["tx"], sender[r["from"]], "vault",
+            # how the pool's quote compared with Chainlink in that block (the guard allows at most 1 % below)
+            blk = rc["blockNumber"]
+            bnb_usd = int(chain.call(dep["bnbUsdFeed"], selector("latestRoundData()"), blk)[66:130], 16)
+            busd_usd = int(chain.call(dep["busdUsdFeed"], selector("latestRoundData()"), blk)[66:130], 16)
+            sold = words(log_data(rc, dep["vault"], "Outflow(address,uint256,uint256)", [NATIVE]), 2)[0]
+            diff = Decimal(got_busd[0]) * busd_usd / (Decimal(sold) * bnb_usd) * 100 - 100
+            assert diff >= -1, f"A3 went through {diff:.2f} % below Chainlink — check the guard"
+            vs = f"{abs(diff):.1f} % {'more' if diff >= 0 else 'less'} than" if abs(diff) >= Decimal("0.05") else "the same as"
+            add(step, "operator key signs a swap on the REAL WBNB/BUSD pool at that pool's own quote — in that block the pool "
+                f"paid {vs} the Chainlink price (the guard refuses only a price more than 1 % below it), so it is a fair "
+                "trade and the guard lets it through (a bad price is refused in A2)", r["tx"], sender[r["from"]], "vault",
                 [{"emitter": "vault", "event": "Executed(uint256,address,address,uint256,uint256)", "indexed": ["uint:0", "operator", "operator"]},
                  {"emitter": "busd", "event": TRANSFER, "indexed": ["busdPool", "vault"], "data": got_busd, "unit": "BUSD"}])
             continue

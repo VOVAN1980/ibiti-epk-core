@@ -86,7 +86,7 @@ the log file stay in English.
 
 ```json
 {"source": "epk-watchtower/1.1", "time": "2026-11-11T08:00:00Z", "level": "critical",
- "event": "unexpected_scheduled", "vault": "0x1538…", "chainId": 97,
+ "event": "unexpected_scheduled", "vault": "0x3554…", "chainId": 97,
  "text": "UNEXPECTED change scheduled by 0x… — cancelling 0x…",
  "texts": {"en": "UNEXPECTED change scheduled by 0x… — cancelling 0x…",
            "ru": "НЕОЖИДАННОЕ изменение запланировал 0x… — отменяю 0x…"}}

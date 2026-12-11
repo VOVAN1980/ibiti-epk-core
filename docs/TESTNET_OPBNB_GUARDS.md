@@ -21,8 +21,9 @@ what the guards do not cover.
   (`0x2514895c72f50D8bd4B4F9b1110F0D6bD2c97526`), copied when the demo was deployed. The check below asks a BSC Testnet node for that round
   and compares. A fixed price is enough for a run of a few minutes; it is not a price source for real use.
 - **tUSD** is the demo's own test stablecoin with a fixed $1 feed. The demo admin created a tUSD/WBNB pool on
-  the real PancakeSwap V2 router at the BNB test price (0.03 BNB + 13.20 tUSD). Only the admin can mint tUSD, so only the admin
-  can move that pool's price.
+  the real PancakeSwap V2 router at the BNB test price (0.03 BNB + 13.20 tUSD). Anyone can trade with that pool
+  and move its price; only the admin can mint tUSD. So before trading the script checks the pool against the test
+  price and, if it is more than 0.1 % away, the admin trades it back (on this run it was at the price).
 - **The official opBNB oracle is frozen.** Binance Oracle publishes BNB / USD on opBNB Testnet (feed adapter
   `0x73110e…2419`; its documentation says the testnet feeds update every 24 hours). Its last update was on
   **2026-10-22 14:31 UTC at $732.37** — 49 days before this run and **66 % above** the Chainlink

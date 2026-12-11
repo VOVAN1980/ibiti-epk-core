@@ -101,7 +101,7 @@ Transactions
   OK   succeeded on-chain
   OK   event Executed from vault
   OK   event Transfer from token, amounts 0.043998891656701118 tUSD
-  A3  0x445ca04a6f...  operator key signs a swap on the REAL WBNB/BUSD pool at that pool's own quote — at the time of this run the pool paid more than the Chainlink price, so it is a fair trade and the guard lets it through (a bad price is refused in A2)
+  A3  0x445ca04a6f...  operator key signs a swap on the REAL WBNB/BUSD pool at that pool's own quote — in that block the pool paid 6.8 % more than the Chainlink price (the guard refuses only a price more than 1 % below it), so it is a fair trade and the guard lets it through (a bad price is refused in A2)
          block 147752064, 2026-12-10 23:51:57 UTC
   OK   sent by operator (0x80ddc9c233ff9fef6e14eb1518af0d42010798ef) to vault
   OK   succeeded on-chain
@@ -183,4 +183,4 @@ Demo vault now
 Rejection reasons proven by execution trace (STRICT): 11, by historical replay (REPLAY): 0
 Answers per node: bsc-testnet.bnbchain.org 92, 97.rpc.thirdweb.com 2, bsc-testnet-rpc.publicnode.com 0
 RESULT: 111 checks OK, 0 mismatches, 0 not checkable, 0 need an archive node (OLD: history no node asked still keeps) — everything checkable matches the evidence
-raw node answers archived: deployments/bsc-testnet/verification/2026-12-11T0012Z-guards-rpc-snapshot.json (107 calls)
+raw node answers archived: deployments/bsc-testnet/verification/2026-12-11T0049Z-guards-rpc-snapshot.json (107 calls)

@@ -32,7 +32,23 @@ E18 = 10 ** 18
 
 
 def broadcast(script, sig="run"):
-    return json.load(open(f"broadcast/{script}/{ve.NETWORK['chainId']}/{sig}-latest.json"))["transactions"]
+    """A Foundry broadcast record's transactions, each with the hash that was really mined for it.
+
+    Foundry can store the hashes of a run in the wrong order (seen on BSC Testnet on 2026-12-10), so every
+    transaction is matched again with a receipt of the same run by sender and nonce."""
+    rec = json.load(open(f"broadcast/{script}/{ve.NETWORK['chainId']}/{sig}-latest.json"))
+    mined = {}
+    for r in rec.get("receipts", []):
+        t = chain("eth_getTransactionByHash", r["transactionHash"])
+        mined[(t["from"].lower(), int(t["nonce"], 16))] = (r["transactionHash"], t["input"][:10])
+    txs = rec["transactions"]
+    for t in txs:
+        key = (t["transaction"]["from"].lower(), int(t["transaction"]["nonce"], 16))
+        if key in mined:
+            h, sel = mined[key]
+            assert (t["transaction"].get("input") or "0x")[:10] == sel, f"{script} {sig}: nonce {key[1]} has another call on-chain"
+            t["hash"] = h
+    return txs
 
 
 def pad(v):

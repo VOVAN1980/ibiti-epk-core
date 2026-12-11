@@ -1,6 +1,6 @@
 {
  "about": "Raw JSON-RPC answers used by verify_evidence.py, kept in case public nodes drop Testnet history. A snapshot for reference, not a substitute for re-checking.",
- "capturedAt": "2026-12-11 00:15:55 UTC",
+ "capturedAt": "2026-12-11 00:50:42 UTC",
  "result": {
   "ok": 111,
   "bad": 0,

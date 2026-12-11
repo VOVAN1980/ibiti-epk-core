@@ -337,7 +337,7 @@
   },
   {
    "step": "A3",
-   "what": "operator key signs a swap on the REAL WBNB/BUSD pool at that pool's own quote \u2014 at the time of this run the pool paid more than the Chainlink price, so it is a fair trade and the guard lets it through (a bad price is refused in A2)",
+   "what": "operator key signs a swap on the REAL WBNB/BUSD pool at that pool's own quote \u2014 in that block the pool paid 6.8 % more than the Chainlink price (the guard refuses only a price more than 1 % below it), so it is a fair trade and the guard lets it through (a bad price is refused in A2)",
    "tx": "0x445ca04a6fd23c0d116355ef01f93120c18abe77f1e76353ae722b5ecfc4698b",
    "from": "operator",
    "to": "vault",

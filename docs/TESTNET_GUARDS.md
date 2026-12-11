@@ -25,10 +25,11 @@ allowed destination — could be swept by anyone, so DexGuard refuses any token 
   + DexGuard (PancakeSwap V2 router only; tokens WBNB, BUSD, tUSD; 1 % slippage against Chainlink;
   swaps expire within 10 minutes; at most 0.001 BNB / 10 tokens per trade).
 - **Prices:** BNB and BUSD from the real Chainlink BNB/USD and BUSD/USD feeds. tUSD is the demo's own test
-  stablecoin with a fixed $1 test feed, and a small tUSD/WBNB pool on the real router. Only the demo admin
-  can mint tUSD, so only the admin can move that pool's price: before setup and before trading the scripts
-  check it against Chainlink and correct it if it is more than 0.1 % away. This time it was already at the
-  price both times, so nothing had to be sold into it.
+  stablecoin with a fixed $1 test feed, and a small tUSD/WBNB pool on the real router. Anyone can trade
+  with that pool and move its price; only the demo admin can mint tUSD. So before setup and before trading
+  the scripts check the pool against Chainlink and, if it is more than 0.1 % away, the admin trades it back
+  to the Chainlink price. On this run the pool had moved before setup, so the admin swapped 0.0074 BNB for
+  tUSD into it; before trading it was at the price.
 - **Session envelope 2** has the same calls but no guard — to show that an agent cannot use it to reach
   the router.
 - **Roles** (separate testnet keys, local `.env`, never committed): admin, two guardians, recovery, session
@@ -69,7 +70,7 @@ allowed destination — could be swept by anyone, so DexGuard refuses any token 
 | S4 | session manager opens an AI-agent session in the GUARDED envelope 1 | [0x5a36878f…](https://testnet.bscscan.com/tx/0x5a36878f365f78180bf829f2018bdb03ca20b04feb7093f4c8e64b4c3a3a1071) | success |
 | S5 | session manager opens an AI-agent session in the UNGUARDED envelope 2 | [0xdd3b100f…](https://testnet.bscscan.com/tx/0xdd3b100f0fac112398e3601add4b452aa84732bce3ec124510cd267b68e15df5) | success |
 | S6 | AI agent, on its own, swaps 0.0001 BNB for tUSD inside the guarded session | [0x63717ef0…](https://testnet.bscscan.com/tx/0x63717ef0212219b0a82671a2e9e8ef44d54d86fbee14041e6f1c7716428320ef) | success |
-| A3 | operator key signs a swap on the REAL WBNB/BUSD pool at that pool's own quote — at the time of this run the pool paid more than the Chainlink price, so it is a fair trade and the guard lets it through (a bad price is refused in A2) | [0x445ca04a…](https://testnet.bscscan.com/tx/0x445ca04a6fd23c0d116355ef01f93120c18abe77f1e76353ae722b5ecfc4698b) | success |
+| A3 | operator key signs a swap on the REAL WBNB/BUSD pool at that pool's own quote — in that block the pool paid 6.8 % more than the Chainlink price (the guard refuses only a price more than 1 % below it), so it is a fair trade and the guard lets it through (a bad price is refused in A2) | [0x445ca04a…](https://testnet.bscscan.com/tx/0x445ca04a6fd23c0d116355ef01f93120c18abe77f1e76353ae722b5ecfc4698b) | success |
 | A1 | operator key signs a swap whose output goes to the attacker | [0xb355ded7…](https://testnet.bscscan.com/tx/0xb355ded756e59b67db1b7dfd92a7299e147dd65c93fc89e43669f7fc0711d30c) | **rejected**: `RecipientNotVault` |
 | A2 | operator key signs a swap that accepts any price (minimum out = 1) | [0xf6ed47eb…](https://testnet.bscscan.com/tx/0xf6ed47eb01176fc35cafe9fea96ab0e0e557b4ee2779ae3290573e14100a0803) | **rejected**: `PriceTooLow` |
 | A4 | operator key uses an unsupported router function (fee-on-transfer variant) | [0xc5bb514c…](https://testnet.bscscan.com/tx/0xc5bb514ced1f6de528d786051a4fdd2aae6c85aad4388f2686ed3db3ef83fef6) | **rejected**: `UnsupportedCall` |
@@ -88,7 +89,7 @@ the AI agent's trade inside the guarded session (S6) 0.0440 tUSD (99.6 %). A swa
 on-chain with `PriceTooLow` (A2).
 
 **A3 — the real WBNB/BUSD pool, at its own quote.** This third-party pool on BSC Testnet is not always mispriced.
-During this run it paid 0.0471 BUSD for 0.0001 BNB — **about 7 % more** than the Chainlink price — so the trade
+During this run it paid 0.0471 BUSD for 0.0001 BNB — **6.8 % more** than the Chainlink price — so the trade
 was fair for the vault and DexGuard let it through: the guard compares every swap with Chainlink and refuses only
 a worse price, it does not refuse a pool. Whenever the pool's quote falls more than 1 % below Chainlink, the same
 signed swap is refused with `PriceTooLow`, as in A2. Because A3 went through, it used up the operator's next
@@ -115,10 +116,10 @@ steps, and the revert reason of every attack — **STRICT** from the execution t
 as OLD, never as passed.
 
 Last run 2026-12-11, right after the demo, with the default nodes: **111 checks OK, 0 mismatches, 0 OLD** — all
-11 attack reasons STRICT, no tUSD left the vault (`deployments/bsc-testnet/verification/2026-12-11T0012Z-guards-report.txt` and the
-raw node answers `2026-12-11T0012Z-guards-rpc-snapshot.json`). With `--build`: **117 checks OK** — the vault
+11 attack reasons STRICT, no tUSD left the vault (`deployments/bsc-testnet/verification/2026-12-11T0049Z-guards-report.txt` and the
+raw node answers `2026-12-11T0049Z-guards-rpc-snapshot.json`). With `--build`: **117 checks OK** — the vault
 implementation, the factory, the vault proxy and the three guards equal this repository's build byte for byte
-(`2026-12-11T0012Z-guards-build-report.txt`).
+(`2026-12-11T0049Z-guards-build-report.txt`).
 
 ## How it was run
 
