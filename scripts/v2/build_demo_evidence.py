@@ -40,14 +40,18 @@ def broadcast(script, sig="run"):
     mined = {}
     for r in rec.get("receipts", []):
         t = chain("eth_getTransactionByHash", r["transactionHash"])
-        mined[(t["from"].lower(), int(t["nonce"], 16))] = (r["transactionHash"], t["input"][:10])
+        mined[(t["from"].lower(), int(t["nonce"], 16))] = (r["transactionHash"], t)
     txs = rec["transactions"]
     for t in txs:
         key = (t["transaction"]["from"].lower(), int(t["transaction"]["nonce"], 16))
-        if key in mined:
-            h, sel = mined[key]
-            assert (t["transaction"].get("input") or "0x")[:10] == sel, f"{script} {sig}: nonce {key[1]} has another call on-chain"
-            t["hash"] = h
+        assert key in mined, f"{script} {sig}: no mined transaction from {key[0]} with nonce {key[1]}"
+        h, m = mined[key]
+        want = t["transaction"]
+        same = ((want.get("input") or "0x").lower() == (m["input"] or "0x").lower()
+                and int(want.get("value") or "0x0", 16) == int(m["value"], 16)
+                and (want.get("to") or "").lower() == (m["to"] or "").lower())
+        assert same, f"{script} {sig}: nonce {key[1]} was mined as a different call (target, value or input)"
+        t["hash"] = h
     return txs
 
 
