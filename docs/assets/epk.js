@@ -6,10 +6,10 @@
   // ---------- where the public evidence lives (one fixed Git commit) ----------
   var EPK = window.EPK = window.EPK || {};
   EPK.REPO = "VOVAN1980/ibiti-epk-core";
-  EPK.COMMIT = "3232b08f9970a2209779671751f913c9a7387ca5";
-  EPK.COMMIT_GUARDS = "3232b08f9970a2209779671751f913c9a7387ca5"; // evidence of the guard demo (docs/proof/guards.html)
-  EPK.COMMIT_OPBNB = "3232b08f9970a2209779671751f913c9a7387ca5"; // evidence of the opBNB Testnet demo (docs/proof/?net=opbnb)
-  EPK.COMMIT_GUARDS_OPBNB = "3232b08f9970a2209779671751f913c9a7387ca5"; // evidence of the opBNB guard demo (docs/proof/guards.html?net=opbnb)
+  EPK.COMMIT = "e0d634423bc8b7b6e2e0441e125078ff09a92771";
+  EPK.COMMIT_GUARDS = "e0d634423bc8b7b6e2e0441e125078ff09a92771"; // evidence of the guard demo (docs/proof/guards.html)
+  EPK.COMMIT_OPBNB = "e0d634423bc8b7b6e2e0441e125078ff09a92771"; // evidence of the opBNB Testnet demo (docs/proof/?net=opbnb)
+  EPK.COMMIT_GUARDS_OPBNB = "e0d634423bc8b7b6e2e0441e125078ff09a92771"; // evidence of the opBNB guard demo (docs/proof/guards.html?net=opbnb)
   // free public BSC Testnet nodes, asked in this order (the next one only when a node has no answer; see docs/TESTNET_V2.md)
   EPK.NODES = ["https://bsc-testnet.bnbchain.org", "https://97.rpc.thirdweb.com", "https://bsc-testnet-rpc.publicnode.com"];
   EPK.EXPLORER = "https://testnet.bscscan.com";
