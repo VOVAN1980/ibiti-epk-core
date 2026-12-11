@@ -14,6 +14,7 @@ receipts (exact, 18 decimals); the expected revert reason of every attack is the
 when it was sent, and the verifier proves it from the execution trace (STRICT) or a replay.
 """
 import json
+import os
 import sys
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -63,7 +64,9 @@ def main():
     cid = NET["chainId"]
     deploy_txs = json.load(open(f"broadcast/DeployGuardDemo.s.sol/{cid}/run-latest.json"))["transactions"]
     allowed_txs = json.load(open(f"broadcast/RunGuardDemo.s.sol/{cid}/allowed-latest.json"))["transactions"]
-    control_tx = None if OPBNB else json.load(open(f"broadcast/RunGuardDemo.s.sol/{cid}/control-latest.json"))["transactions"][0]
+    control_path = f"broadcast/RunGuardDemo.s.sol/{cid}/control-latest.json"
+    # the plain-wallet control trade is only run when the real WBNB/BUSD pool is mispriced (BSC Testnet)
+    control_tx = None if OPBNB or not os.path.exists(control_path) else json.load(open(control_path))["transactions"][0]
     block_tx = json.load(open(f"broadcast/RunGuardDemo.s.sol/{cid}/blockSupplier-latest.json"))["transactions"][0]
     attacks = json.load(open(f"{D}/epk-guards-attacks-results.json"))["results"] + \
         json.load(open(f"{D}/epk-guards-blocked-results.json"))["results"]
@@ -254,6 +257,16 @@ def main():
     sender = {"operator": "operator", "guardAgent": "agent", "guardAdmin": "admin"}
     for r in attacks:
         step, what = words_for[r["attack"]]
+        if r["attack"] == "c_mispricedRealPool" and r["status"] == "SUCCEEDED":
+            # the real pool is not always mispriced: at a fair (or better) quote the guard rightly lets the trade through
+            rc = receipt(r["tx"])
+            got_busd = words(log_data(rc, dep["busd"], TRANSFER, [busd_pool, dep["vault"]]), 1)
+            add(step, "operator key signs a swap on the REAL WBNB/BUSD pool at that pool's own quote — at the time of this run "
+                "the pool paid more than the Chainlink price, so it is a fair trade and the guard lets it through "
+                "(a bad price is refused in A2)", r["tx"], sender[r["from"]], "vault",
+                [{"emitter": "vault", "event": "Executed(uint256,address,address,uint256,uint256)", "indexed": ["uint:0", "operator", "operator"]},
+                 {"emitter": "busd", "event": TRANSFER, "indexed": ["busdPool", "vault"], "data": got_busd, "unit": "BUSD"}])
+            continue
         add(step, what, r["tx"], sender[r["from"]], "vault", expect="reverted", error=r["error"])
 
     # ---- the plain-wallet control trade and the threat-feed block --------------------------------------

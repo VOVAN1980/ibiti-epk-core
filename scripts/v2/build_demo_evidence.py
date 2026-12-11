@@ -69,7 +69,8 @@ def main():
         ("implementation", rel["implementation"], f"EPKVault {vtext} implementation", "out/EPKVault.sol/EPKVault.json"),
         ("emergencyModule", rel["emergencyModule"], f"EPKVaultEmergency — the {vtext} release's emergency module, deployed by the implementation",
          "out/EPKVault.sol/EPKVaultEmergency.json"),
-        ("registry", core["registry"], "EPKRegistry (5-minute test-network release window)", None),
+        ("registry", core["registry"], ("EPKRegistry with a security council" if core.get("council") else "EPKRegistry")
+         + " (5-minute test-network release window)", None),
         ("factory", rel["factory"], f"EPKVaultFactory for {vtext} — the SDK's public factory", "out/EPKVaultFactory.sol/EPKVaultFactory.json"),
         ("token", token, "EPK Demo USD (eUSD) test token", None),
         ("vault", vault, "Demo vault (customer proxy)", "out/EPKVaultFactory.sol/EPKVaultProxy.json"),

@@ -36,12 +36,12 @@ export const networks = {
       "USDT/USD": "0xEca2605f0BCF2BA5966372C99837b1F182d3D620" as Address,
       "CAKE/USD": "0x81faeDDfeBc2F8Ac524327d70Cf913001732224C" as Address,
     },
-    /** the live guard demo on EPKVault 2.3.0 (docs/TESTNET_GUARDS.md) — read-only reference */
+    /** the live guard demo on EPKVault 2.4.0 (docs/TESTNET_GUARDS.md) — read-only reference */
     demo: {
-      guardVault: "0x3Bdd9c884B168bbFa41C181328548a5e42180FD3" as Address,
-      dexGuard: "0x1FC77bbe5947687e4094b0cD8842b6C7d4485C31" as Address,
-      threatFeed: "0xC30d44F5c87c91d8a5EF3942546Ee478abD40815" as Address,
-      compositeGuard: "0xc46373543fA89c36D6Eca1455A28C3FDbCCc3C0B" as Address,
+      guardVault: "0x304339F733E76bDfD7750cB631A48907019e7D2A" as Address,
+      dexGuard: "0xFfA943e8DE9079B5286Ba92E89d3BbAFAcC7840b" as Address,
+      threatFeed: "0x5060Da95F8E84695a81E39681e87ec8e4EA91BbB" as Address,
+      compositeGuard: "0x3D406EeD096997d3e68fB52AE229E1C7d5B0ACf0" as Address,
     },
   },
   opbnbTestnet: {

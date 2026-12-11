@@ -3,7 +3,7 @@
   "rpc": "https://bsc-testnet-rpc.publicnode.com",
   "chainId": 97,
   "explorer": "https://testnet.bscscan.com",
-  "vault": "0x1538f0Cee859c883E12046a6aa52c7CA0f4bD4Db",
+  "vault": "0x3554E5388D2C4E61830A40D83523cD3b2e5E2AB8",
   "startBlock": "latest",
   "pollSeconds": 3,
   "guardianKeyEnv": "V2_GUARDIAN2_PRIVATE_KEY",

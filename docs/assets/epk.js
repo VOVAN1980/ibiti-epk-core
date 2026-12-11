@@ -196,7 +196,7 @@
         // 3) blocks between the thief's change and the Watchtower's cancel
         if (w1 && w2) Promise.all([rpc("eth_getTransactionReceipt", [w1.tx]), rpc("eth_getTransactionReceipt", [w2.tx])])
           .then(function (rs) { EPK.countTo(el("blocks"), parseInt(rs[1].blockNumber, 16) - parseInt(rs[0].blockNumber, 16)); setSrc("blocks", true); })
-          .catch(function () { el("blocks").textContent = "9"; setSrc("blocks", false); });
+          .catch(function () { el("blocks").textContent = "6"; setSrc("blocks", false); });
 
         // 4) what is safe right now: in the vault, plus what an evacuation moved to the owner's cold wallet
         var holders = [vault].concat(ev.roles && ev.roles.coldWallet ? [ev.roles.coldWallet] : []);

@@ -107,10 +107,11 @@ On test networks an urgent fix takes about 5 minutes, as any upgrade there.
 
 ## Existing vaults and demos
 
-The main demo and the guard demo vaults on both networks stay on 2.3.0, exactly as their evidence records them
-([`TESTNET_V2.md`](TESTNET_V2.md), [`TESTNET_GUARDS.md`](TESTNET_GUARDS.md),
+The main demo and the guard demo ran again on 2026-12-10 on new vaults created through the public 2.4.0
+factories of both networks ([`TESTNET_V2.md`](TESTNET_V2.md), [`TESTNET_GUARDS.md`](TESTNET_GUARDS.md),
 [`TESTNET_OPBNB.md`](TESTNET_OPBNB.md), [`TESTNET_OPBNB_GUARDS.md`](TESTNET_OPBNB_GUARDS.md); live checks in
-`docs/proof/`). Like any vault, they could opt into 2.4.0; a vault keeps the registry it was created with.
+`docs/proof/`). The earlier demo runs on 2.3.0 are listed in [`history/README.md`](../history/README.md). A vault
+keeps the registry it was created with.
 
 ## Check it yourself (no keys needed)
 

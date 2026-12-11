@@ -1,4 +1,4 @@
-// SDK v2 walkthrough against the guard demo (EPKVault 2.3.0) on BSC Testnet. Read-only: it signs and SIMULATES,
+// SDK v2 walkthrough against the guard demo (EPKVault 2.4.0) on BSC Testnet. Read-only: it signs and SIMULATES,
 // it never sends a transaction.
 //   npm run example:v2            (the operator key V21_OPERATOR_PRIVATE_KEY in ../.env is optional:
 //                                  without it the signing and simulation steps are skipped)

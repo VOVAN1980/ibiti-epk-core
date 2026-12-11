@@ -6,8 +6,8 @@ a stolen admin key is stopped by the Watchtower, and in an emergency the owner m
 wallet registered in advance — while an attempt to redirect that cold wallet with the stolen key is cancelled.
 Network: BSC Testnet (chainId 97). Explorer: https://testnet.bscscan.com
 
-Status: **done on 2026-11-08**, on an EPKVault **2.3.0** created through the **public 2.3.0 factory** (SDK
-`networks.bscTestnet.epk.factory`). On public test networks the same code runs with minute-scale clocks
+Status: **done on 2026-12-10**, on an EPKVault **2.4.0** created through the **public 2.4.0 factory** (SDK
+`networks.bscTestnet.epk.factory`; its registry has a security council — [`TESTNET_RELEASE.md`](TESTNET_RELEASE.md)). On public test networks the same code runs with minute-scale clocks
 (`contracts/v2/EPKChains.sol`): a new release is usable after a 5-minute public window, a vault upgrades
 5 minutes after scheduling, and a vault's own timelock may be as short as 5 minutes (production: 7 days, at
 least 2 days and at least 1 hour). This vault's timelock — for unpausing after a panic and for every loosening
@@ -30,7 +30,13 @@ treasury is the only allowed destination. Timelock delay 5 minutes.
 
 ## How it was run
 
-Run from the repo root (Foundry loads `.env`; `$BSC_RPC_URL` comes from it).
+Run from the repo root (Foundry loads `.env`; `$BSC_RPC_URL` comes from it). `deployments/bsc-testnet/epk-v2.json`
+points the demo at the public 2.4.0 stack. On 2026-12-10 the BSC Testnet node refused transactions with a priority
+fee below 0.1 gwei, and Foundry's own estimate was lower, so every `forge script` below also got
+`--legacy --with-gas-price 1gwei` and every `python` step ran with `ETH_GAS_PRICE=1000000000 ETH_PRIORITY_GAS_PRICE=1000000000`.
+With these variables `demo_attacks.py`'s local pre-check could not simulate the attacks (it names the error it
+expects before sending), so the error of each rejected attack in its results file was taken from that
+transaction's execution trace, saved right after sending — the same traces the checker below reads.
 
 | # | Command | What it proves |
 |---|---|---|
@@ -48,12 +54,12 @@ Run from the repo root (Foundry loads `.env`; `$BSC_RPC_URL` comes from it).
 
 | Contract | Address |
 |---|---|
-| EPKVault 2.3.0 implementation | [0x214c7a5a9B6b25d559ac714050B66A09E050eA32](https://testnet.bscscan.com/address/0x214c7a5a9B6b25d559ac714050B66A09E050eA32) |
-| EPKVaultEmergency — the 2.3.0 release's emergency module, deployed by the implementation | [0xFc7eE3221d93E06F781B33fbe9a1a7Bbc074d003](https://testnet.bscscan.com/address/0xFc7eE3221d93E06F781B33fbe9a1a7Bbc074d003) |
-| EPKRegistry (5-minute test-network release window) | [0xe6475FF06BDb17b828B8411Ca12F5a657daCD9db](https://testnet.bscscan.com/address/0xe6475FF06BDb17b828B8411Ca12F5a657daCD9db) |
-| EPKVaultFactory for 2.3.0 — this demo's factory (the SDK's public factory until release 2.4.0, [`TESTNET_RELEASE.md`](TESTNET_RELEASE.md)) | [0xbBCeFb781E1A9A21593C4E22a28B6AA2C2bc817B](https://testnet.bscscan.com/address/0xbBCeFb781E1A9A21593C4E22a28B6AA2C2bc817B) |
+| EPKVault 2.4.0 implementation | [0xB391b1a92AEb6891DbC2f987eb5d117FC62FCc9E](https://testnet.bscscan.com/address/0xB391b1a92AEb6891DbC2f987eb5d117FC62FCc9E) |
+| EPKVaultEmergency — the 2.4.0 release's emergency module, deployed by the implementation | [0xc6Eb413ddB07a19b0Bf69882074134873A2f4299](https://testnet.bscscan.com/address/0xc6Eb413ddB07a19b0Bf69882074134873A2f4299) |
+| EPKRegistry with a security council (5-minute test-network release window) | [0x56B66a65300b2344c22191FD27a3C3Dccc958dfC](https://testnet.bscscan.com/address/0x56B66a65300b2344c22191FD27a3C3Dccc958dfC) |
+| EPKVaultFactory for 2.4.0 — the SDK's public factory | [0x0d0D4F2590962816Fc9dA07CF55Fa9E645D4DD67](https://testnet.bscscan.com/address/0x0d0D4F2590962816Fc9dA07CF55Fa9E645D4DD67) |
 | EPK Demo USD (eUSD) test token | [0x84649B8cb58A572a9DA6F00b24D1Dc6412443d8b](https://testnet.bscscan.com/address/0x84649B8cb58A572a9DA6F00b24D1Dc6412443d8b) |
-| Demo vault (customer proxy) | [0x1538f0Cee859c883E12046a6aa52c7CA0f4bD4Db](https://testnet.bscscan.com/address/0x1538f0Cee859c883E12046a6aa52c7CA0f4bD4Db) |
+| Demo vault (customer proxy) | [0x3554E5388D2C4E61830A40D83523cD3b2e5E2AB8](https://testnet.bscscan.com/address/0x3554E5388D2C4E61830A40D83523cD3b2e5E2AB8) |
 
 Roles of the vault: admin/treasury `0xA2BD166173925E5b8E640f091b0f3bEcBbBE15f8`, guardians `0xcD3951cDfaB38c628a7396812c78C7F3d7C35f70` and `0xD1e73f683515D4A7a26D06AD6b0c64C62d4C7Fa0`,
 recovery `0x858CD2931f1b4aFd83b4ef4f2b2cC6EA964AB41C`, session manager `0xbb99385fcf813F59d86d53F454755D48D019f862`, agent `0xcC3b10e3FcBFc15a0B7942B6f06A7c5efB3fde16`, the owner's cold
@@ -63,29 +69,29 @@ wallet `0x85d4f59F0466eD56D0E7567B3e4ed100e61b3289`.
 
 | Step | What | Tx | Result |
 |---|---|---|---|
-| 1 | admin creates the demo vault through the public 2.3.0 factory (5-minute timelock, the owner's cold wallet registered) | [0x47e31185…](https://testnet.bscscan.com/tx/0x47e31185bf3bb0933a46b85462a29326aa5fca30176a19f0fd71f237148c5b35) | success |
-| 2 | setup finalized: 1,000 eUSD/day vault limit, 100 eUSD/day per agent session, only the treasury allowed | [0xd4065ed4…](https://testnet.bscscan.com/tx/0xd4065ed4f664f073d9c2b3d80595b8220c897176fe86699fa453f36327c3ea89) | success |
-| 3a | session manager opens an AI-agent session (3 days) | [0x6f619ad7…](https://testnet.bscscan.com/tx/0x6f619ad720d4accd8142a140f4c32d6910a7a1cd97b68dc2cee9c3dac1274462) | success |
-| 3b | the agent pays 50 eUSD to the treasury on its own | [0x04b82a2a…](https://testnet.bscscan.com/tx/0x04b82a2a106a4fc015cc80bbff538156535ce76b6e8adddb14c5bd2e1111b1c5) | success |
-| 4a | agent pays 60 eUSD with 50 left in its budget | [0x21b49dd4…](https://testnet.bscscan.com/tx/0x21b49dd4bc0e6f091c8f99049784712d15ed1ba5e51996ed922c5e7a292a874b) | **rejected**: `BudgetExceeded` |
-| 4b | agent pays to a non-allowlisted address | [0x7c60c421…](https://testnet.bscscan.com/tx/0x7c60c4213d487bf05f8e3cef6151c531c07bad2753a1ec36ecf4a9da685b1962) | **rejected**: `DestinationNotAllowed` |
-| 4c | agent calls approve (not in its envelope) | [0x4083a697…](https://testnet.bscscan.com/tx/0x4083a697c43a76c25dbf657a75415d900f015b743a500f70780db5c9caed2fbc) | **rejected**: `CallNotAllowed` |
-| 4d | batch signed by a key that is not the session key | [0x752e0f2d…](https://testnet.bscscan.com/tx/0x752e0f2de741737dbd090c20b65099b7de5896cefa98a44a3b3ed7483cd157ea) | **rejected**: `BadSignature` |
-| 4e | a stranger submits the agent's valid signature | [0x1d9fab87…](https://testnet.bscscan.com/tx/0x1d9fab8760842ea4e780a10c736f81cd8fd79fb291abab3eeb9ae9593392ae24) | **rejected**: `AgentNotAllowed` |
-| 5a | a guardian presses panic: everything stops at once | [0xbd9f067d…](https://testnet.bscscan.com/tx/0xbd9f067d8111ff94342e5a25c5f5068d7c07ebc7f072f6a7eb0babcd15ce0263) | success |
-| 5b | admin schedules unpause through the timelock (5 minutes on test networks) | [0x7ee2aa8f…](https://testnet.bscscan.com/tx/0x7ee2aa8f96e3023aa5790e56af67fcb6ab2927d3fca99ed62c7fc9ab2662bf2e) | success |
-| 6a | admin executes the timelocked unpause (5 minutes after the panic) | [0xb76dfb92…](https://testnet.bscscan.com/tx/0xb76dfb924bf7fc214cb1f009ba7208d6fb83fa07a77692aae2a6f444450ad9cb) | success |
-| 6b | session manager opens a new agent session | [0xc6f71aaf…](https://testnet.bscscan.com/tx/0xc6f71aafcdbfa7b5197f4281b87f755384bb74e59f926ed601cb1c626e796329) | success |
-| 6c | the agent pays 10 eUSD through the new session | [0xfe09e9fa…](https://testnet.bscscan.com/tx/0xfe09e9fa1d80e67c3da9f668fc3615eadf8de17d7f68e0a5f73315380a870e65) | success |
-| 6f | the agent tries to pay through the old (pre-panic) session | [0x0be10eb0…](https://testnet.bscscan.com/tx/0x0be10eb0a5d54627a00c2e166e43485c1cc5b1e484329f72632fce5f9fc21dcc) | **rejected**: `PolicyInactive` |
-| W1 | attacker with the stolen admin key schedules addDestination(0xBAD1) | [0x898a5c22…](https://testnet.bscscan.com/tx/0x898a5c22176a44ddd08ca83050609df076cbe15b10e7e3a0414c3a2a9603cf29) | success |
-| W2 | the Watchtower (guardian2 key) cancels it, 9 blocks later | [0xf840e927…](https://testnet.bscscan.com/tx/0xf840e92713ec0609e82298b8ba8df6dbd938df88268a585c1c959318e26762c0) | success |
-| W3 | attacker tries to execute the change anyway | [0x546714e9…](https://testnet.bscscan.com/tx/0x546714e9af91412eaca6336e769a5a49cc6eac9d39d2ab5e5e7932360de9e550) | **rejected**: `UnknownOperation` |
-| E1 | attacker with the stolen admin key schedules setColdWallet(0xBAD2) — so that an evacuation would pay them | [0x4ed25a8a…](https://testnet.bscscan.com/tx/0x4ed25a8ac08934553869fd13710baf836a929a4ce3e3744d01ad181a79485942) | success |
-| E2 | the Watchtower (guardian2 key) cancels it, 6 blocks later | [0x6a53e86e…](https://testnet.bscscan.com/tx/0x6a53e86e0e4278b8ccf87ecaf6c92043273a35ec6cf1f3bd8cada37a91756b4c) | success |
-| E3 | attacker tries to execute the cold-wallet change anyway | [0x566d08e0…](https://testnet.bscscan.com/tx/0x566d08e0cc3cbe3cb9cb679e362f45300c60add2e1ff38d82bc1c1f20868cb35) | **rejected**: `UnknownOperation` |
-| E4 | a guardian tries to evacuate — guardians stop, they never move funds | [0x68da8273…](https://testnet.bscscan.com/tx/0x68da8273c51b92a1ae0d61722a4bf5a3508e16ee034b8202a4badbe5fc36b244) | **rejected**: `NotEvacuator` |
-| E5 | the owner's recovery key evacuates everything to the cold wallet registered at setup (and pauses the vault) | [0xa36d6be2…](https://testnet.bscscan.com/tx/0xa36d6be26185ed11fe75ac4c83ee99741faa82956663f25a5946b0169a9da3ba) | success |
+| 1 | admin creates the demo vault through the public 2.4.0 factory (5-minute timelock, the owner's cold wallet registered) | [0x48700a9b…](https://testnet.bscscan.com/tx/0x48700a9b6ba7a09cb99eacf87401df832dcda9bb163972d03ede23d4625f7bf1) | success |
+| 2 | setup finalized: 1,000 eUSD/day vault limit, 100 eUSD/day per agent session, only the treasury allowed | [0xeb93b998…](https://testnet.bscscan.com/tx/0xeb93b998b3d2014ad3d937d247d5a294c20e82cf954b682f7a1f56223fe726b7) | success |
+| 3a | session manager opens an AI-agent session (3 days) | [0x5eadc8ba…](https://testnet.bscscan.com/tx/0x5eadc8ba5d0e80f9b3518cb9a855d2ce6f9bd277f729a23e67edd5bbe960c383) | success |
+| 3b | the agent pays 50 eUSD to the treasury on its own | [0x4bdae3a1…](https://testnet.bscscan.com/tx/0x4bdae3a16f8717528049ae60060160c33874dd9a92dd6551851d724dfc62ec77) | success |
+| 4a | agent pays 60 eUSD with 50 left in its budget | [0x255e9d65…](https://testnet.bscscan.com/tx/0x255e9d65b618b44b710d6ea162a9eb7b60910409541aa8b7b322aef6f6ab13a0) | **rejected**: `BudgetExceeded` |
+| 4b | agent pays to a non-allowlisted address | [0x8ab696a3…](https://testnet.bscscan.com/tx/0x8ab696a3fcd05c9c542767f4b0b94bafa01ea7ef42d774c509642c15577f4796) | **rejected**: `DestinationNotAllowed` |
+| 4c | agent calls approve (not in its envelope) | [0x6bd697d4…](https://testnet.bscscan.com/tx/0x6bd697d456d0d5afe6d90b66d89003b482e3b4285e8797118082bb3bc77dcb4c) | **rejected**: `CallNotAllowed` |
+| 4d | batch signed by a key that is not the session key | [0xd8f5391f…](https://testnet.bscscan.com/tx/0xd8f5391f87e3841f12b48c07c1c5dda052ec0c9bfa0783412e17cfcd02bd3e05) | **rejected**: `BadSignature` |
+| 4e | a stranger submits the agent's valid signature | [0xae981e54…](https://testnet.bscscan.com/tx/0xae981e547b551c3ce5e641971e93758fe0a4be39b68570d1c9c7043871d4b03d) | **rejected**: `AgentNotAllowed` |
+| 5a | a guardian presses panic: everything stops at once | [0xc2ab54d6…](https://testnet.bscscan.com/tx/0xc2ab54d6383ac4f3465fdeeffe72b326aa7b5d5e9977e0faf8f2d0041be84460) | success |
+| 5b | admin schedules unpause through the timelock (5 minutes on test networks) | [0xa508f587…](https://testnet.bscscan.com/tx/0xa508f587dc667b128f46b3ebb1aa686fe9ffbbc6c8ba03bb874d79e8952635ec) | success |
+| 6a | admin executes the timelocked unpause (5 minutes after the panic) | [0x1d02c7dd…](https://testnet.bscscan.com/tx/0x1d02c7dd67f612818fe8f96d20dda84920bd69aa591f20bf65de6142b43d5439) | success |
+| 6b | session manager opens a new agent session | [0x2b269963…](https://testnet.bscscan.com/tx/0x2b269963f6591aa2dabdebbd30050f47b3c2f7fb06ccda92b5a0080d84a9b01b) | success |
+| 6c | the agent pays 10 eUSD through the new session | [0x61ee569f…](https://testnet.bscscan.com/tx/0x61ee569f9180d1bc9f0040a95c49d8408eece13ff4814a004c135a14f80fc292) | success |
+| 6f | the agent tries to pay through the old (pre-panic) session | [0xe68f9e8c…](https://testnet.bscscan.com/tx/0xe68f9e8cc7c5e848cd0a9914f0e6ef26db7a7d49047481c1a243562dd2ee8aa8) | **rejected**: `PolicyInactive` |
+| W1 | attacker with the stolen admin key schedules addDestination(0xBAD1) | [0xfbc80852…](https://testnet.bscscan.com/tx/0xfbc808526f7acba53c9e98d8172129e28268a2d9d5a152bc310e18ef1043d972) | success |
+| W2 | the Watchtower (guardian2 key) cancels it, 6 blocks later | [0xcc9cdbf2…](https://testnet.bscscan.com/tx/0xcc9cdbf2484dd6cbbc1d4559ca36aaa22b9db80fcdb4f794fab6def50fcadd57) | success |
+| W3 | attacker tries to execute the change anyway | [0xf7966da9…](https://testnet.bscscan.com/tx/0xf7966da91a95851886944db141671ee6ef8e0d17a47cf51dd510a697f4f66382) | **rejected**: `UnknownOperation` |
+| E1 | attacker with the stolen admin key schedules setColdWallet(0xBAD2) — so that an evacuation would pay them | [0x901224e6…](https://testnet.bscscan.com/tx/0x901224e664e32dfda0ae36cd397ab94ce87fb392bd0ce419142b26580aa7b162) | success |
+| E2 | the Watchtower (guardian2 key) cancels it, 4 blocks later | [0xc72b9dd1…](https://testnet.bscscan.com/tx/0xc72b9dd132322b49356525b6db7397063010c8fcdabe2ead1451eeab939ec809) | success |
+| E3 | attacker tries to execute the cold-wallet change anyway | [0xdbbd2ee6…](https://testnet.bscscan.com/tx/0xdbbd2ee628d5e68c2ecf477e7539996725578c2be5f68f8108c94394adcc53d2) | **rejected**: `UnknownOperation` |
+| E4 | a guardian tries to evacuate — guardians stop, they never move funds | [0x601a9c5f…](https://testnet.bscscan.com/tx/0x601a9c5f44c82c480c9e3a2d077aa54425c2af10e415d2971493660c0ba8aeb6) | **rejected**: `NotEvacuator` |
+| E5 | the owner's recovery key evacuates everything to the cold wallet registered at setup (and pauses the vault) | [0x1efb3bd5…](https://testnet.bscscan.com/tx/0x1efb3bd53639b744d9f9fe1909b93307ed1a2623de5870b92519d52a3f28f905) | success |
 
 Not a single eUSD left the vault during any attack: 10,000 eUSD funded, minus the agent's own 50 and
 10 eUSD payments to the treasury = 9,940 eUSD. `0xBAD1` never became an allowed destination. Then the
@@ -99,7 +105,7 @@ No need to trust this page. The same claims are written in machine-readable form
 packages) checks every one of them against free public BSC Testnet nodes:
 
 ```bash
-python scripts/v2/verify_evidence.py            # add --build after `git checkout 223e56f && forge build` to compare bytecode with the source it was built from
+python scripts/v2/verify_evidence.py            # add --build after `forge build` to compare bytecode with this repository's source
 ```
 
 | What | How it is checked |
@@ -128,11 +134,11 @@ a request it refuses, or no response; a revert is an answer and is never retried
 replaces the list (one URL = only that node). Exit code 0 = everything checkable matches (details no node asked
 still keeps are listed as OLD), 1 = a mismatch, 2 = something could not be checked.
 
-Last run 2026-11-08, right after the demo, with the default nodes: **137 checks OK, 0 mismatches, 0 OLD** — all 9
-attack reasons STRICT, no eUSD left the vault during any attack (`deployments/bsc-testnet/verification/2026-11-08T2150Z-demo-report.txt`
-and the raw node answers `2026-11-08T2150Z-demo-rpc-snapshot.json`). With `--build`: **141 checks OK** — the vault
+Last run 2026-12-11, right after the demo, with the default nodes: **137 checks OK, 0 mismatches, 0 OLD** — all 9
+attack reasons STRICT, no eUSD left the vault during any attack (`deployments/bsc-testnet/verification/2026-12-11T0012Z-demo-report.txt`
+and the raw node answers `2026-12-11T0012Z-demo-rpc-snapshot.json`). With `--build`: **141 checks OK** — the vault
 implementation, its emergency module, the factory and the vault proxy equal this repository's build byte for byte
-(`2026-11-08T2152Z-demo-build-report.txt`).
+(`2026-12-11T0012Z-demo-build-report.txt`).
 
 The same checks run in any browser, with no installation: [`docs/proof/index.html`](proof/index.html) ("EPK
 Proof of Security") loads the evidence file **from a fixed Git commit** (so the claims it checks cannot be

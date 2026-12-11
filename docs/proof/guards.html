@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>EPK Guards — live proof</title>
-<meta name="description" content="EPK guards on EPKVault 2.3.0 by IBITI Labs: protected swaps for trading bots and AI agents, every claim checked live against BSC Testnet or opBNB Testnet in your browser.">
+<meta name="description" content="EPK guards on EPKVault 2.4.0 by IBITI Labs: protected swaps for trading bots and AI agents, every claim checked live against BSC Testnet or opBNB Testnet in your browser.">
 <meta property="og:title" content="EPK Guards — live proof">
 <meta property="og:description" content="Protected swaps for trading bots and AI agents: every attack rejected on-chain, every claim re-checked live against BSC Testnet or opBNB Testnet.">
 <meta property="og:image" content="https://vovan1980.github.io/ibiti-epk-core/img/epk-og.jpg">
@@ -82,12 +82,12 @@
 <main class="proof">
 <div class="wrap">
 <div class="page-head">
-  <span class="badge"><span class="dot"></span>Live check · <span class="net-name">BSC Testnet</span> · EPKVault 2.3.0 (in development)</span>
+  <span class="badge"><span class="dot"></span>Live check · <span class="net-name">BSC Testnet</span> · EPKVault 2.4.0 (in development)</span>
   <h1>Protected <span class="grad">swaps</span></h1>
   <p class="net-switch">The same guard demo on two networks: <a href="?net=bsc" data-net="bsc">BSC Testnet</a> · <a href="?net=opbnb" data-net="opbnb">opBNB Testnet</a></p>
 </div>
-<p class="lead">DexGuard, ThreatFeed V2 and CompositeGuard on a new EPKVault 2.3.0 — created through the public
-2.3.0 factory like any integrator's vault — trading through the real PancakeSwap V2 testnet router <span id="lead-prices">with real
+<p class="lead">DexGuard, ThreatFeed V2 and CompositeGuard on a new EPKVault 2.4.0 — created through the public
+2.4.0 factory like any integrator's vault — trading through the real PancakeSwap V2 testnet router <span id="lead-prices">with real
 Chainlink price feeds</span>. A compromised operator key and an AI agent tried to
 steal or waste the vault's money; every attempt was sent on-chain and rejected, while fair trades went through.
 Press the button and your browser checks every claim below directly against <span class="net-name">BSC Testnet</span>.</p>
@@ -121,46 +121,45 @@ audited; nothing goes to mainnet before an audit.</div>
 </section>
 
 <section id="s-pool" data-net="bsc">
-  <h2>A real pool 38 % below the market (2026-11-08)</h2>
-  <p>The real WBNB/BUSD pool on BSC Testnet pays far less than the Chainlink BNB price. In step <b>C1</b> a plain
-  wallet with no EPK makes a 0.0001 BNB trade there and receives about 0.043 BUSD instead of about 0.070 — it loses
-  roughly 38 %. In step <b>A3</b> the operator key asks the guarded vault for the same trade at that pool's own
-  quote; DexGuard compares it with Chainlink and the vault refuses with <code>PriceTooLow</code>. Fair trades on a
-  pool at the Chainlink price (steps S1, S2, S6) go through. Both transactions are checked in the tables on this
-  page.</p>
+  <h2>Every price is compared with Chainlink</h2>
+  <p>DexGuard compares every swap with the Chainlink price and refuses a worse one: in step <b>A2</b> the operator key
+  signs a swap that accepts any price and the vault refuses with <code>PriceTooLow</code>. It refuses bad prices,
+  not pools: in step <b>A3</b> the operator key swaps on the real third-party WBNB/BUSD pool at that pool's own quote,
+  which during this run paid about 7 % more than Chainlink — a fair trade, so it went through. Fair trades on the
+  demo pool (steps S1, S2, S6) receive more than 99 % of the Chainlink value. Every one of these transactions is
+  checked in the tables on this page.</p>
 </section>
 
 <section id="s-oracle" data-net="opbnb" hidden>
-  <h2>The official opBNB oracle is frozen (2026-11-15)</h2>
-  <p>opBNB has no Chainlink price feeds, so on opBNB the guard reads a fixed BNB test price ($578.49), copied from
+  <h2>The official opBNB oracle is frozen (since 2026-10-22)</h2>
+  <p>opBNB has no Chainlink price feeds, so on opBNB the guard reads a fixed BNB test price ($440.05), copied from
   Chainlink BNB / USD on BSC Testnet when the demo was deployed; this page asks a BSC Testnet node for that round and
   compares. The official opBNB oracle, Binance Oracle, last updated its BNB / USD testnet feed on 2026-10-22, at
-  $732.37 — 27 % above that price. In step <b>A14</b> the operator key asks for a fair trade through a second policy
+  $732.37 — 66 % above that price. In step <b>A14</b> the operator key asks for a fair trade through a second policy
   whose DexGuard reads that frozen feed, and the vault refuses with <code>StalePrice</code>: a guard stops trading
-  on a dead oracle instead of trading at a price 27 % off. Fair trades at the test price (steps S1, S2, S6) go
-  through. opBNB Testnet has no official stablecoin on PancakeSwap, so the BSC steps A3 and C1 (a real pool far
-  below the market) have no counterpart here.</p>
+  on a dead oracle instead of trading at a price 66 % off. Fair trades at the test price (steps S1, S2, S6) go
+  through. opBNB Testnet has no official stablecoin on PancakeSwap, so the BSC step A3 (a swap on a real third-party
+  pool) has no counterpart here.</p>
 </section>
 
 <section id="s-fix">
   <h2>A fix you can check: tokens parked at the router</h2>
   <p>The fifth internal review (2026-11-08) found that tokens sent to a router — an allowed destination — could be
   swept by anyone, so DexGuard refuses any token transfer to a router. In step <b>A11</b> the operator key tries
-  exactly that and the vault answers <code>RecipientNotAllowed</code>. The vault runs release 2.3.0, which includes the
+  exactly that and the vault answers <code>RecipientNotAllowed</code>. The vault runs release 2.4.0, which includes the
   review's two vault fixes.</p>
 </section>
 
 <section id="s-flow">
   <h2>Real transactions on <span class="net-name">BSC Testnet</span></h2>
-  <p>Setup, allowed trades (operator policy and AI-agent session), the ThreatFeed block, every rejected attack and,
-  on BSC Testnet, the plain-wallet control trade.</p>
+  <p>Setup, allowed trades (operator policy and AI-agent session), the ThreatFeed block and every rejected attack.</p>
   <div class="scroll"><table id="tbl-tx"><thead><tr><th>Step</th><th>What</th><th>From</th><th>Result</th><th>Tx</th></tr></thead><tbody></tbody></table></div>
 </section>
 
 <section id="s-code">
   <h2>Contracts</h2>
-  <p>Each contract's bytecode hash is checked; the vault's 2.3.0 implementation must be the one pinned in the
-  registry of the public stack (5-minute release window on test networks), and the vault proxy must point to
+  <p>Each contract's bytecode hash is checked; the vault's 2.4.0 implementation must be the one pinned in the
+  registry of the public stack (5-minute release window on test networks; it has a security council), and the vault proxy must point to
   it. <span id="code-note">On the command line, <code>--build</code> shows that the implementation, the factory, the vault proxy and the
   three guards equal this repository's build byte for byte. tUSD and its fixed $1 feed are the demo's own test
   contracts; PancakeSwap, BUSD and the Chainlink feeds are third-party contracts on BSC Testnet.</span></p>
