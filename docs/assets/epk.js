@@ -6,10 +6,10 @@
   // ---------- where the public evidence lives (one fixed Git commit) ----------
   var EPK = window.EPK = window.EPK || {};
   EPK.REPO = "VOVAN1980/ibiti-epk-core";
-  EPK.COMMIT = "223e56fd1f546b39ca1c9ea3d16bdd60edc7e39d";
-  EPK.COMMIT_GUARDS = "223e56fd1f546b39ca1c9ea3d16bdd60edc7e39d"; // evidence of the guard demo (docs/proof/guards.html)
-  EPK.COMMIT_OPBNB = "0b3ca5da03a17b2b29e313135241b6e81fccfa49"; // evidence of the opBNB Testnet demo (docs/proof/?net=opbnb)
-  EPK.COMMIT_GUARDS_OPBNB = "debb154f00f74489065aebbc6dad79005a20f7a0"; // evidence of the opBNB guard demo (docs/proof/guards.html?net=opbnb)
+  EPK.COMMIT = "e0d634423bc8b7b6e2e0441e125078ff09a92771";
+  EPK.COMMIT_GUARDS = "e0d634423bc8b7b6e2e0441e125078ff09a92771"; // evidence of the guard demo (docs/proof/guards.html)
+  EPK.COMMIT_OPBNB = "e0d634423bc8b7b6e2e0441e125078ff09a92771"; // evidence of the opBNB Testnet demo (docs/proof/?net=opbnb)
+  EPK.COMMIT_GUARDS_OPBNB = "e0d634423bc8b7b6e2e0441e125078ff09a92771"; // evidence of the opBNB guard demo (docs/proof/guards.html?net=opbnb)
   // free public BSC Testnet nodes, asked in this order (the next one only when a node has no answer; see docs/TESTNET_V2.md)
   EPK.NODES = ["https://bsc-testnet.bnbchain.org", "https://97.rpc.thirdweb.com", "https://bsc-testnet-rpc.publicnode.com"];
   EPK.EXPLORER = "https://testnet.bscscan.com";
@@ -196,16 +196,24 @@
         // 3) blocks between the thief's change and the Watchtower's cancel
         if (w1 && w2) Promise.all([rpc("eth_getTransactionReceipt", [w1.tx]), rpc("eth_getTransactionReceipt", [w2.tx])])
           .then(function (rs) { EPK.countTo(el("blocks"), parseInt(rs[1].blockNumber, 16) - parseInt(rs[0].blockNumber, 16)); setSrc("blocks", true); })
-          .catch(function () { el("blocks").textContent = "9"; setSrc("blocks", false); });
+          .catch(function () { el("blocks").textContent = "6"; setSrc("blocks", false); });
 
-        // 4) what is safe right now: in the vault, plus what an evacuation moved to the owner's cold wallet
-        var holders = [vault].concat(ev.roles && ev.roles.coldWallet ? [ev.roles.coldWallet] : []);
-        Promise.all(holders.map(function (h) { return rpc("eth_call", [{ to: token, data: "0x70a08231" + pad(h).slice(2) }, "latest"]); }))
-          .then(function (bs) {
-            var sum = bs.reduce(function (s, b) { return s + BigInt(b); }, 0n);
-            EPK.countTo(el("balance"), Number(sum / 10n ** 18n), fmtInt); setSrc("balance", true);
-          })
-          .catch(function () { el("balance").textContent = "9,940"; setSrc("balance", false); });
+        // 4) what is safe right now: in the vault, plus what this demo's evacuation (E5) moved to the owner's cold
+        //    wallet — read from that transaction's Transfer logs, not from the cold wallet's balance, which also
+        //    holds the evacuations of earlier demo runs
+        var e5 = ev.transactions.filter(function (t) { return t.step === "E5"; })[0];
+        var cold = ev.roles && ev.roles.coldWallet;
+        Promise.all([
+          rpc("eth_call", [{ to: token, data: "0x70a08231" + pad(vault).slice(2) }, "latest"]),
+          e5 && cold ? rpc("eth_getTransactionReceipt", [e5.tx]) : Promise.resolve(null),
+        ]).then(function (rs) {
+          var sum = BigInt(rs[0]);
+          ((rs[1] && rs[1].logs) || []).forEach(function (l) {
+            if (l.address.toLowerCase() === token.toLowerCase() && l.topics[0] === TRANSFER
+                && l.topics[1] === pad(vault).toLowerCase() && l.topics[2] === pad(cold).toLowerCase()) sum += BigInt(l.data);
+          });
+          EPK.countTo(el("balance"), Number(sum / 10n ** 18n), fmtInt); setSrc("balance", true);
+        }).catch(function () { el("balance").textContent = "9,940"; setSrc("balance", false); });
       })
       .catch(function () { /* evidence unreachable: the static numbers in the HTML stay */ });
   };

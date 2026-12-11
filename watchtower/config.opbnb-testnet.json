@@ -3,7 +3,7 @@
   "rpc": "https://opbnb-testnet-rpc.bnbchain.org",
   "chainId": 5611,
   "explorer": "https://testnet.opbnbscan.com",
-  "vault": "0x3CaF011091f0dA6eE432d73678a86957057AFa5b",
+  "vault": "0x41417Ddc06554EdcFa6c4e5d6B62858DdF65E82A",
   "startBlock": "latest",
   "pollSeconds": 2,
   "guardianKeyEnv": "V2_GUARDIAN2_PRIVATE_KEY",

@@ -1,0 +1,10 @@
+2026-12-10 23:42:29 UTC [INFO] watching vault 0x3554e5388d2c4e61830a40d83523cd3b2e5e2ab8 on chain 97; guardian 0xD1e73f683515D4A7a26D06AD6b0c64C62d4C7Fa0 (confirmed by the vault); 0 approved change(s); live
+2026-12-10 23:42:45 UTC [CRITICAL] UNEXPECTED change scheduled by 0xa2bd166173925e5b8e640f091b0f3becbbbe15f8: allow payments to a new address: addDestination(0x000000000000000000000000000000000000bad1); would take effect 2026-12-10 23:47 UTC — cancelling 0x39dc2dd509b510b2d7c2899dc9d3e94cf3fd323df6aa0588200bb667bbe1d6f6
+2026-12-10 23:42:48 UTC [CRITICAL] STOPPED: unexpected change 0x39dc2dd509b510b2d7c2899dc9d3e94cf3fd323df6aa0588200bb667bbe1d6f6 cancelled — tx 0xcc9cdbf2484dd6cbbc1d4559ca36aaa22b9db80fcdb4f794fab6def50fcadd57
+2026-12-10 23:42:51 UTC [INFO] change 0x39dc2dd509b510b2d7c2899dc9d3e94cf3fd323df6aa0588200bb667bbe1d6f6 cancelled by 0xd1e73f683515d4a7a26d06ad6b0c64c62d4c7fa0
+2026-12-10 23:43:17 UTC [CRITICAL] UNEXPECTED change scheduled by 0xa2bd166173925e5b8e640f091b0f3becbbbe15f8: CHANGE THE COLD WALLET evacuation sends all funds to: setColdWallet(0x000000000000000000000000000000000000bad2); would take effect 2026-12-10 23:58 UTC — cancelling 0x182843f3c0ff13222a3ff72ec63318009d906acc9019ca63f1aace40062171fe
+2026-12-10 23:43:17 UTC [CRITICAL] COLD WALLET CHANGE: if it went through, an evacuation would send every tracked asset to the new address — a guardian or the owner must make sure 0x182843f3c0ff13222a3ff72ec63318009d906acc9019ca63f1aace40062171fe is cancelled before 2026-12-10 23:58 UTC
+2026-12-10 23:43:20 UTC [CRITICAL] STOPPED: unexpected change 0x182843f3c0ff13222a3ff72ec63318009d906acc9019ca63f1aace40062171fe cancelled — tx 0xc72b9dd132322b49356525b6db7397063010c8fcdabe2ead1451eeab939ec809
+2026-12-10 23:43:23 UTC [INFO] change 0x182843f3c0ff13222a3ff72ec63318009d906acc9019ca63f1aace40062171fe cancelled by 0xd1e73f683515d4a7a26d06ad6b0c64c62d4c7fa0
+2026-12-10 23:43:49 UTC [WARNING] vault PAUSED by 0x858cd2931f1b4afd83b4ef4f2b2cc6ea964ab41c
+2026-12-10 23:43:49 UTC [WARNING] all policies, sessions and pending changes revoked (epoch bumped)

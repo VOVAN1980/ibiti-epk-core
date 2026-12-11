@@ -32,7 +32,27 @@ E18 = 10 ** 18
 
 
 def broadcast(script, sig="run"):
-    return json.load(open(f"broadcast/{script}/{ve.NETWORK['chainId']}/{sig}-latest.json"))["transactions"]
+    """A Foundry broadcast record's transactions, each with the hash that was really mined for it.
+
+    Foundry can store the hashes of a run in the wrong order (seen on BSC Testnet on 2026-12-10), so every
+    transaction is matched again with a receipt of the same run by sender and nonce."""
+    rec = json.load(open(f"broadcast/{script}/{ve.NETWORK['chainId']}/{sig}-latest.json"))
+    mined = {}
+    for r in rec.get("receipts", []):
+        t = chain("eth_getTransactionByHash", r["transactionHash"])
+        mined[(t["from"].lower(), int(t["nonce"], 16))] = (r["transactionHash"], t)
+    txs = rec["transactions"]
+    for t in txs:
+        key = (t["transaction"]["from"].lower(), int(t["transaction"]["nonce"], 16))
+        assert key in mined, f"{script} {sig}: no mined transaction from {key[0]} with nonce {key[1]}"
+        h, m = mined[key]
+        want = t["transaction"]
+        same = ((want.get("input") or "0x").lower() == (m["input"] or "0x").lower()
+                and int(want.get("value") or "0x0", 16) == int(m["value"], 16)
+                and (want.get("to") or "").lower() == (m["to"] or "").lower())
+        assert same, f"{script} {sig}: nonce {key[1]} was mined as a different call (target, value or input)"
+        t["hash"] = h
+    return txs
 
 
 def pad(v):
@@ -69,7 +89,8 @@ def main():
         ("implementation", rel["implementation"], f"EPKVault {vtext} implementation", "out/EPKVault.sol/EPKVault.json"),
         ("emergencyModule", rel["emergencyModule"], f"EPKVaultEmergency — the {vtext} release's emergency module, deployed by the implementation",
          "out/EPKVault.sol/EPKVaultEmergency.json"),
-        ("registry", core["registry"], "EPKRegistry (5-minute test-network release window)", None),
+        ("registry", core["registry"], ("EPKRegistry with a security council" if core.get("council") else "EPKRegistry")
+         + " (5-minute test-network release window)", None),
         ("factory", rel["factory"], f"EPKVaultFactory for {vtext} — the SDK's public factory", "out/EPKVaultFactory.sol/EPKVaultFactory.json"),
         ("token", token, "EPK Demo USD (eUSD) test token", None),
         ("vault", vault, "Demo vault (customer proxy)", "out/EPKVaultFactory.sol/EPKVaultProxy.json"),

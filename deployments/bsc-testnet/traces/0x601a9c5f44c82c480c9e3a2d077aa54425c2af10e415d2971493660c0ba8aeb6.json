@@ -1,0 +1,43 @@
+{
+  "tx": "0x601a9c5f44c82c480c9e3a2d077aa54425c2af10e415d2971493660c0ba8aeb6",
+  "node": "https://data-seed-prebsc-1-s1.binance.org:8545",
+  "tracer": "callTracer",
+  "capturedAt": "2026-12-10 23:43:34 UTC",
+  "trace": {
+    "from": "0xcd3951cdfab38c628a7396812c78c7f3d7c35f70",
+    "gas": "0xdbba0",
+    "gasUsed": "0x9b5c",
+    "to": "0x3554e5388d2c4e61830a40d83523cd3b2e5e2ab8",
+    "input": "0x329946b600000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000000",
+    "output": "0x6735a9d2",
+    "error": "execution reverted",
+    "calls": [
+      {
+        "from": "0x3554e5388d2c4e61830a40d83523cd3b2e5e2ab8",
+        "gas": "0xd2038",
+        "gasUsed": "0x3528",
+        "to": "0xb391b1a92aeb6891dbc2f987eb5d117fc62fcc9e",
+        "input": "0x329946b600000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000000",
+        "output": "0x6735a9d2",
+        "error": "execution reverted",
+        "calls": [
+          {
+            "from": "0x3554e5388d2c4e61830a40d83523cd3b2e5e2ab8",
+            "gas": "0xcda68",
+            "gasUsed": "0x2370",
+            "to": "0xc6eb413ddb07a19b0bf69882074134873a2f4299",
+            "input": "0x329946b600000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000000",
+            "output": "0x6735a9d2",
+            "error": "execution reverted",
+            "value": "0x0",
+            "type": "DELEGATECALL"
+          }
+        ],
+        "value": "0x0",
+        "type": "DELEGATECALL"
+      }
+    ],
+    "value": "0x0",
+    "type": "CALL"
+  }
+}

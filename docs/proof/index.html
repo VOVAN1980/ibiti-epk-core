@@ -94,7 +94,7 @@ directly against <span class="net-name">BSC Testnet</span>.</p>
 <div class="note"><b>What this is and is not.</b> These are verified test scenarios on <span class="net-name">BSC Testnet</span> with a test token
 (eUSD). They prove that the listed protections worked in these scenarios. They are not a guarantee that no
 vulnerabilities exist. EPK v2 has not yet been independently audited; nothing goes to mainnet before an audit.
-<br><b>New, in development:</b> protected swaps for trading bots and AI agents (guards on EPKVault 2.3.0) have their
+<br><b>New, in development:</b> protected swaps for trading bots and AI agents (guards on EPKVault 2.4.0) have their
 own live proof on a separate demo vault — <a href="guards.html">Protected swaps</a>.</div>
 
 <div class="tiles">
@@ -124,7 +124,7 @@ own live proof on a separate demo vault — <a href="guards.html">Protected swap
   <p>The worst case: an attacker holds the vault's real admin key. Every change that could let money out has to
   wait in the vault's timelock, and any guardian may cancel it while it waits. The EPK Watchtower is a guardian
   that keeps watching while it runs. In steps <b>W1–W3</b> the attacker scheduled "allow payments to my address"; the Watchtower
-  cancelled it <span id="w-time">9 blocks (about 4 seconds)</span> later, and the attacker's attempt to push it through anyway was rejected with
+  cancelled it <span id="w-time">6 blocks (about 3 seconds)</span> later, and the attacker's attempt to push it through anyway was rejected with
   <code>UnknownOperation</code> — the change no longer existed. All three transactions are checked in the tables
   on this page. <a data-tree="watchtower">How the Watchtower works</a>.</p>
 </section>
@@ -134,7 +134,7 @@ own live proof on a separate demo vault — <a href="guards.html">Protected swap
   <p>When control is lost, the owner moves everything to safety in one transaction — but only to the cold wallet
   registered in advance, so nobody can choose a destination in the moment of the emergency. In step <b>E1</b> the
   attacker with the stolen admin key tried to point that cold wallet at their own address; the Watchtower cancelled
-  it <span id="e-time">6 blocks (about 3 seconds)</span> later (<b>E2</b>), and executing it anyway was rejected with
+  it <span id="e-time">4 blocks (about 2 seconds)</span> later (<b>E2</b>), and executing it anyway was rejected with
   <code>UnknownOperation</code> (<b>E3</b>). A guardian's attempt to evacuate was refused with
   <code>NotEvacuator</code> (<b>E4</b>) — guardians stop, they never move funds. Then the owner's recovery key
   evacuated all 9,940 eUSD to the registered cold wallet and paused the vault (<b>E5</b>). Every step is checked in
@@ -223,7 +223,7 @@ const REPO = "VOVAN1980/ibiti-epk-core";
 const NETS = {
   bsc: {
     name: "BSC Testnet", key: "bsc-testnet", doc: "docs/TESTNET_V2.md", explorer: "https://testnet.bscscan.com",
-    commit: (window.EPK && window.EPK.COMMIT) || "223e56fd1f546b39ca1c9ea3d16bdd60edc7e39d",
+    commit: (window.EPK && window.EPK.COMMIT) || "e0d634423bc8b7b6e2e0441e125078ff09a92771",
     nodes: [  // tested 2026-11-08
       "https://bsc-testnet.bnbchain.org",        // BNB Chain's own node: every transaction, but only the latest state, no logs
       "https://97.rpc.thirdweb.com",             // keeps old state and event logs (archive); strict rate limit, so asked second
@@ -233,8 +233,8 @@ const NETS = {
   opbnb: {
     name: "opBNB Testnet", key: "opbnb-testnet", doc: "docs/TESTNET_OPBNB.md", explorer: "https://testnet.opbnbscan.com",
     commit: window.EPK && window.EPK.COMMIT_OPBNB,
-    watchtowerTime: "21 blocks (about 5 seconds; opBNB makes a block every 0.25 s)",
-    coldWalletTime: "25 blocks (about 6 seconds)",
+    watchtowerTime: "33 blocks (about 8 seconds; opBNB makes a block every 0.25 s)",
+    coldWalletTime: "35 blocks (about 9 seconds)",
     nodes: [  // tested 2026-11-14
       "https://opbnb-testnet-rpc.bnbchain.org",  // BNB Chain's own node: transactions and logs, recent state only
       "https://5611.rpc.thirdweb.com",           // keeps old state (archive); logs only over 1,000 blocks at a time

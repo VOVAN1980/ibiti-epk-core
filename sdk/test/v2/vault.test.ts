@@ -1,4 +1,4 @@
-// Offline tests for SDK v2. Reference values were read from the live EPKVault 2.3.0 guard demo vault on BSC Testnet
+// Offline tests for SDK v2. Reference values were read from an earlier guard demo vault (EPKVault 2.3.0) on BSC Testnet
 // (0x3Bdd9c884B168bbFa41C181328548a5e42180FD3): the vault's own getExecuteDigest / hashOperation.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -126,5 +126,5 @@ test("decodeEpkError names every on-chain rejection of the testnet guard demo", 
     assert.equal(decoded?.errorName, t.error.split("(")[0], `step ${t.step}`);
     checked++;
   }
-  assert.equal(checked, 12);
+  assert.equal(checked, 11); // A1, A2, A4-A11, A13 (A3 was a fair trade on that run and went through)
 });

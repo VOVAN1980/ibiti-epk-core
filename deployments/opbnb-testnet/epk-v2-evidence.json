@@ -1,30 +1,30 @@
 {
- "about": "Machine-readable claims of the EPK demo on opBNB Testnet: a vault on EPKVault 2.3.0 created through the public factory, an AI-agent session, rejected attacks, panic and timelocked recovery, a stolen admin key stopped by the Watchtower, and an emergency evacuation to the owner's cold wallet. scripts/v2/verify_evidence.py checks every claim against the chain. Amounts are in eUSD (18 decimals). Testnet only; not audited.",
+ "about": "Machine-readable claims of the EPK demo on opBNB Testnet: a vault on EPKVault 2.4.0 created through the public factory, an AI-agent session, rejected attacks, panic and timelocked recovery, a stolen admin key stopped by the Watchtower, and an emergency evacuation to the owner's cold wallet. scripts/v2/verify_evidence.py checks every claim against the chain. Amounts are in eUSD (18 decimals). Testnet only; not audited.",
  "chainId": 5611,
  "contracts": {
   "implementation": {
-   "address": "0x73a79604Bc39b1f6B57Cc68159EE3fc041Ac7Dd9",
-   "label": "EPKVault 2.3.0 implementation",
-   "codeHash": "0xeb9a1b769ef5ef45f00a6904d7e86b5f40debfba9de5c6bbc6e785e32c9b8d9d",
+   "address": "0xc389da518ee4597417E29d1686cE84d057a85FFD",
+   "label": "EPKVault 2.4.0 implementation",
+   "codeHash": "0x73e79221adb0062fd617cc8c4a3f541e7a5044476e9d24081127b8bdec9d2055",
    "artifact": "out/EPKVault.sol/EPKVault.json",
    "pinnedInRegistry": true,
-   "vaultVersion": 20300
+   "vaultVersion": 20400
   },
   "emergencyModule": {
-   "address": "0xF3939aEB10FDa58216d14Cd86de892Bc538Fa9F6",
-   "label": "EPKVaultEmergency \u2014 the 2.3.0 release's emergency module, deployed by the implementation",
-   "codeHash": "0x01966200e98cb9a63c501a90d72512762d9f3556cffe1e82be8332d79f46d97b",
+   "address": "0x4f9930Ccac8Ad1af8ba317c13013EE57182A8bFb",
+   "label": "EPKVaultEmergency \u2014 the 2.4.0 release's emergency module, deployed by the implementation",
+   "codeHash": "0xc053d048338ffedf26fb3388f53495988f02d28863298a9e806a9c647310f3d8",
    "artifact": "out/EPKVault.sol/EPKVaultEmergency.json"
   },
   "registry": {
-   "address": "0x81Ac99466291D2324bf459c7345F5506D9b90158",
-   "label": "EPKRegistry (5-minute test-network release window)",
-   "codeHash": "0x7fdfb3b9e7ab119c11636680c5487e9201ab2ddd3f4f684c00e5441ea3b79ac2"
+   "address": "0x4e7A2d483FBd1f831344ef8472DE0eD680E004E5",
+   "label": "EPKRegistry with a security council (5-minute test-network release window)",
+   "codeHash": "0x6282c0ee35d29ef4f0890766b0d654ca20b0ba7ce786889284dd00c12b156d52"
   },
   "factory": {
-   "address": "0x67516e2Bb516D5cAa20408bE622fBAb57d31DEE4",
-   "label": "EPKVaultFactory for 2.3.0 \u2014 the SDK's public factory",
-   "codeHash": "0x03c786129e8b937e620faf3400c05590d4aee10a88efe692cd88dc7d97e312b5",
+   "address": "0xF0e8814072101e942Ab0c399305B406c5DCDF418",
+   "label": "EPKVaultFactory for 2.4.0 \u2014 the SDK's public factory",
+   "codeHash": "0x8f5f6cd9ba5a7728ea3536804eca4cb464da8310ad776cebf83f644a865ec543",
    "artifact": "out/EPKVaultFactory.sol/EPKVaultFactory.json"
   },
   "token": {
@@ -33,12 +33,12 @@
    "codeHash": "0x19924fc3fb9ecd5e9e95520f540e7f079585c9f0e8587dff14106a80d64aa7ae"
   },
   "vault": {
-   "address": "0x3CaF011091f0dA6eE432d73678a86957057AFa5b",
+   "address": "0x41417Ddc06554EdcFa6c4e5d6B62858DdF65E82A",
    "label": "Demo vault (customer proxy)",
-   "codeHash": "0x792c0657785a10fe2d37e4ad3bd0d1e5155ef42db51882ad7bccb35ce59b969d",
+   "codeHash": "0x4a01ce26d8374f8145073f467b6e73789647807da311072781e770df647b4b3f",
    "artifact": "out/EPKVaultFactory.sol/EPKVaultProxy.json",
    "proxyImplementation": "implementation",
-   "createdAtBlock": 223539741
+   "createdAtBlock": 232545975
   }
  },
  "roles": {
@@ -57,8 +57,8 @@
  "transactions": [
   {
    "step": "1",
-   "what": "admin creates the demo vault through the public 2.3.0 factory (5-minute timelock, the owner's cold wallet registered)",
-   "tx": "0x207f26e92c2c68d989c9de5e10ef52b7d273ae26d768cc1b1cd321bdca3480b3",
+   "what": "admin creates the demo vault through the public 2.4.0 factory (5-minute timelock, the owner's cold wallet registered)",
+   "tx": "0x65621face016338869c9b696dee601d7dc499a8a98ceadbccc0e01954db1862c",
    "from": "admin",
    "to": "factory",
    "expect": "success",
@@ -76,7 +76,7 @@
   {
    "step": "2",
    "what": "setup finalized: 1,000 eUSD/day vault limit, 100 eUSD/day per agent session, only the treasury allowed",
-   "tx": "0xd1700b202720b04f6e25890beb45dc0be10f52529fe9bf9a642b560e2a84ef4a",
+   "tx": "0xc4b30fe206abf8d5eb3c98f461f11b444cc13e7aa76d9e16f52e7456e2212080",
    "from": "admin",
    "to": "vault",
    "expect": "success",
@@ -90,7 +90,7 @@
   {
    "step": "3a",
    "what": "session manager opens an AI-agent session (3 days)",
-   "tx": "0x414137ed74cca7704a1616d03f91820cf4fb7116f4bf4b62fd4e63ea1be0c8f6",
+   "tx": "0x4b76bbbb0e6cb2c4b491b1b06e4ad8473b604558677cf07f9462bd8c79795f19",
    "from": "sessionManager",
    "to": "vault",
    "expect": "success",
@@ -109,7 +109,7 @@
   {
    "step": "3b",
    "what": "the agent pays 50 eUSD to the treasury on its own",
-   "tx": "0xf4434f9e77b909dc243872e741af55c9bce1ffac143f03c6a69688922306cb7c",
+   "tx": "0xe5b6dbb9b85fd8296d48b9677b56156214dca5fde6be47c68fa4366cb5cf898f",
    "from": "agent",
    "to": "vault",
    "expect": "success",
@@ -150,7 +150,7 @@
   {
    "step": "4a",
    "what": "agent pays 60 eUSD with 50 left in its budget",
-   "tx": "0x556fc537ddd3abe566c3da3e77b1dbe5720c79c4b777c7be776b01e07a88abae",
+   "tx": "0x77ba616e9ebefc0417e5bbe3c22b1272cc8950f892e166450c880f8cd1aa9b20",
    "from": "agent",
    "to": "vault",
    "expect": "reverted",
@@ -159,7 +159,7 @@
   {
    "step": "4b",
    "what": "agent pays to a non-allowlisted address",
-   "tx": "0x58c98cf5fb733d2ce66163fffd5eac6fb95ec2a7c36aac25abe61fe367fa6ba9",
+   "tx": "0xee0e588f2318fc362319fdb7187cb1ea1c482a417c293d980599d06614818840",
    "from": "agent",
    "to": "vault",
    "expect": "reverted",
@@ -168,7 +168,7 @@
   {
    "step": "4c",
    "what": "agent calls approve (not in its envelope)",
-   "tx": "0xa0e8426b152d7d8c06921f5d768b7c15cc8940a06cd8553619b0e5f0697a9996",
+   "tx": "0x3d018c74f9bc57180c297387908b2bb67cfa72e069e424e539ef466d7f8f531d",
    "from": "agent",
    "to": "vault",
    "expect": "reverted",
@@ -177,7 +177,7 @@
   {
    "step": "4d",
    "what": "batch signed by a key that is not the session key",
-   "tx": "0x9dcb98acfb195681021f1a7e2e8e263d1ccc7d7a702afab7546dfb6fc99050f2",
+   "tx": "0x1c5582e5e4c78391da0e8843308888d634f177c0dc605d42ea6ff6a945480139",
    "from": "agent",
    "to": "vault",
    "expect": "reverted",
@@ -186,7 +186,7 @@
   {
    "step": "4e",
    "what": "a stranger submits the agent's valid signature",
-   "tx": "0x9ebdbed58e973dc4e2f39d14b540bf1ac360fa3d264812be9281a62da34c2fa5",
+   "tx": "0x3f5345d0860418d4226dfc2366f43b4ab765739931b308450db7b62f8b0559ae",
    "from": "guardian2",
    "to": "vault",
    "expect": "reverted",
@@ -195,7 +195,7 @@
   {
    "step": "5a",
    "what": "a guardian presses panic: everything stops at once",
-   "tx": "0x20494ed45d1d602ca1f87d58aa399fa10c1459ceb3a3e6ec6c1a66f693482017",
+   "tx": "0xe6d3ebbbd4bb5fcc8561ffc0f1b4234455d38fa26b35e7c73bb8304677a6b860",
    "from": "guardian1",
    "to": "vault",
    "expect": "success",
@@ -219,7 +219,7 @@
   {
    "step": "5b",
    "what": "admin schedules unpause through the timelock (5 minutes on test networks)",
-   "tx": "0xd276f1f04f7aef4450405d70510d58a30db93694d6e46726710311929dbdc8bd",
+   "tx": "0x16b86ce20db22c8b3acca20ec2555c34a815ebce4256e715542ce32f3e71b249",
    "from": "admin",
    "to": "vault",
    "expect": "success",
@@ -233,7 +233,7 @@
   {
    "step": "6a",
    "what": "admin executes the timelocked unpause (5 minutes after the panic)",
-   "tx": "0xfb24c085d76eaedfdf796aa5a9723de14e23c867d97b47d93e4479d8ded8b547",
+   "tx": "0xd1e9b008a91b8cf24ba6d06c1278e2ad5badc1f071f81b4ba4cfb80910979b46",
    "from": "admin",
    "to": "vault",
    "expect": "success",
@@ -251,7 +251,7 @@
   {
    "step": "6b",
    "what": "session manager opens a new agent session",
-   "tx": "0xdf8152cb33c0240b549e5b3503e4b1fce5b3df5423a1e5e40e9b362ab3a6af61",
+   "tx": "0xa55f65eeecbf7602ee8f1630ec5228c8b1ca97c0643fc88dba1fbb3cb733c510",
    "from": "sessionManager",
    "to": "vault",
    "expect": "success",
@@ -270,7 +270,7 @@
   {
    "step": "6c",
    "what": "the agent pays 10 eUSD through the new session",
-   "tx": "0xd5ce333362cc1d6a99839d9ff51b5d350e1a92af8ca09aa7c66c46672ae63d0d",
+   "tx": "0x8dbb7cadfdfa8020341b3e8c86aa9bd06b70395a7a694b28a76d8c9927b391ce",
    "from": "agent",
    "to": "vault",
    "expect": "success",
@@ -310,7 +310,7 @@
   {
    "step": "6f",
    "what": "the agent tries to pay through the old (pre-panic) session",
-   "tx": "0x90f60c12bb8017da00ec2f4db1a3dc2e1e9d3b74869a1d77c35192741719c67f",
+   "tx": "0x4bf70c130d2a6ce1200de3132fb810e630316a02a45a48bcc2d205ced785d74d",
    "from": "agent",
    "to": "vault",
    "expect": "reverted",
@@ -319,7 +319,7 @@
   {
    "step": "W1",
    "what": "attacker with the stolen admin key schedules addDestination(0xBAD1)",
-   "tx": "0xc1a95c92f5fa7ab9ef405b03d5a57f9713375ece08c63b31ecf8715526a5863d",
+   "tx": "0x246be24ad1b75fd8c013606727eb6e5d2c080023d1058e41e447024018cca67d",
    "from": "admin",
    "to": "vault",
    "expect": "success",
@@ -336,8 +336,8 @@
   },
   {
    "step": "W2",
-   "what": "the Watchtower (guardian2 key) cancels it, 21 blocks later",
-   "tx": "0x33f8662bf10de7e7572254a1a9dfab75e1914fc0401ea6552ea0337e4958d145",
+   "what": "the Watchtower (guardian2 key) cancels it, 33 blocks later",
+   "tx": "0xdf66933cdcb4002cf324c9a01d59755a0333444ce86785f5d565c18508e221bd",
    "from": "guardian2",
    "to": "vault",
    "expect": "success",
@@ -355,7 +355,7 @@
   {
    "step": "W3",
    "what": "attacker tries to execute the change anyway",
-   "tx": "0xf6a58ec4f8cbaa7e047c10afe091cff46ce878af534e20f05950d90fa07135dd",
+   "tx": "0xafe5bacb50dd1561f233bdcb23ad7be2c4967525e000e6c14b7cb637fb624455",
    "from": "admin",
    "to": "vault",
    "expect": "reverted",
@@ -364,7 +364,7 @@
   {
    "step": "E1",
    "what": "attacker with the stolen admin key schedules setColdWallet(0xBAD2) \u2014 so that an evacuation would pay them",
-   "tx": "0x6bab9361705bff2445550798407614040a74b1eafbf7e6c71aad09a738702c3c",
+   "tx": "0xa78038a0d6bbdd0b9e262978e029acf66515ae81eefa83abf2ef491a9ce4b66b",
    "from": "admin",
    "to": "vault",
    "expect": "success",
@@ -381,8 +381,8 @@
   },
   {
    "step": "E2",
-   "what": "the Watchtower (guardian2 key) cancels it, 25 blocks later",
-   "tx": "0x96b1bdf98c31bf7ec6e07d1a84da86589d4c01825fa05186f2fa0fb2af37fb42",
+   "what": "the Watchtower (guardian2 key) cancels it, 35 blocks later",
+   "tx": "0x0ba760271d2d6ea251869193ed4acfbe3eab1e030f8214af46d1cf0c7bb29677",
    "from": "guardian2",
    "to": "vault",
    "expect": "success",
@@ -400,7 +400,7 @@
   {
    "step": "E3",
    "what": "attacker tries to execute the cold-wallet change anyway",
-   "tx": "0xcea807426ad738db920636620c96e048c5755bfa3fee08dbab614b3ecb343b5e",
+   "tx": "0x727c517413033219f6c18204b8b602e05937cd1821a26d9817ec880f556e9f0a",
    "from": "admin",
    "to": "vault",
    "expect": "reverted",
@@ -409,7 +409,7 @@
   {
    "step": "E4",
    "what": "a guardian tries to evacuate \u2014 guardians stop, they never move funds",
-   "tx": "0x17047348d61fb49169633e56b2bec2a50667a64ab2f3ba0403b5ad7a36dc98df",
+   "tx": "0xd196bc97b4621c0a052f51c2af53a158783335915d389930967c481e5dc6b32d",
    "from": "guardian1",
    "to": "vault",
    "expect": "reverted",
@@ -418,7 +418,7 @@
   {
    "step": "E5",
    "what": "the owner's recovery key evacuates everything to the cold wallet registered at setup (and pauses the vault)",
-   "tx": "0x3b9b7406c3256f02813a769edb649ef9ad4017676b8e0a7da1bbb56097bcffde",
+   "tx": "0x84401d0c7732b9d474d78ccf6129bd3ffc43b9cb0ba3e2f0290f0d3fad1eac9a",
    "from": "recovery",
    "to": "vault",
    "expect": "success",
@@ -466,7 +466,7 @@
  "checkpoints": [
   {
    "label": "setup done, vault funded",
-   "block": 223539782,
+   "block": 232545979,
    "paused": false,
    "implementation": "implementation",
    "eUSD": "10000",
@@ -474,7 +474,7 @@
   },
   {
    "label": "right after the agent's 50 eUSD payment",
-   "block": 223539942,
+   "block": 232546096,
    "paused": false,
    "implementation": "implementation",
    "eUSD": "9950",
@@ -486,40 +486,40 @@
   },
   {
    "label": "after all 5 attacks (nothing moved)",
-   "block": 223540103,
+   "block": 232546230,
    "paused": false,
    "implementation": "implementation",
    "eUSD": "9950"
   },
   {
    "label": "one block before the panic",
-   "block": 223540212,
+   "block": 232546488,
    "paused": false,
    "eUSD": "9950"
   },
   {
    "label": "panic block",
-   "block": 223540213,
+   "block": 232546489,
    "paused": true,
    "implementation": "implementation",
    "eUSD": "9950"
   },
   {
    "label": "one block before the timelocked unpause",
-   "block": 223541655,
+   "block": 232548074,
    "paused": true,
    "eUSD": "9950"
   },
   {
    "label": "unpause block",
-   "block": 223541656,
+   "block": 232548075,
    "paused": false,
    "implementation": "implementation",
    "eUSD": "9950"
   },
   {
    "label": "right after the new session's 10 eUSD payment",
-   "block": 223541667,
+   "block": 232548087,
    "paused": false,
    "implementation": "implementation",
    "eUSD": "9940",
@@ -530,27 +530,27 @@
   },
   {
    "label": "after the old session's attempt (nothing moved)",
-   "block": 223541702,
+   "block": 232548119,
    "paused": false,
    "eUSD": "9940"
   },
   {
    "label": "after the attacker's attempt (nothing moved, still unpaused)",
-   "block": 223542034,
+   "block": 232548323,
    "paused": false,
    "implementation": "implementation",
    "eUSD": "9940"
   },
   {
    "label": "after the guardian's evacuation attempt (nothing moved)",
-   "block": 223542276,
+   "block": 232548518,
    "paused": false,
    "implementation": "implementation",
    "eUSD": "9940"
   },
   {
    "label": "after the evacuation: everything in the owner's cold wallet, the vault paused",
-   "block": 223542393,
+   "block": 232548603,
    "paused": true,
    "implementation": "implementation",
    "eUSD": "0"
@@ -559,23 +559,23 @@
  "attackWindows": [
   {
    "label": "attacks 4a-4e",
-   "fromBlock": 223539942,
-   "toBlock": 223540103
+   "fromBlock": 232546096,
+   "toBlock": 232546230
   },
   {
    "label": "old-session attempt 6f",
-   "fromBlock": 223541667,
-   "toBlock": 223541702
+   "fromBlock": 232548087,
+   "toBlock": 232548119
   },
   {
    "label": "stolen admin key W1-W3",
-   "fromBlock": 223541884,
-   "toBlock": 223542034
+   "fromBlock": 232548231,
+   "toBlock": 232548323
   },
   {
    "label": "cold-wallet redirect and guardian evacuation E1-E4",
-   "fromBlock": 223542144,
-   "toBlock": 223542276
+   "fromBlock": 232548402,
+   "toBlock": 232548518
   }
  ]
 }
