@@ -198,14 +198,22 @@
           .then(function (rs) { EPK.countTo(el("blocks"), parseInt(rs[1].blockNumber, 16) - parseInt(rs[0].blockNumber, 16)); setSrc("blocks", true); })
           .catch(function () { el("blocks").textContent = "6"; setSrc("blocks", false); });
 
-        // 4) what is safe right now: in the vault, plus what an evacuation moved to the owner's cold wallet
-        var holders = [vault].concat(ev.roles && ev.roles.coldWallet ? [ev.roles.coldWallet] : []);
-        Promise.all(holders.map(function (h) { return rpc("eth_call", [{ to: token, data: "0x70a08231" + pad(h).slice(2) }, "latest"]); }))
-          .then(function (bs) {
-            var sum = bs.reduce(function (s, b) { return s + BigInt(b); }, 0n);
-            EPK.countTo(el("balance"), Number(sum / 10n ** 18n), fmtInt); setSrc("balance", true);
-          })
-          .catch(function () { el("balance").textContent = "9,940"; setSrc("balance", false); });
+        // 4) what is safe right now: in the vault, plus what this demo's evacuation (E5) moved to the owner's cold
+        //    wallet — read from that transaction's Transfer logs, not from the cold wallet's balance, which also
+        //    holds the evacuations of earlier demo runs
+        var e5 = ev.transactions.filter(function (t) { return t.step === "E5"; })[0];
+        var cold = ev.roles && ev.roles.coldWallet;
+        Promise.all([
+          rpc("eth_call", [{ to: token, data: "0x70a08231" + pad(vault).slice(2) }, "latest"]),
+          e5 && cold ? rpc("eth_getTransactionReceipt", [e5.tx]) : Promise.resolve(null),
+        ]).then(function (rs) {
+          var sum = BigInt(rs[0]);
+          ((rs[1] && rs[1].logs) || []).forEach(function (l) {
+            if (l.address.toLowerCase() === token.toLowerCase() && l.topics[0] === TRANSFER
+                && l.topics[1] === pad(vault).toLowerCase() && l.topics[2] === pad(cold).toLowerCase()) sum += BigInt(l.data);
+          });
+          EPK.countTo(el("balance"), Number(sum / 10n ** 18n), fmtInt); setSrc("balance", true);
+        }).catch(function () { el("balance").textContent = "9,940"; setSrc("balance", false); });
       })
       .catch(function () { /* evidence unreachable: the static numbers in the HTML stay */ });
   };
