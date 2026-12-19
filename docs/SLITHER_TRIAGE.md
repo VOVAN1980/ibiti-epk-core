@@ -165,6 +165,23 @@ VOVAN1980/ibiti-epk-core#29. GitHub's code-scanning run (no path filter) shows t
 | `missing-zero-check` | 2 | `EPKVaultEmergency.setColdWallet`, `setEvacuator` | Valid on purpose: `address(0)` switches evacuation off (`evacuate` then reverts `NoColdWallet`) or removes the optional evacuator (`test_separateKeysAreEnforced`: switching the evacuator off is always possible); both run only through the timelock |
 | `assembly` | 1 | `EPKVault.fallback` | Justified in the code next to it: one `delegatecall` to `_emergency`, an immutable deployed by the implementation's own constructor. The existing `slither-disable-next-line` comment sits two lines above `fallback()` (a plain comment line is in between), so Slither does not apply it; moved with the next code change |
 
+## 2f. Security fixes for 2.4.1 (private branch), triaged on 2026-12-19
+
+Two findings reported privately on 2026-12-19 were reproduced with our own tests and fixed: the fast track
+now needs the release listed before the patch to be usable itself (`PreviousNotApproved`), and the
+two-key rule of the evacuation holds both ways (`_requireFreeKey` in every role setter, plus `evacuate`
+refuses a trigger key that is also the cold wallet). Local run on the fix: `32 result(s) found` before the
+`fallback` comment below was moved, i.e. the 27 of §2e plus these 5; `31 result(s) found` after it:
+
+| Detector | Count | Where | Handling |
+|---|---|---|---|
+| `uninitialized-state` | 2 | `EPKVaultLayout.coldWallet`, `evacuator` as used by `EPKVault._requireFreeKey` and `setCoSigner` | False positive, same reason as §2e: both are written only by the emergency module, through the vault's `delegatecall`, on the vault's own storage (`test_separateKeysAreEnforcedBothWays`) |
+| `missing-zero-check` | 2 | `EPKVault.setSessionManager`, `setRecovery` | Valid on purpose, as before 2.4.1 (the check used to be inline): `address(0)` removes the session manager instantly or means "no recovery key"; `_requireFreeKey` treats 0 as "none" (`test_separateKeysAreEnforcedBothWays` sets recovery to 0) |
+| `cyclomatic-complexity` | 1 | `EPKVaultEmergency.evacuate` (12) | Informational: one more branch, the new refusal of a trigger key that is also the cold wallet (`test_triggerKeyIsNeverTheReceivingKey`) |
+
+The `assembly` result on `EPKVault.fallback` (§2e) is fixed here: the `slither-disable-next-line` comment now
+sits directly above `fallback()`.
+
 ## 3. How to reproduce
 
 ```bash

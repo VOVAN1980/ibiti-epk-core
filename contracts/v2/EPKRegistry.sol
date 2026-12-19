@@ -41,6 +41,11 @@ contract EPKRegistry is IEPKRegistry {
     mapping(address => Release) public releases;
     /// @notice The latest version listed before each release: a fast-tracked release must be a patch of it.
     mapping(address => uint64) public previousVersionOf;
+    /// @notice The release listed before each release (its address): a fast-tracked patch must sit on a
+    ///         release that is itself usable, so it can never carry code that skipped its own public window.
+    mapping(address => address) public previousReleaseOf;
+    /// @notice The release listed last.
+    address public latestRelease;
     /// @notice Releases the security council fast-tracked as urgent fixes: from vault release 2.4.0 a vault
     ///         installs them after its own timelock (1 hour minimum on mainnets) instead of the 2-day upgrade wait.
     mapping(address => bool) public override isUrgent;
@@ -65,6 +70,7 @@ contract EPKRegistry is IEPKRegistry {
     error NotOwnerOrCouncil();
     error NotPending(address implementation);
     error NotAPatch(uint64 previous, uint64 version);
+    error PreviousNotApproved(address previous);
 
     modifier onlyOwner() {
         if (msg.sender != owner) revert NotOwner();
@@ -108,6 +114,8 @@ contract EPKRegistry is IEPKRegistry {
     // timestamp: the release window is 7 days; a few seconds of validator skew are irrelevant.
     /// @notice Security council only: make an already-proposed, not yet usable PATCH release (same major and
     ///         minor version as the release listed before it) usable now, skipping the public window.
+    ///         The release listed before it must itself be usable (past its window or fast-tracked, not
+    ///         revoked), so a patch can never carry a minor or major release that skipped its own window.
     ///         Vaults still opt in themselves through their own upgrade wait, which guardians can veto.
     function fastTrack(address implementation) external {
         if (msg.sender != council || council == address(0)) revert NotCouncil();
@@ -116,6 +124,8 @@ contract EPKRegistry is IEPKRegistry {
         if (r.revoked || block.timestamp >= r.activeAt) revert NotPending(implementation);
         uint64 previous = previousVersionOf[implementation];
         if (r.version / 100 != previous / 100) revert NotAPatch(previous, r.version);
+        address previousRelease = previousReleaseOf[implementation];
+        if (!_isApproved(previousRelease)) revert PreviousNotApproved(previousRelease);
         r.activeAt = uint64(block.timestamp);
         isUrgent[implementation] = true;
         emit ReleaseFastTracked(implementation, r.version);
@@ -128,6 +138,10 @@ contract EPKRegistry is IEPKRegistry {
     // sentinel and `codehash ==` is the pin that must match exactly.
     /// @notice True if a vault may run / upgrade to `implementation` right now.
     function isApproved(address implementation) external view override returns (bool) {
+        return _isApproved(implementation);
+    }
+
+    function _isApproved(address implementation) internal view returns (bool) {
         Release memory r = releases[implementation];
         return r.version != 0 && block.timestamp >= r.activeAt && !r.revoked
             && implementation.codehash == r.codehash;
@@ -178,6 +192,8 @@ contract EPKRegistry is IEPKRegistry {
             Release({version: version, activeAt: activeAt, revoked: false, codehash: codehash});
         previousVersionOf[implementation] = latestVersion;
         latestVersion = version;
+        previousReleaseOf[implementation] = latestRelease;
+        latestRelease = implementation;
         emit ReleaseProposed(implementation, version, activeAt, codehash);
     }
     // slither-disable-end timestamp

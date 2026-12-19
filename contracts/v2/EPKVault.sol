@@ -172,6 +172,8 @@ contract EPKVaultEmergency is EPKVaultLayout, IEPKVaultEmergency {
         if (msg.sender != admin && msg.sender != recovery && msg.sender != evacuator) revert NotEvacuator();
         address to = coldWallet;
         if (to == address(0)) revert NoColdWallet();
+        // 2.4.1: the key that triggers is never the key that receives, however the roles were set.
+        if (to == msg.sender) revert BadRole(to);
         paused = true;
         emit Paused(msg.sender);
         uint64 e = epoch + 1;
@@ -733,8 +735,8 @@ contract EPKVault is EPKVaultLayout, Initializable, UUPSUpgradeable, IVersionedV
     /// @notice IEPKVaultEmergency (`evacuate`, `setColdWallet`, `setEvacuator`): any selector the vault does not
     ///         have runs this release's EPKVaultEmergency code on the vault's own storage (same layout, same
     ///         release); the module has no other functions, so everything else still reverts. Not payable.
-    // slither-disable-next-line assembly,controlled-delegatecall
     // delegatecall only to `_emergency`: an immutable deployed by this implementation's own constructor.
+    // slither-disable-next-line assembly,controlled-delegatecall
     fallback() external {
         address code = _emergency;
         assembly ("memory-safe") {
@@ -806,6 +808,20 @@ contract EPKVault is EPKVaultLayout, Initializable, UUPSUpgradeable, IVersionedV
         }
     }
 
+    /// @dev 2.4.1: one rule for every role key — the vault itself, or a key that already holds a role (admin,
+    ///      recovery, a guardian, the session manager, the cold wallet, the evacuator), takes no other role.
+    ///      0 means "none" and is always free. Before 2.4.1 the cold wallet and the evacuator were checked
+    ///      only when they were set, not when another role was set later.
+    function _requireFreeKey(address a) internal view {
+        if (
+            a != address(0)
+                && (
+                    a == address(this) || a == admin || a == recovery || isGuardian[a] || a == sessionManager
+                        || a == coldWallet || a == evacuator
+                )
+        ) revert BadRole(a);
+    }
+
     /// @dev Sessions are governed by their envelope; per-policy settings never apply to them.
     function _requireOrdinaryPolicy(uint256 policyId) internal view {
         _requirePolicy(policyId);
@@ -821,10 +837,7 @@ contract EPKVault is EPKVaultLayout, Initializable, UUPSUpgradeable, IVersionedV
     ///         may close them. Setting one is timelocked; removing it (address(0)) is instant.
     function setSessionManager(address manager) external {
         _checkChange(manager != address(0));
-        if (
-            manager != address(0)
-                && (manager == address(this) || manager == admin || manager == recovery || isGuardian[manager])
-        ) revert BadRole(manager);
+        _requireFreeKey(manager);
         sessionManager = manager;
         emit SessionManagerSet(manager);
     }
@@ -981,7 +994,10 @@ contract EPKVault is EPKVaultLayout, Initializable, UUPSUpgradeable, IVersionedV
     }
 
     function setCoSigner(address newCoSigner) external onlyTimelocked {
-        if (newCoSigner == address(this)) revert BadRole(newCoSigner);
+        if (
+            newCoSigner == address(this)
+                || (newCoSigner != address(0) && (newCoSigner == coldWallet || newCoSigner == evacuator))
+        ) revert BadRole(newCoSigner);
         coSigner = newCoSigner;
         emit CoSignerSet(newCoSigner);
     }
@@ -990,9 +1006,7 @@ contract EPKVault is EPKVaultLayout, Initializable, UUPSUpgradeable, IVersionedV
         if (guardian == address(0)) revert ZeroAddress();
         if (isGuardian[guardian] == enabled) return;
         if (enabled) {
-            if (guardian == admin || guardian == recovery || guardian == address(this) || _isSessionManager(guardian)) {
-                revert BadRole(guardian);
-            }
+            _requireFreeKey(guardian);
             isGuardian[guardian] = true;
             guardianCount++;
         } else {
@@ -1006,10 +1020,8 @@ contract EPKVault is EPKVaultLayout, Initializable, UUPSUpgradeable, IVersionedV
     /// @notice Swap one guardian for another (keeps the guardian count).
     function replaceGuardian(address oldGuardian, address newGuardian) external onlyTimelocked {
         if (!isGuardian[oldGuardian]) revert BadRole(oldGuardian);
-        if (
-            newGuardian == address(0) || isGuardian[newGuardian] || newGuardian == admin || newGuardian == recovery
-                || newGuardian == address(this) || _isSessionManager(newGuardian)
-        ) revert BadRole(newGuardian);
+        if (newGuardian == address(0)) revert BadRole(newGuardian);
+        _requireFreeKey(newGuardian);
         isGuardian[oldGuardian] = false;
         isGuardian[newGuardian] = true;
         emit GuardianSet(oldGuardian, false);
@@ -1024,9 +1036,7 @@ contract EPKVault is EPKVaultLayout, Initializable, UUPSUpgradeable, IVersionedV
 
     function setAdmin(address newAdmin) external onlyTimelocked {
         if (newAdmin == address(0)) revert ZeroAddress();
-        if (newAdmin == address(this) || isGuardian[newAdmin] || newAdmin == recovery || _isSessionManager(newAdmin)) {
-            revert BadRole(newAdmin);
-        }
+        _requireFreeKey(newAdmin);
         emit AdminChanged(admin, newAdmin);
         admin = newAdmin;
     }
@@ -1072,10 +1082,7 @@ contract EPKVault is EPKVaultLayout, Initializable, UUPSUpgradeable, IVersionedV
     }
 
     function setRecovery(address newRecovery) external onlyTimelocked {
-        if (newRecovery == admin || newRecovery == address(this) || isGuardian[newRecovery] || _isSessionManager(newRecovery))
-        {
-            revert BadRole(newRecovery);
-        }
+        _requireFreeKey(newRecovery);
         recovery = newRecovery;
         emit RecoverySet(newRecovery);
     }

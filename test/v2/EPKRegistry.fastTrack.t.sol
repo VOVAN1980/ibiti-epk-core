@@ -24,6 +24,24 @@ contract EPKVault250 is EPKVault {
     function _migrate(uint64) internal override reinitializer(2) {}
 }
 
+/// A second patch release of 2.4 (2.4.2).
+contract EPKVault242 is EPKVault {
+    function vaultVersion() public pure override returns (uint64) {
+        return 20_402;
+    }
+
+    function _migrate(uint64) internal override reinitializer(2) {}
+}
+
+/// A patch of the minor release (2.5.1).
+contract EPKVault251 is EPKVault {
+    function vaultVersion() public pure override returns (uint64) {
+        return 20_501;
+    }
+
+    function _migrate(uint64) internal override reinitializer(2) {}
+}
+
 /// A registry from before the fast track: no isUrgent(); every listed release is approved.
 contract OldRegistry {
     mapping(address => uint64) public versionOf;
@@ -150,6 +168,64 @@ contract EPKRegistryFastTrackTest is Test {
         vm.prank(council);
         vm.expectRevert(abi.encodeWithSelector(EPKRegistry.NotPending.selector, address(patch)));
         registry.fastTrack(address(patch));
+    }
+
+    // ------------------------------------------------- 2.4.1: a patch only on top of a usable release
+
+    /// A patch of a minor release still in its public window cannot be fast-tracked: otherwise the whole
+    /// new minor release would skip its window inside the "patch".
+    function test_patchOfAPendingReleaseCannotBeFastTracked() public {
+        EPKVault251 patchOfMinor = new EPKVault251();
+        _propose(address(minor)); // 2.5.0: 7-day window running
+        _propose(address(patchOfMinor)); // 2.5.1
+        assertEq(registry.previousReleaseOf(address(patchOfMinor)), address(minor));
+        vm.prank(council);
+        vm.expectRevert(abi.encodeWithSelector(EPKRegistry.PreviousNotApproved.selector, address(minor)));
+        registry.fastTrack(address(patchOfMinor));
+        assertFalse(registry.isApproved(address(patchOfMinor)));
+    }
+
+    /// The same for a minor release that was revoked: 2.5.1 keeps its full window.
+    function test_patchOfARevokedReleaseCannotBeFastTracked() public {
+        EPKVault251 patchOfMinor = new EPKVault251();
+        _propose(address(minor));
+        vm.prank(ibiti);
+        registry.revokeRelease(address(minor));
+        _propose(address(patchOfMinor));
+        vm.prank(council);
+        vm.expectRevert(abi.encodeWithSelector(EPKRegistry.PreviousNotApproved.selector, address(minor)));
+        registry.fastTrack(address(patchOfMinor));
+
+        vm.warp(block.timestamp + registry.APPROVAL_DELAY());
+        assertTrue(registry.isApproved(address(patchOfMinor)), "after its own window 2.5.1 is usable");
+        assertFalse(registry.isUrgent(address(patchOfMinor)));
+    }
+
+    /// Once the minor release has passed its window, an urgent patch of it can be fast-tracked.
+    function test_patchOfAReleasePastItsWindowCanBeFastTracked() public {
+        EPKVault251 patchOfMinor = new EPKVault251();
+        _propose(address(minor));
+        vm.warp(block.timestamp + registry.APPROVAL_DELAY());
+        assertTrue(registry.isApproved(address(minor)));
+        _propose(address(patchOfMinor));
+        vm.prank(council);
+        registry.fastTrack(address(patchOfMinor));
+        assertTrue(registry.isApproved(address(patchOfMinor)));
+        assertTrue(registry.isUrgent(address(patchOfMinor)));
+    }
+
+    /// Patches chain: a second urgent patch may follow a first one that was itself fast-tracked.
+    function test_patchOnAFastTrackedPatchCanBeFastTracked() public {
+        _propose(address(patch)); // 2.4.1 on top of the genesis 2.4.0
+        assertEq(registry.previousReleaseOf(address(patch)), address(genesis));
+        assertEq(registry.latestRelease(), address(patch));
+        vm.prank(council);
+        registry.fastTrack(address(patch));
+        EPKVault242 patch2 = new EPKVault242();
+        _propose(address(patch2));
+        vm.prank(council);
+        registry.fastTrack(address(patch2));
+        assertTrue(registry.isApproved(address(patch2)));
     }
 
     function test_activeReleaseHasNothingToFastTrack() public {
