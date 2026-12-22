@@ -1,0 +1,417 @@
+{
+ "variables": [
+  {
+   "name": "admin",
+   "type": "address",
+   "slot": 0,
+   "offset": 0,
+   "bytes": 20
+  },
+  {
+   "name": "recovery",
+   "type": "address",
+   "slot": 1,
+   "offset": 0,
+   "bytes": 20
+  },
+  {
+   "name": "isGuardian",
+   "type": "mapping(address => bool)",
+   "slot": 2,
+   "offset": 0,
+   "bytes": 32
+  },
+  {
+   "name": "guardianCount",
+   "type": "uint256",
+   "slot": 3,
+   "offset": 0,
+   "bytes": 32
+  },
+  {
+   "name": "coSigner",
+   "type": "address",
+   "slot": 4,
+   "offset": 0,
+   "bytes": 20
+  },
+  {
+   "name": "registry",
+   "type": "address",
+   "slot": 5,
+   "offset": 0,
+   "bytes": 20
+  },
+  {
+   "name": "delay",
+   "type": "uint256",
+   "slot": 6,
+   "offset": 0,
+   "bytes": 32
+  },
+  {
+   "name": "paused",
+   "type": "bool",
+   "slot": 7,
+   "offset": 0,
+   "bytes": 1
+  },
+  {
+   "name": "setupDone",
+   "type": "bool",
+   "slot": 7,
+   "offset": 1,
+   "bytes": 1
+  },
+  {
+   "name": "epoch",
+   "type": "uint64",
+   "slot": 7,
+   "offset": 2,
+   "bytes": 8
+  },
+  {
+   "name": "_locked",
+   "type": "bool",
+   "slot": 7,
+   "offset": 10,
+   "bytes": 1
+  },
+  {
+   "name": "isDestination",
+   "type": "mapping(address => bool)",
+   "slot": 8,
+   "offset": 0,
+   "bytes": 32
+  },
+  {
+   "name": "assets",
+   "type": "mapping(address => struct Asset)",
+   "slot": 9,
+   "offset": 0,
+   "bytes": 32
+  },
+  {
+   "name": "_trackedAssets",
+   "type": "address[]",
+   "slot": 10,
+   "offset": 0,
+   "bytes": 32
+  },
+  {
+   "name": "policies",
+   "type": "mapping(uint256 => struct Policy)",
+   "slot": 11,
+   "offset": 0,
+   "bytes": 32
+  },
+  {
+   "name": "nextPolicyId",
+   "type": "uint256",
+   "slot": 12,
+   "offset": 0,
+   "bytes": 32
+  },
+  {
+   "name": "nonces",
+   "type": "mapping(uint256 => uint256)",
+   "slot": 13,
+   "offset": 0,
+   "bytes": 32
+  },
+  {
+   "name": "agentPermission",
+   "type": "mapping(uint256 => mapping(address => struct AgentPermission))",
+   "slot": 14,
+   "offset": 0,
+   "bytes": 32
+  },
+  {
+   "name": "callAllowed",
+   "type": "mapping(uint256 => mapping(bytes32 => bool))",
+   "slot": 15,
+   "offset": 0,
+   "bytes": 32
+  },
+  {
+   "name": "operations",
+   "type": "mapping(bytes32 => struct Operation)",
+   "slot": 16,
+   "offset": 0,
+   "bytes": 32
+  },
+  {
+   "name": "sessionManager",
+   "type": "address",
+   "slot": 17,
+   "offset": 0,
+   "bytes": 20
+  },
+  {
+   "name": "envelopes",
+   "type": "mapping(uint256 => struct Envelope)",
+   "slot": 18,
+   "offset": 0,
+   "bytes": 32
+  },
+  {
+   "name": "envelopeCallAllowed",
+   "type": "mapping(uint256 => mapping(bytes32 => bool))",
+   "slot": 19,
+   "offset": 0,
+   "bytes": 32
+  },
+  {
+   "name": "envelopeBudgetCap",
+   "type": "mapping(uint256 => mapping(address => uint128))",
+   "slot": 20,
+   "offset": 0,
+   "bytes": 32
+  },
+  {
+   "name": "policyBudgets",
+   "type": "mapping(uint256 => mapping(address => struct Budget))",
+   "slot": 21,
+   "offset": 0,
+   "bytes": 32
+  },
+  {
+   "name": "nextSessionId",
+   "type": "uint256",
+   "slot": 22,
+   "offset": 0,
+   "bytes": 32
+  },
+  {
+   "name": "envelopeGuard",
+   "type": "mapping(uint256 => address)",
+   "slot": 23,
+   "offset": 0,
+   "bytes": 32
+  },
+  {
+   "name": "coldWallet",
+   "type": "address",
+   "slot": 24,
+   "offset": 0,
+   "bytes": 20
+  },
+  {
+   "name": "evacuator",
+   "type": "address",
+   "slot": 25,
+   "offset": 0,
+   "bytes": 20
+  }
+ ],
+ "structs": {
+  "struct AgentPermission": [
+   {
+    "name": "allowed",
+    "type": "bool",
+    "slot": 0,
+    "offset": 0,
+    "bytes": 1
+   },
+   {
+    "name": "validUntil",
+    "type": "uint40",
+    "slot": 0,
+    "offset": 1,
+    "bytes": 5
+   }
+  ],
+  "struct Asset": [
+   {
+    "name": "tracked",
+    "type": "bool",
+    "slot": 0,
+    "offset": 0,
+    "bytes": 1
+   },
+   {
+    "name": "window",
+    "type": "uint32",
+    "slot": 0,
+    "offset": 1,
+    "bytes": 4
+   },
+   {
+    "name": "lastUpdate",
+    "type": "uint64",
+    "slot": 0,
+    "offset": 5,
+    "bytes": 8
+   },
+   {
+    "name": "maxPerWindow",
+    "type": "uint128",
+    "slot": 0,
+    "offset": 13,
+    "bytes": 16
+   },
+   {
+    "name": "available",
+    "type": "uint128",
+    "slot": 1,
+    "offset": 0,
+    "bytes": 16
+   },
+   {
+    "name": "coSignAbove",
+    "type": "uint128",
+    "slot": 1,
+    "offset": 16,
+    "bytes": 16
+   }
+  ],
+  "struct Budget": [
+   {
+    "name": "available",
+    "type": "uint128",
+    "slot": 0,
+    "offset": 0,
+    "bytes": 16
+   },
+   {
+    "name": "lastUpdate",
+    "type": "uint64",
+    "slot": 0,
+    "offset": 16,
+    "bytes": 8
+   }
+  ],
+  "struct Envelope": [
+   {
+    "name": "active",
+    "type": "bool",
+    "slot": 0,
+    "offset": 0,
+    "bytes": 1
+   },
+   {
+    "name": "maxTtl",
+    "type": "uint48",
+    "slot": 0,
+    "offset": 1,
+    "bytes": 6
+   },
+   {
+    "name": "maxValuePerCall",
+    "type": "uint128",
+    "slot": 0,
+    "offset": 7,
+    "bytes": 16
+   },
+   {
+    "name": "generation",
+    "type": "uint32",
+    "slot": 0,
+    "offset": 23,
+    "bytes": 4
+   }
+  ],
+  "struct Operation": [
+   {
+    "name": "readyAt",
+    "type": "uint64",
+    "slot": 0,
+    "offset": 0,
+    "bytes": 8
+   },
+   {
+    "name": "epoch",
+    "type": "uint64",
+    "slot": 0,
+    "offset": 8,
+    "bytes": 8
+   },
+   {
+    "name": "epochExempt",
+    "type": "bool",
+    "slot": 0,
+    "offset": 16,
+    "bytes": 1
+   },
+   {
+    "name": "adminCannotCancel",
+    "type": "bool",
+    "slot": 0,
+    "offset": 17,
+    "bytes": 1
+   },
+   {
+    "name": "shielded",
+    "type": "address",
+    "slot": 1,
+    "offset": 0,
+    "bytes": 20
+   },
+   {
+    "name": "version",
+    "type": "uint64",
+    "slot": 1,
+    "offset": 20,
+    "bytes": 8
+   }
+  ],
+  "struct Policy": [
+   {
+    "name": "signer",
+    "type": "address",
+    "slot": 0,
+    "offset": 0,
+    "bytes": 20
+   },
+   {
+    "name": "active",
+    "type": "bool",
+    "slot": 0,
+    "offset": 20,
+    "bytes": 1
+   },
+   {
+    "name": "validUntil",
+    "type": "uint48",
+    "slot": 0,
+    "offset": 21,
+    "bytes": 6
+   },
+   {
+    "name": "epoch",
+    "type": "uint64",
+    "slot": 1,
+    "offset": 0,
+    "bytes": 8
+   },
+   {
+    "name": "maxValuePerCall",
+    "type": "uint128",
+    "slot": 1,
+    "offset": 8,
+    "bytes": 16
+   },
+   {
+    "name": "validator",
+    "type": "address",
+    "slot": 2,
+    "offset": 0,
+    "bytes": 20
+   },
+   {
+    "name": "envelope",
+    "type": "uint64",
+    "slot": 2,
+    "offset": 20,
+    "bytes": 8
+   },
+   {
+    "name": "generation",
+    "type": "uint32",
+    "slot": 2,
+    "offset": 28,
+    "bytes": 4
+   }
+  ]
+ }
+}

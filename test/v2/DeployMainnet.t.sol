@@ -1,0 +1,95 @@
+// SPDX-License-Identifier: LicenseRef-IBITI-EPK-1.0
+pragma solidity ^0.8.24;
+
+import "forge-std/Test.sol";
+import {EPKVault} from "../../contracts/v2/EPKVault.sol";
+import {DeployMainnet} from "../../scripts/v2/DeployMainnet.s.sol";
+
+/// Stand-in for a Safe: only what the deployment script reads.
+contract FakeSafe {
+    uint256 public getThreshold;
+    address[] internal _owners;
+
+    constructor(uint256 threshold, address[] memory owners) {
+        getThreshold = threshold;
+        _owners = owners;
+    }
+
+    function getOwners() external view returns (address[] memory) {
+        return _owners;
+    }
+}
+
+/// The mainnet deployment script: what it refuses, and what it deploys (local chain, nothing is sent).
+contract DeployMainnetTest is Test {
+    DeployMainnet script;
+    address owner;
+    address council;
+
+    function setUp() public {
+        vm.chainId(56);
+        script = new DeployMainnet();
+        owner = _safe(2, 1, 3);
+        council = _safe(2, 4, 3);
+    }
+
+    /// A multisig of `n` people numbered from `first`.
+    function _safe(uint256 threshold, uint160 first, uint256 n) internal returns (address) {
+        address[] memory people = new address[](n);
+        for (uint160 i = 0; i < n; i++) {
+            people[i] = address(0x1000 + first + i);
+        }
+        return address(new FakeSafe(threshold, people));
+    }
+
+    function test_deploysTheRecordedReleaseOnProductionDelays() public {
+        script.check(owner, council);
+        DeployMainnet.Deployed memory d = script.deploy(owner, council);
+        script.verify(d, owner, council);
+
+        // a customer can create a vault at once, on production rules
+        address[] memory guardians = new address[](2);
+        guardians[0] = makeAddr("g1");
+        guardians[1] = makeAddr("g2");
+        vm.expectRevert(EPKVault.BadDelay.selector);
+        d.factory.createVault(guardians, 1 hours - 1, makeAddr("recovery"), bytes32("a"));
+        EPKVault v = EPKVault(payable(d.factory.createVault(guardians, 1 days, makeAddr("recovery"), bytes32("a"))));
+        v.finalizeSetup();
+        assertEq(v.vaultVersion(), 20_401);
+        assertEq(v.registry(), address(d.registry));
+    }
+
+    function test_onlySupportedMainnets() public {
+        vm.chainId(204);
+        script.check(owner, council);
+        uint256[4] memory others = [uint256(1), 97, 5611, 31337];
+        for (uint256 i = 0; i < others.length; i++) {
+            vm.chainId(others[i]);
+            vm.expectRevert(abi.encodeWithSelector(DeployMainnet.NotAMainnet.selector, others[i]));
+            script.check(owner, council);
+        }
+    }
+
+    function test_ownerAndCouncilMustBeStrongMultisigs() public {
+        address eoa = makeAddr("one person");
+        vm.expectRevert(abi.encodeWithSelector(DeployMainnet.NotAMultisig.selector, "registry owner", eoa));
+        script.check(eoa, council);
+        vm.expectRevert(abi.encodeWithSelector(DeployMainnet.NotAMultisig.selector, "security council", address(this)));
+        script.check(owner, address(this));
+        address oneSignature = _safe(1, 7, 3);
+        vm.expectRevert(abi.encodeWithSelector(DeployMainnet.WeakMultisig.selector, "security council", 1, 3));
+        script.check(owner, oneSignature);
+        address noSpare = _safe(2, 7, 2); // one lost key would end it
+        vm.expectRevert(abi.encodeWithSelector(DeployMainnet.WeakMultisig.selector, "registry owner", 2, 2));
+        script.check(noSpare, council);
+    }
+
+    function test_theSamePeopleCannotActForBoth() public {
+        vm.expectRevert(abi.encodeWithSelector(DeployMainnet.SameAddress.selector, owner));
+        script.check(owner, owner);
+        address samePeople = _safe(2, 2, 3); // shares persons 2 and 3 with the owner: enough for both thresholds
+        vm.expectRevert(abi.encodeWithSelector(DeployMainnet.SameSigners.selector, 2));
+        script.check(owner, samePeople);
+        script.check(owner, _safe(2, 3, 3)); // one shared person is not enough for either
+    }
+}

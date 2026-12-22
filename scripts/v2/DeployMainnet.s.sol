@@ -1,0 +1,144 @@
+// SPDX-License-Identifier: LicenseRef-IBITI-EPK-1.0
+pragma solidity ^0.8.24;
+
+import "forge-std/Script.sol";
+import "forge-std/console2.sol";
+
+import {EPKVault} from "../../contracts/v2/EPKVault.sol";
+import {EPKVaultFactory} from "../../contracts/v2/EPKVaultFactory.sol";
+import {EPKRegistry} from "../../contracts/v2/EPKRegistry.sol";
+
+/// The part of a Safe multisig this script reads.
+interface IMultisig {
+    function getThreshold() external view returns (uint256);
+    function getOwners() external view returns (address[] memory);
+}
+
+/// @title Mainnet deployment of the audited EPK release (docs/MAINNET_DEPLOYMENT.md)
+/// @notice NOT RUN YET: EPK goes to a mainnet only after the independent audit. The registry's council and every
+///         vault's registry are fixed for life, so this script checks before it deploys that
+///         - the compiled code is byte for byte the release recorded in deployments/release-<version>.json;
+///         - the registry owner and the security council are two different multisigs, each needs at least two
+///           signatures and still works after one lost key, and the same people cannot act for both alone;
+///         - the operator typed the confirmation phrase.
+///         No private key is read: sign with a hardware wallet or a keystore (--ledger / --account).
+///
+///         Rehearsal, sends nothing (a fork of the live chain):
+///   EPK_OWNER=0x… EPK_COUNCIL=0x… forge script scripts/v2/DeployMainnet.s.sol:DeployMainnet --rpc-url $MAINNET_RPC
+contract DeployMainnet is Script {
+    string public constant CONFIRMATION = "The audit of this EPK release is finished and IBITI Labs approves this deployment";
+
+    struct Deployed {
+        EPKVault implementation;
+        EPKRegistry registry;
+        EPKVaultFactory factory;
+    }
+
+    error NotAMainnet(uint256 chainId);
+    error NotConfirmed();
+    error NotTheRecordedCode(string name, bytes32 recorded, bytes32 compiled);
+    error NotAMultisig(string role, address account);
+    error WeakMultisig(string role, uint256 threshold, uint256 signers);
+    error SameSigners(uint256 shared);
+    error SameAddress(address account);
+
+    function run() external returns (Deployed memory d) {
+        address owner = vm.envAddress("EPK_OWNER");
+        address council = vm.envAddress("EPK_COUNCIL");
+        bool live = vm.isContext(VmSafe.ForgeContext.ScriptBroadcast);
+        if (live && keccak256(bytes(vm.envOr("EPK_MAINNET_CONFIRM", string("")))) != keccak256(bytes(CONFIRMATION))) {
+            revert NotConfirmed();
+        }
+        string memory record = string.concat(network(), "/epk-v2.json");
+        require(!vm.exists(record), "EPK: this network already has a record");
+
+        check(owner, council);
+        vm.startBroadcast();
+        d = deploy(owner, council);
+        vm.stopBroadcast();
+        verify(d, owner, council);
+
+        console2.log("EPKVault", d.implementation.vaultVersion(), address(d.implementation));
+        console2.log("registry", address(d.registry));
+        console2.log("factory", address(d.factory));
+        if (live) _write(record, d, owner, council);
+        else console2.log("rehearsal: nothing was sent or recorded");
+    }
+
+    /// @notice deployments/<network> of a supported mainnet; any other chain reverts.
+    function network() public view returns (string memory) {
+        if (block.chainid == 56) return "deployments/bsc-mainnet";
+        if (block.chainid == 204) return "deployments/opbnb-mainnet";
+        revert NotAMainnet(block.chainid);
+    }
+
+    /// @notice Everything that must hold before a transaction is sent.
+    function check(address owner, address council) public view {
+        network();
+        string memory j = vm.readFile("deployments/release-2.4.1.json");
+        _same(j, "EPKVault", keccak256(type(EPKVault).creationCode));
+        _same(j, "EPKRegistry", keccak256(type(EPKRegistry).creationCode));
+        _same(j, "EPKVaultFactory", keccak256(type(EPKVaultFactory).creationCode));
+
+        if (owner == council) revert SameAddress(owner);
+        (uint256 ownerNeeds, address[] memory a) = _multisig("registry owner", owner);
+        (uint256 councilNeeds, address[] memory b) = _multisig("security council", council);
+        uint256 shared = 0;
+        for (uint256 i = 0; i < a.length; i++) {
+            for (uint256 k = 0; k < b.length; k++) {
+                if (a[i] == b[k]) shared++;
+            }
+        }
+        // people who sit in both must not be able to list code AND flag it urgent on their own
+        if (shared >= ownerNeeds && shared >= councilNeeds) revert SameSigners(shared);
+    }
+
+    function deploy(address owner, address council) public returns (Deployed memory d) {
+        d.implementation = new EPKVault();
+        d.registry = new EPKRegistry(owner, address(d.implementation), council);
+        d.factory = new EPKVaultFactory(address(d.implementation), address(d.registry));
+    }
+
+    /// @notice What was deployed is what was meant, on production delays.
+    function verify(Deployed memory d, address owner, address council) public view {
+        address impl = address(d.implementation);
+        require(d.implementation.vaultVersion() == 20_401, "version");
+        require(d.registry.owner() == owner && d.registry.council() == council, "registry roles");
+        require(d.registry.pendingOwner() == address(0), "pending owner");
+        require(d.registry.isApproved(impl) && d.registry.latestRelease() == impl, "genesis release");
+        require(d.registry.approvalDelay() == 7 days, "not the production release window");
+        require(d.factory.implementation() == impl && d.factory.registry() == address(d.registry), "factory");
+        require(vm.computeCreateAddress(impl, 1).code.length > 0, "emergency module");
+    }
+
+    function _same(string memory j, string memory name, bytes32 compiled) internal pure {
+        bytes32 recorded = vm.parseJsonBytes32(j, string.concat(".creationCodeHash.", name));
+        if (recorded != compiled) revert NotTheRecordedCode(name, recorded, compiled);
+    }
+
+    function _multisig(string memory role, address account) internal view returns (uint256 needs, address[] memory signers) {
+        if (account.code.length == 0) revert NotAMultisig(role, account);
+        try IMultisig(account).getThreshold() returns (uint256 t) {
+            needs = t;
+        } catch {
+            revert NotAMultisig(role, account);
+        }
+        signers = IMultisig(account).getOwners();
+        // at least two signatures, and one lost key must not end it
+        if (needs < 2 || signers.length <= needs) revert WeakMultisig(role, needs, signers.length);
+    }
+
+    function _write(string memory record, Deployed memory d, address owner, address council) internal {
+        vm.createDir(network(), true);
+        string memory o = "mainnet";
+        vm.serializeUint(o, "chainId", block.chainid);
+        vm.serializeUint(o, "version", d.implementation.vaultVersion());
+        vm.serializeAddress(o, "implementation", address(d.implementation));
+        vm.serializeBytes32(o, "codehash", address(d.implementation).codehash);
+        vm.serializeAddress(o, "emergencyModule", vm.computeCreateAddress(address(d.implementation), 1));
+        vm.serializeAddress(o, "registry", address(d.registry));
+        vm.serializeAddress(o, "owner", owner);
+        vm.serializeAddress(o, "council", council);
+        vm.writeJson(vm.serializeAddress(o, "factory", address(d.factory)), record);
+    }
+}
