@@ -63,62 +63,76 @@ const balanceAbi = [
 const read = <T>(client: AnyPublicClient, address: Address, functionName: string, args: readonly unknown[] = []) =>
   client.readContract({ address, abi: epkVaultAbi, functionName: functionName as never, args: args as never }) as Promise<T>;
 
-/** Logs in ranges a public node accepts; a range it refuses is split. */
-async function logsOf(client: AnyPublicClient, address: Address, eventName: string, fromBlock: bigint, toBlock: bigint) {
-  const event = epkVaultAbi.find((x) => x.type === "event" && x.name === eventName);
-  const out: { args: Record<string, unknown>; blockNumber: bigint; logIndex: number }[] = [];
+type Log = { eventName: string; args: Record<string, unknown> };
+
+/**
+ * The vault's own history of guardians and scheduled changes, in block ranges a public node accepts. Some nodes drop
+ * old events without saying so; the guardians found are therefore compared with the count the vault itself keeps.
+ */
+async function historyOf(client: AnyPublicClient, vault: Address, fromBlock: bigint, toBlock: bigint) {
+  const events = epkVaultAbi.filter((x) => x.type === "event" && (x.name === "GuardianSet" || x.name === "OperationScheduled"));
+  const out: Log[] = [];
   let step = 5_000n;
   for (let from = fromBlock; from <= toBlock; ) {
     const to = from + step - 1n < toBlock ? from + step - 1n : toBlock;
     try {
-      out.push(...((await client.getLogs({ address, event: event as never, fromBlock: from, toBlock: to })) as never[]));
+      out.push(...((await client.getLogs({ address: vault, events: events as never, fromBlock: from, toBlock: to })) as unknown as Log[]));
       from = to + 1n;
+      if (step < 5_000n) step *= 2n; // it was only a hiccup, or a rate limit
     } catch (e) {
-      if (step === 1n) throw e;
-      step = step / 4n > 0n ? step / 4n : 1n;
+      if (step <= 50n) throw e;
+      step /= 4n;
     }
   }
-  return out;
+  const seen = [...new Set(out.filter((l) => l.eventName === "GuardianSet").map((l) => getAddress(l.args.guardian as Address)))];
+  const [now, count] = await Promise.all([Promise.all(seen.map((g) => read<boolean>(client, vault, "isGuardian", [g]))), read<bigint>(client, vault, "guardianCount")]);
+  const guardians = seen.filter((_, k) => now[k]);
+  if (BigInt(guardians.length) !== count) {
+    throw new Error(`found ${guardians.length} of ${count} guardians: fromBlock is after the vault's creation, or this node has dropped old events; use another node`);
+  }
+  return { guardians, scheduled: out.filter((l) => l.eventName === "OperationScheduled") };
 }
 
 /** Who holds which role. Guardians are listed only when `fromBlock` (the vault's creation block or earlier) is given. */
 export async function getSecurityRoles(client: AnyPublicClient, vault: Address, fromBlock?: bigint): Promise<SecurityRoles> {
-  const optional = (name: string) => read<Address>(client, vault, name).catch((): Address => zeroAddress); // vaults before 2.3.0
+  const roles = await rolesOf(client, vault, Number(await read<bigint>(client, vault, "vaultVersion")));
+  if (fromBlock !== undefined) roles.guardians = (await historyOf(client, vault, fromBlock, await client.getBlockNumber())).guardians;
+  return roles;
+}
+
+async function rolesOf(client: AnyPublicClient, vault: Address, version: number): Promise<SecurityRoles> {
+  // the evacuation came with 2.3.0; on a newer vault a failed read is an error, never "not set"
+  const since230 = (name: string): Promise<Address> => (version < 20_300 ? Promise.resolve(zeroAddress) : read<Address>(client, vault, name));
   const [admin, recovery, guardianCount, sessionManager, coSigner, coldWallet, evacuator] = await Promise.all([
     read<Address>(client, vault, "admin"),
     read<Address>(client, vault, "recovery"),
     read<bigint>(client, vault, "guardianCount"),
     read<Address>(client, vault, "sessionManager"),
     read<Address>(client, vault, "coSigner"),
-    optional("coldWallet"),
-    optional("evacuator"),
+    since230("coldWallet"),
+    since230("evacuator"),
   ]);
-  const roles: SecurityRoles = { admin, recovery, guardianCount: Number(guardianCount), sessionManager, coSigner, coldWallet, evacuator };
-  if (fromBlock !== undefined) {
-    const latest = await client.getBlockNumber();
-    const seen = new Set((await logsOf(client, vault, "GuardianSet", fromBlock, latest)).map((l) => getAddress(l.args.guardian as Address)));
-    const all = [...seen];
-    const now = await Promise.all(all.map((g) => read<boolean>(client, vault, "isGuardian", [g])));
-    roles.guardians = all.filter((_, i) => now[i]);
-    if (roles.guardians.length !== roles.guardianCount) {
-      throw new Error(`found ${roles.guardians.length} of ${roles.guardianCount} guardians: fromBlock is after the vault's creation, or the node has pruned old events`);
-    }
-  }
-  return roles;
+  return { admin, recovery, guardianCount: Number(guardianCount), sessionManager, coSigner, coldWallet, evacuator };
 }
 
 /**
  * Every change that is scheduled and could still be executed, oldest first. The list comes from events, and each
  * entry is confirmed in the vault's own storage (executed, cancelled, expired and panicked ones are left out).
+ * `fromBlock`: the vault's creation block or earlier; if events are missing this throws rather than return too few.
  */
 export async function getPendingOperations(client: AnyPublicClient, vault: Address, fromBlock: bigint): Promise<PendingOperation[]> {
+  const { scheduled } = await historyOf(client, vault, fromBlock, await client.getBlockNumber());
+  return pendingOf(client, vault, scheduled);
+}
+
+async function pendingOf(client: AnyPublicClient, vault: Address, scheduled: Log[]): Promise<PendingOperation[]> {
   const [block, epoch, version] = await Promise.all([
     client.getBlock(),
     read<bigint>(client, vault, "epoch"),
     read<bigint>(client, vault, "vaultVersion"),
   ]);
-  const byId = new Map<Hex, { args: Record<string, unknown> }>();
-  for (const l of await logsOf(client, vault, "OperationScheduled", fromBlock, block.number as bigint)) byId.set(l.args.id as Hex, l);
+  const byId = new Map<Hex, Log>();
+  for (const l of scheduled) byId.set(l.args.id as Hex, l);
   const out: PendingOperation[] = [];
   for (const [id, l] of byId) {
     const slot = BigInt(keccak256(encodeAbiParameters([{ type: "bytes32" }, { type: "uint256" }], [id, OPERATIONS_SLOT])));
@@ -161,18 +175,21 @@ export async function getVaultHealth(client: AnyPublicClient, vault: Address, fr
   const findings: CheckFinding[] = [];
   const add = (id: string, level: CheckLevel, text: string) => findings.push({ id, level, text });
 
-  const [chainId, version, setupDone, paused, delay, registry, tokens, implWord, roles, nextPolicyId] = await Promise.all([
+  const version = Number(await read<bigint>(client, vault, "vaultVersion"));
+  const [chainId, setupDone, paused, delay, registry, tokens, implWord, roles, nextPolicyId, epoch] = await Promise.all([
     client.getChainId(),
-    read<bigint>(client, vault, "vaultVersion").then(Number),
     read<boolean>(client, vault, "setupDone"),
     read<boolean>(client, vault, "paused"),
     read<bigint>(client, vault, "delay"),
     read<Address>(client, vault, "registry"),
     read<readonly Address[]>(client, vault, "trackedAssets"),
     client.getStorageAt({ address: vault, slot: IMPLEMENTATION_SLOT }),
-    getSecurityRoles(client, vault, fromBlock),
+    rolesOf(client, vault, version),
     read<bigint>(client, vault, "nextPolicyId"),
+    read<bigint>(client, vault, "epoch"),
   ]);
+  const history = fromBlock === undefined ? undefined : await historyOf(client, vault, fromBlock, await client.getBlockNumber());
+  if (history) roles.guardians = history.guardians;
   const implementation = getAddress(`0x${(implWord ?? "0x").slice(2).padStart(64, "0").slice(24)}`);
   const testChain = TEST_CHAINS.includes(chainId);
   const v = (n: number) => `${Math.floor(n / 10_000)}.${Math.floor(n / 100) % 100}.${n % 100}`;
@@ -183,12 +200,19 @@ export async function getVaultHealth(client: AnyPublicClient, vault: Address, fr
   if (paused) add("paused", "warning", "The vault is paused: no payment can run until the owner unpauses it through the timelock.");
 
   // ---- release
-  const [usable, latest] = await Promise.all([
-    client.readContract({ address: registry, abi: epkRegistryAbi, functionName: "isApproved", args: [implementation] }).catch(() => undefined),
-    client.readContract({ address: registry, abi: epkRegistryAbi, functionName: "latestVersion" }).then(Number).catch(() => undefined),
+  const ask = <T>(functionName: string, args: readonly unknown[] = []) =>
+    (client.readContract({ address: registry, abi: epkRegistryAbi, functionName: functionName as never, args: args as never }) as Promise<T>).catch(() => undefined);
+  const [usable, listed, latest, newest] = await Promise.all([
+    ask<boolean>("isApproved", [implementation]),
+    ask<bigint>("versionOf", [implementation]),
+    ask<bigint>("latestVersion").then((x) => (x === undefined ? undefined : Number(x))),
+    ask<Address>("latestRelease"), // registries from before 2.4.1 cannot say
   ]);
-  if (usable === undefined || latest === undefined) add("release", "warning", "The vault's release registry did not answer.");
+  const newestUsable = newest === undefined ? undefined : await ask<boolean>("isApproved", [newest]);
+  if (usable === undefined || listed === undefined || latest === undefined) add("release", "warning", "The vault's release registry did not answer.");
+  else if (listed === 0n) add("release", "danger", "The code this vault runs is not listed in its registry at all.");
   else if (!usable) add("release", "danger", `The registry no longer approves the code this vault runs (${v(version)}): it was revoked. Read the release notes and upgrade.`);
+  else if (latest > version && newestUsable === false) add("release", "info", `The vault runs ${v(version)}. The registry also lists ${v(latest)}, which is not usable: still in its public window, or revoked.`);
   else if (latest > version) add("release", "warning", `The vault runs ${v(version)}; the registry lists ${v(latest)}.`);
   else add("release", "ok", `The vault runs ${v(version)}, the newest release its registry lists.`);
 
@@ -223,7 +247,7 @@ export async function getVaultHealth(client: AnyPublicClient, vault: Address, fr
   const count = nextPolicyId < MAX_POLICIES_READ ? nextPolicyId : MAX_POLICIES_READ;
   const policies = await Promise.all(Array.from({ length: Number(count) }, (_, i) => read<readonly unknown[]>(client, vault, "policies", [BigInt(i)])));
   if (roles.coSigner !== zeroAddress) {
-    const same = policies.flatMap((p, i) => ((p[0] as string).toLowerCase() === roles.coSigner.toLowerCase() && p[1] ? [i] : []));
+    const same = policies.flatMap((p, i) => ((p[0] as string).toLowerCase() === roles.coSigner.toLowerCase() && p[1] && p[3] === epoch ? [i] : []));
     if (same.length) add("co-signer", "danger", `The co-signer also signs payments (policy ${same.join(", ")}), so it adds no second approval. Use a separate key on a separate machine.`);
     if (nextPolicyId > MAX_POLICIES_READ) add("co-signer-partial", "info", `Only the first ${MAX_POLICIES_READ} policies were compared with the co-signer.`);
   }
@@ -262,8 +286,8 @@ export async function getVaultHealth(client: AnyPublicClient, vault: Address, fr
   else add("delay", "ok", `A loosening change waits at least ${delay} seconds.`);
 
   const health: VaultHealth = { vault, chainId, version, implementation, setupDone, paused, delay, roles, assets, findings };
-  if (fromBlock !== undefined) {
-    health.pending = await getPendingOperations(client, vault, fromBlock);
+  if (history) {
+    health.pending = await pendingOf(client, vault, history.scheduled);
     if (health.pending.length === 0) add("pending", "ok", "No change is waiting in the timelock.");
     for (const p of health.pending) {
       add(`pending:${p.id}`, "warning", `Scheduled by ${p.by}: ${p.label ?? p.functionName ?? "an unknown change"}${p.ready ? " (can be executed now)" : ` (from ${new Date(Number(p.readyAt) * 1000).toISOString()})`}. Cancel it if it is not yours.`);

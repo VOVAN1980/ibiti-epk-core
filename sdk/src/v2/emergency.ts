@@ -18,6 +18,8 @@ import { hashOperation } from "./vault.js";
  * | `cancel`                                              | yes   | yes      | yes          | –         | –               |
  * | `recoverAdmin`                                        | –     | –        | yes          | –         | –               |
  *
+ * Two exceptions: a guardian or recovery key cannot cancel its own removal, and the admin cannot cancel a recovery.
+ *
  * Every method simulates the call first, so a wrong key or a wrong state fails with the vault's own error
  * (`explainEpkError`) before any gas is spent, then waits for the receipt.
  */
@@ -52,8 +54,8 @@ export class EPKEmergency {
   }
 
   /**
-   * The big red button: pause, and end every policy, every session and every pending change for good (guardian
-   * and admin-recovery operations survive). Afterwards the owner creates the policies again and unpauses, both
+   * The big red button: pause, and end every policy, every session and every pending change for good (only the
+   * removal or replacement of a guardian and the recovery key's new admin survive). Afterwards the owner creates the policies again and unpauses, both
    * through the timelock.
    */
   panic(): Promise<Hex> {
