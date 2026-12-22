@@ -13,7 +13,7 @@ import {TestToken} from "./V2Mocks.sol";
 
 /// A future release: new feature + appended storage + one-time migration.
 contract EPKVaultV21 is EPKVault {
-    uint256 public newSetting; // appended after all v2.3.0 storage
+    uint256 public newSetting; // appended after all 2.4 storage
 
     function vaultVersion() public pure virtual override returns (uint64) {
         return 20_500; // 2.5.0
@@ -28,7 +28,7 @@ contract EPKVaultV21 is EPKVault {
     }
 }
 
-/// The release after it: migrates cumulatively, so vaults that skipped 2.4.0 still get its step.
+/// The release after it: migrates cumulatively, so vaults that skipped 2.5.0 still get its step.
 contract EPKVaultV22 is EPKVaultV21 {
     uint256 public v22Setting;
 
@@ -37,8 +37,8 @@ contract EPKVaultV22 is EPKVaultV21 {
     }
 
     function _migrate(uint64 from) internal override reinitializer(3) {
-        if (from < 2) newSetting = 42; // 2.4.0 step
-        if (from < 3) v22Setting = 7; // 2.5.0 step
+        if (from < 2) newSetting = 42; // 2.5.0 step
+        if (from < 3) v22Setting = 7; // 2.6.0 step
     }
 }
 
@@ -196,9 +196,9 @@ contract EPKVaultUpgradeTest is UpgradeBase {
 
     function test_vaultIsProxyOnGenesis() public view {
         assertEq(_impl(), address(genesis));
-        assertEq(vault.vaultVersion(), 20_400);
+        assertEq(vault.vaultVersion(), 20_401);
         assertEq(vault.registry(), address(registry));
-        assertEq(registry.versionOf(address(genesis)), 20_400);
+        assertEq(registry.versionOf(address(genesis)), 20_401);
     }
 
     function test_upgradeKeepsAddressFundsAndSettings() public {
@@ -395,7 +395,7 @@ contract EPKVaultUpgradeTest is UpgradeBase {
         _listV21();
         _upgradeV21();
         vm.prank(admin);
-        vm.expectRevert(abi.encodeWithSelector(EPKVault.NotNewerVersion.selector, 20_500, 20_400));
+        vm.expectRevert(abi.encodeWithSelector(EPKVault.NotNewerVersion.selector, 20_500, 20_401));
         vault.scheduleUpgrade(address(genesis), bytes32(0));
     }
 
@@ -551,9 +551,9 @@ contract EPKVaultUpgradeTest is UpgradeBase {
         registry.proposeRelease(address(v21));
 
         vm.startPrank(registryOwner);
-        vm.expectRevert(abi.encodeWithSelector(EPKRegistry.VersionNotHigher.selector, 20_400, 20_400));
+        vm.expectRevert(abi.encodeWithSelector(EPKRegistry.VersionNotHigher.selector, 20_401, 20_401));
         registry.proposeRelease(address(same));
-        vm.expectRevert(abi.encodeWithSelector(EPKRegistry.VersionStepTooLarge.selector, 20_400, 90_000));
+        vm.expectRevert(abi.encodeWithSelector(EPKRegistry.VersionStepTooLarge.selector, 20_401, 90_000));
         registry.proposeRelease(address(far));
         vm.expectRevert(abi.encodeWithSelector(EPKRegistry.NoCode.selector, attacker));
         registry.proposeRelease(attacker);
@@ -682,7 +682,7 @@ contract EPKVaultUpgradeInvariantTest is UpgradeBase {
     }
 }
 
-/// The current release (2.3.0) installs on a vault created with 2.1.0, like the vaults on
+/// The current release installs on a vault created with 2.1.0, like the vaults on
 /// BSC Testnet: same address, funds and settings; the vault keeps working.
 contract Upgrade210To220Test is UpgradeBase {
     function test_vault210UpgradesTo220() public {
@@ -711,7 +711,7 @@ contract Upgrade210To220Test is UpgradeBase {
         _upgradeTo(address(current));
 
         assertEq(_impl(), address(current));
-        assertEq(vault.vaultVersion(), 20_400);
+        assertEq(vault.vaultVersion(), 20_401);
         assertEq(vault.recovery(), recoveryKey);
         assertTrue(vault.isDestination(friend));
         assertEq(token.balanceOf(address(vault)), 1_000e18);

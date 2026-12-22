@@ -33,7 +33,7 @@ contract EPKRegistry is IEPKRegistry {
     uint64 public constant MAX_VERSION_STEP = 10_000;
 
     /// @notice Security council (a multisig, held apart from the owner key); address(0) = no fast track.
-    ///         Fixed at creation.
+    ///         Fixed at creation. Never the owner: one key must not both list code and flag it urgent.
     address public immutable council;
     address public owner;
     address public pendingOwner;
@@ -71,6 +71,7 @@ contract EPKRegistry is IEPKRegistry {
     error NotPending(address implementation);
     error NotAPatch(uint64 previous, uint64 version);
     error PreviousNotApproved(address previous);
+    error CouncilIsOwner(address account);
 
     modifier onlyOwner() {
         if (msg.sender != owner) revert NotOwner();
@@ -79,11 +80,13 @@ contract EPKRegistry is IEPKRegistry {
 
     /// @param genesisImplementation the first implementation, listed immediately (nobody uses the
     ///        registry before it exists, so there is nothing to protect with a delay yet).
-    /// @param council_ the security council allowed to fast-track patch releases; address(0) = none.
+    /// @param council_ the security council allowed to fast-track patch releases; address(0) = none. It must
+    ///        differ from the owner, now and after every ownership transfer.
     // slither-disable-start missing-zero-check
     // missing-zero-check: council_ = 0 is a valid setting (no council, no fast track).
     constructor(address owner_, address genesisImplementation, address council_) {
         if (owner_ == address(0)) revert ZeroAddress();
+        if (owner_ == council_) revert CouncilIsOwner(owner_);
         council = council_;
         owner = owner_;
         emit OwnershipTransferred(address(0), owner_);
@@ -152,9 +155,11 @@ contract EPKRegistry is IEPKRegistry {
         return releases[implementation].version;
     }
 
-    /// @notice Starts a two-step ownership transfer (the new owner must accept).
+    /// @notice Starts a two-step ownership transfer (the new owner must accept). The security council can
+    ///         never become the owner.
     function transferOwnership(address newOwner) external onlyOwner {
         if (newOwner == address(0)) revert ZeroAddress();
+        if (newOwner == council) revert CouncilIsOwner(newOwner);
         pendingOwner = newOwner;
         emit OwnershipTransferStarted(owner, newOwner);
     }

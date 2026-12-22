@@ -250,7 +250,7 @@ contract EPKVaultEmergency is EPKVaultLayout, IEPKVaultEmergency {
 ///      same time. Damage is then bounded by `maxPerWindow` per tracked asset and by the destination
 ///      allowlist. See docs/SPEC_v2.md, docs/SECURITY_REVIEW_v2.md, docs/EPK_V2_UPGRADE_ARCHITECTURE.md.
 ///      Deployed behind an ERC-1967 proxy. STORAGE LAYOUT IS APPEND-ONLY across versions
-///      (snapshot: docs/storage-layout/EPKVault-2.0.0.txt).
+///      (snapshots of every release: docs/storage-layout/, compared by scripts/v2/check_storage_layout.py).
 contract EPKVault is EPKVaultLayout, Initializable, UUPSUpgradeable, IVersionedVault {
     // ---------------------------------------------------------------------
     // Types & constants
@@ -495,7 +495,7 @@ contract EPKVault is EPKVaultLayout, Initializable, UUPSUpgradeable, IVersionedV
 
     /// @notice Implementation version: major * 10_000 + minor * 100 + patch.
     function vaultVersion() public pure virtual override returns (uint64) {
-        return 20_400; // 2.4.0
+        return 20_401; // 2.4.1
     }
 
     receive() external payable {}
@@ -1050,12 +1050,14 @@ contract EPKVault is EPKVaultLayout, Initializable, UUPSUpgradeable, IVersionedV
     }
 
     /// @dev Data migration of the release a vault upgrades to; it runs every step that `from` has not
-    ///      reached yet (vaults may skip releases). 2.4.0 needs none: 2.1 only appended `envelopeGuard`
-    ///      (empty by default) and 2.2 – 2.4 add no storage, so 2.0.x – 2.3.x vaults upgrade directly.
+    ///      reached yet (vaults may skip releases). 2.4.1 needs none: 2.1 only appended `envelopeGuard`, 2.3
+    ///      only `coldWallet` and `evacuator` (all empty by default), and 2.2, 2.4.0 and 2.4.1 add no storage,
+    ///      so 2.0.x – 2.4.0 vaults upgrade directly. Role keys that overlapped before 2.4.1 are left as they
+    ///      are: `evacuate` refuses a cold wallet that triggers itself, whatever was set earlier.
     ///      Every later release overrides this as `internal override reinitializer(n)`; one that forgets
     ///      to (a different `vaultVersion`) refuses here, so it can never be installed.
     function _migrate(uint64 /* from */ ) internal virtual {
-        if (vaultVersion() != 20_400) revert BadOperation();
+        if (vaultVersion() != 20_401) revert BadOperation();
     }
 
     /// @dev Shortest timelock a vault may use: 1 hour; 5 minutes on public test networks (EPKChains).
