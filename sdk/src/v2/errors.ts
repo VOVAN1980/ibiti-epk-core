@@ -46,7 +46,7 @@ export const epkErrorHelp: Record<string, { meaning: string; fix: string }> = {
   OperationExists: { meaning: "The same operation (data + salt) is already scheduled.", fix: "Use another salt or wait for it." },
   CannotCancel: { meaning: "This operation cannot be cancelled by this caller.", fix: "Use a key that may cancel it." },
   BadDelay: { meaning: "Delay out of range (1 hour – 30 days; from 5 minutes on test networks with vault 2.3).", fix: "Pick a delay in range." },
-  BadRole: { meaning: "This address may not take that role (e.g. the vault itself, or an admin as guardian).", fix: "Use a separate key for each role." },
+  BadRole: { meaning: "This address may not take that role: it is the vault itself, or it already holds another role (from 2.4.1 also the cold wallet and the evacuator).", fix: "Use a separate key for each role." },
   TooFewGuardians: { meaning: "At least 2 guardians are needed before the vault can go live.", fix: "Add guardians, then finalizeSetup." },
   TooManyAssets: { meaning: "At most 16 tracked assets.", fix: "Untrack an asset first." },
   NotTighter: { meaning: "This instant change does not tighten the rules.", fix: "Loosening changes go through the timelock." },
@@ -58,6 +58,22 @@ export const epkErrorHelp: Record<string, { meaning: string; fix: string }> = {
   NotNewerVersion: { meaning: "The release is not newer than the vault's current version.", fix: "Pick a newer release." },
   Reentrancy: { meaning: "A call tried to re-enter the vault.", fix: "Remove the re-entering call." },
   FailedCall: { meaning: "A call in the batch failed without a reason (e.g. the vault does not hold enough of the asset, or the target reverted silently).", fix: "Check the vault's balance and the target call." },
+  // ---- release registry and factory (IBITI Labs' side: listing and fast-tracking releases)
+  NotOwner: { meaning: "Only the owner of this registry or feed may do this.", fix: "Use the owner's multisig." },
+  NotPendingOwner: { meaning: "Only the address the ownership was offered to may accept it.", fix: "Accept with the new owner." },
+  NotCouncil: { meaning: "Only the registry's security council may fast-track a release.", fix: "Use the council's multisig; a registry without a council has no fast track." },
+  NotOwnerOrCouncil: { meaning: "Only the registry owner or the security council may revoke a release.", fix: "Use one of the two multisigs." },
+  CouncilIsOwner: { meaning: "The security council and the registry owner must be different addresses (registry 2.4.1).", fix: "Use a second, independent multisig." },
+  PreviousNotApproved: { meaning: "The release listed before this patch is itself still in its public window or revoked, so the patch may not skip the window.", fix: "Wait for that release's window, or let the patch wait for its own." },
+  NotAPatch: { meaning: "Only a patch (same major and minor version as the release before it) can be fast-tracked.", fix: "Let the release pass its full public window." },
+  NotPending: { meaning: "Nothing to fast-track: the release is already usable, or it was revoked.", fix: "Check the release with EPKRegistryClient.release()." },
+  UnknownRelease: { meaning: "This implementation is not listed in the registry.", fix: "Propose it first." },
+  AlreadyListed: { meaning: "This implementation is already listed.", fix: "Nothing to do." },
+  VersionNotHigher: { meaning: "The version is not higher than the last one listed.", fix: "Raise vaultVersion() in the release." },
+  VersionStepTooLarge: { meaning: "The version jumps by more than one major version.", fix: "Use the next version number." },
+  NoCode: { meaning: "There is no contract at this address.", fix: "Deploy the implementation first." },
+  DelegatedCode: { meaning: "This address is an EIP-7702 account: its code can change at any time.", fix: "List a real contract." },
+  NotAVault: { meaning: "This contract is not an EPKVault implementation (no vaultVersion()).", fix: "List the EPKVault implementation." },
   // ---- DexGuard
   RecipientNotVault: { meaning: "The swap would send its output somewhere other than the vault.", fix: "Set the recipient / to to the vault — or this is an attack being stopped." },
   PriceTooLow: { meaning: "The swap accepts less than the Chainlink fair value minus the allowed slippage (bad pool or manipulated price).", fix: "Use DexGuardClient.minimumOut / planGuardedSwap; skip pools that are off the market." },
@@ -81,7 +97,7 @@ export const epkErrorHelp: Record<string, { meaning: string; fix: string }> = {
   NotVault: { meaning: "Only the vault itself may call this composite on its own behalf.", fix: "Use the composite as the vault's guard, not directly." },
 };
 
-/** One line a human can act on, for any revert data from an EPK vault batch. */
+/** One line a human can act on, for any revert data from an EPK contract. */
 export function explainEpkError(data: Hex): string {
   const e = decodeEpkError(data);
   if (!e) return `unknown revert (${data.slice(0, 10)})`;

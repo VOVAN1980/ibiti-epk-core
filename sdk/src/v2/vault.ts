@@ -6,13 +6,16 @@ import {
   type Transport,
   type WalletClient,
   decodeErrorResult,
+  decodeEventLog,
   encodeAbiParameters,
   hashTypedData,
   keccak256,
 } from "viem";
 import type { AnyPublicClient } from "./client.js";
 
+import { epkRegistryAbi } from "./abi/epkRegistryAbi.js";
 import { epkVaultAbi } from "./abi/epkVaultAbi.js";
+import { epkVaultFactoryAbi } from "./abi/epkVaultFactoryAbi.js";
 import { dexGuardAbi } from "./abi/dexGuardAbi.js";
 import { threatFeedGuardAbi } from "./abi/threatFeedGuardAbi.js";
 import { compositeGuardAbi } from "./abi/compositeGuardAbi.js";
@@ -92,12 +95,12 @@ export function hashOperation(data: Hex, salt: Hex): Hex {
   return keccak256(encodeAbiParameters([{ type: "bytes" }, { type: "bytes32" }], [data, salt]));
 }
 
-/** Every custom error a vault batch can revert with: the vault's own and the guards' (they bubble up). */
-export const epkErrorsAbi = [...epkVaultAbi, ...dexGuardAbi, ...threatFeedGuardAbi, ...compositeGuardAbi].filter(
+/** Every custom error of EPK: the vault's own and the guards' (they bubble up), the registry's and the factory's. */
+export const epkErrorsAbi = [...epkVaultAbi, ...dexGuardAbi, ...threatFeedGuardAbi, ...compositeGuardAbi, ...epkRegistryAbi, ...epkVaultFactoryAbi].filter(
   (x) => x.type === "error",
 );
 
-/** Decode revert data from a vault batch into `{ errorName, args }`, or `undefined` if unknown. */
+/** Decode revert data from any EPK contract into `{ errorName, args }`, or `undefined` if unknown. */
 export function decodeEpkError(data: Hex) {
   try {
     return decodeErrorResult({ abi: epkErrorsAbi, data });
@@ -113,7 +116,7 @@ export type VaultClientOptions = {
 };
 
 /**
- * Thin, typed client for one EPKVault (2.0.x and 2.1.x).
+ * Thin, typed client for one EPKVault (any 2.x release).
  * Reads limits and budgets, signs and submits batches, opens sessions, and drives the timelock.
  */
 export class EPKVaultClient {
@@ -307,7 +310,7 @@ export class EPKVaultClient {
 
   // ---------------------------------------------------------------- sessions
 
-  /** Open an AI-agent session inside an envelope (only the session manager can). Returns the tx hash. */
+  /** Open an AI-agent session inside an envelope (only the session manager can). Returns the tx hash; `sessionId(hash)` gives the id. */
   async openSession(args: { envelopeId: bigint; signer: Address; agent: Address; validUntil: bigint }): Promise<Hex> {
     const w = this.wallet();
     return w.writeContract({
@@ -318,6 +321,21 @@ export class EPKVaultClient {
       account: w.account,
       chain: w.chain,
     });
+  }
+
+  /** The id of the session an `openSession` transaction opened (waits until it is mined). Use it as `policyId`. */
+  async sessionId(hash: Hex): Promise<bigint> {
+    const rc = await this.publicClient.waitForTransactionReceipt({ hash });
+    for (const log of rc.logs) {
+      if (log.address.toLowerCase() !== this.address.toLowerCase()) continue; // only this vault's own events
+      try {
+        const ev = decodeEventLog({ abi: epkVaultAbi, data: log.data, topics: log.topics });
+        if (ev.eventName === "SessionOpened") return (ev.args as unknown as { policyId: bigint }).policyId;
+      } catch {
+        /* not a vault event */
+      }
+    }
+    throw new Error(`no session was opened in ${hash}`);
   }
 
   // ---------------------------------------------------------------- timelock

@@ -9,8 +9,8 @@
 > [INTEGRATION_v2.md](https://github.com/VOVAN1980/ibiti-epk-core/blob/master/docs/INTEGRATION_v2.md) ·
 > licence: IBITI Labs EPK License — free to read, test on test networks and help develop; hackathons, grants, real assets and commercial use need written permission (see `LICENSE`).
 
-TypeScript SDK for **EPK** (IBITI Labs) built on **viem**: EPK vaults (2.0.x to 2.3.x), AI-agent sessions,
-the timelock and the guards (DexGuard, ThreatFeed V2, CompositeGuard). In development, like EPK v2 itself.
+TypeScript SDK for **EPK** (IBITI Labs) built on **viem**: EPK vaults (every 2.x release up to 2.4.1), AI-agent sessions,
+the timelock, the emergency functions and the guards (DexGuard, ThreatFeed V2, CompositeGuard). In development, like EPK v2 itself.
 `@ibiti/epk-sdk` and `@ibiti/epk-sdk/v2` export the same API.
 
 ## Start here
@@ -22,11 +22,13 @@ bot or AI agent act, trade safely, watch and upgrade.
 # from a clone of the repository (examples are not in the npm package):
 cd sdk && npm ci && cp .env.example .env   # put a separate, funded testnet key into ADMIN_PRIVATE_KEY
 npm run example:v2-quickstart              # your own vault on BSC Testnet from zero, ~40 s, ~0.005 tBNB
+npm run example:v2-lifecycle               # a vault's whole life on a local chain (needs Foundry and `forge build`; no keys)
 ```
 
 New in the SDK for integrators: `EPKFactoryClient` (create / predict your vault), `VaultAdmin` + `vaultActions`
 (configure during setup, the timelock afterwards), `deployDexGuard` / `deployThreatFeed` / `deployCompositeGuard`,
-`networks` (public BSC Testnet and opBNB Testnet addresses; on BSC Testnet also PancakeSwap and Chainlink feeds), `explainEpkError` (every error in one
+`EPKEmergency` (pause, panic, veto, recover a lost admin, evacuate), `getVaultHealth` (is this vault set up well?),
+`getPendingOperations`, `networks` (public BSC Testnet and opBNB Testnet addresses; on BSC Testnet also PancakeSwap and Chainlink feeds), `explainEpkError` (every error in one
 sentence plus what to do).
 
 ## SDK v2 in five calls
@@ -73,10 +75,21 @@ Also: `availableToSpend` / `budgetAvailable` (limits left), `openSession` (AI-ag
 `v2SwapExactNative`, `v2SwapExactTokensForNative`, and `decodeEpkError` for every vault and guard error.
 
 ```bash
-npm run test:v2      # offline: digest and operation ids equal the live vault's; all 11 on-chain rejections decode
+npm run test:v2      # digests and operation ids equal the live vault's, every on-chain rejection decodes; with Foundry also a vault's whole life
 npm run example:v2   # read-only walkthrough against the guard demo vault (EPKVault 2.4.0) on BSC Testnet (signs and simulates, sends nothing)
 npm run example:v2-upgrade   # opt-in upgrade on BSC Testnet driven by the SDK (needs the demo admin key; sends transactions)
 ```
+
+## Which SDK for which vault
+
+| Vault release | What this SDK can do with it |
+|---|---|
+| 2.4.0, 2.4.1 | everything |
+| 2.3.x | everything; an urgent fix waits like a normal release |
+| 2.1.x, 2.2.x | everything except the evacuation (it came with 2.3.0) |
+| 2.0.x | as 2.1.x, and sessions have no guards |
+
+An SDK never changes a vault: the owner upgrades it on-chain, and the SDK reads its version.
 
 How the guards work and what they do not cover: [`docs/GUARDS_v2.md`](https://github.com/VOVAN1980/ibiti-epk-core/blob/master/docs/GUARDS_v2.md).
 

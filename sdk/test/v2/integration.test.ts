@@ -16,6 +16,9 @@ import {
   epkErrorHelp,
   explainEpkError,
   networks,
+  epkRegistryAbi,
+  epkVaultFactoryAbi,
+  scheduledCallLabels,
 } from "../../src/v2/index.js";
 
 test("configuration actions encode exactly the vault's functions", () => {
@@ -46,6 +49,26 @@ test("every error a vault batch can return has a plain explanation", () => {
   );
   const missing = [...names].filter((n) => !epkErrorHelp[n]);
   assert.deepEqual(missing, []);
+});
+
+test("every error of the registry and the factory decodes and has a plain explanation", () => {
+  for (const abi of [epkRegistryAbi, epkVaultFactoryAbi]) {
+    for (const e of abi.filter((x) => x.type === "error") as { name: string; inputs: readonly { type: string }[] }[]) {
+      const args = e.inputs.map((i) => (i.type === "address" ? NATIVE : i.type === "bytes" ? "0x" : 1n));
+      if (e.name.startsWith("ERC1967") || e.name === "FailedCall") continue; // OpenZeppelin internals
+      const text = explainEpkError(encodeErrorResult({ abi: abi as never, errorName: e.name as never, args: args as never }));
+      assert.ok(text.startsWith(e.name) && text.includes("→"), `no advice: ${text}`);
+    }
+  }
+});
+
+test("emergency actions encode the vault's functions", () => {
+  const a = "0x0000000000000000000000000000000000000004";
+  for (const x of [vaultActions.setColdWallet(a), vaultActions.setEvacuator(a), vaultActions.setRecovery(a), vaultActions.setAdmin(a), vaultActions.untrackAsset(a),
+    vaultActions.unpause(), vaultActions.setPolicyActive(0n, false), vaultActions.replaceGuardian(a, NATIVE)]) {
+    assert.equal(x.data, encodeFunctionData({ abi: epkVaultAbi, functionName: x.functionName as never, args: x.args as never }));
+    assert.ok(scheduledCallLabels[x.functionName], `${x.functionName}: no plain label for alerts`);
+  }
 });
 
 test("explainEpkError turns every on-chain rejection of the testnet demo into advice", () => {

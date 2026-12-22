@@ -67,7 +67,7 @@ async function main() {
   // 2. configure during setup (takes effect at once)
   const adminTools = new VaultAdmin(vault, publicClient, admin);
   const created = await adminTools.apply([
-    vaultActions.setAsset(NATIVE, parseEther("0.002"), 86_400), // at most 0.002 tBNB per day leaves the vault
+    vaultActions.setAsset(NATIVE, parseEther("0.002"), 86_400), // at most 0.002 tBNB at once; refilled over a day
     vaultActions.addDestination(treasury), // the only address money may go to
     vaultActions.createPolicy(botAccount.address, 0, parseEther("0.001")), // bot policy, ≤ 0.001 per call
   ]);
@@ -76,11 +76,11 @@ async function main() {
     vaultActions.setAgent(policyId, botAccount.address), // the bot submits its own batches
     vaultActions.setCall(policyId, treasury, NATIVE_TRANSFER), // it may only send native coin to the treasury
   ]);
-  log(`2. configured: limit 0.002 tBNB/day, payee ${treasury.slice(0, 10)}…, policy #${policyId} for the bot`);
+  log(`2. configured: limit 0.002 tBNB (refilled over a day), payee ${treasury.slice(0, 10)}…, policy #${policyId} for the bot`);
 
   // 3. go live and fund
   await adminTools.finalizeSetup();
-  // more than the daily limit, so the limit — not the balance — is what stops a thief
+  // more than the limit, so the limit — not the balance — is what stops a thief
   await publicClient.waitForTransactionReceipt({ hash: await admin.sendTransaction({ to: vault, value: parseEther("0.003") }) });
   await publicClient.waitForTransactionReceipt({ hash: await admin.sendTransaction({ to: botAccount.address, value: parseEther("0.0005") }) }); // gas for the bot
   log(`3. setup finalized; vault holds ${formatEther(await publicClient.getBalance({ address: vault }))} tBNB`);
