@@ -35,7 +35,15 @@ jobs:
       - name: Forge test
         run: forge test -vvv
 
-      - name: Watchtower unit tests
+      - name: Storage layout stays append-only across releases
+        run: python3 scripts/v2/check_storage_layout.py
+
+      - name: The code is the recorded release
+        run: python3 scripts/v2/release_manifest.py
+
+      - name: Watchtower tests (unit, and against a local chain)
+        env:
+          EPK_REQUIRE_ANVIL: "1"
         run: python3 -m unittest discover -s watchtower -p "test_*.py" -v
 
       - name: Setup Node
@@ -43,10 +51,13 @@ jobs:
         with:
           node-version: "22"
 
-      - name: SDK v2 tests
+      - name: SDK v2 tests (unit, and a vault's whole life on a local chain)
         working-directory: sdk
+        env:
+          EPK_REQUIRE_ANVIL: "1"
         run: |
           npm ci
+          node scripts/sync-abi.mjs --check
           npm run typecheck
           npm run typecheck:examples
           npm run test:v2
@@ -56,3 +67,20 @@ jobs:
         env:
           LIVE: "0"
         run: npm run check:package
+
+  # on its own: a public node that is down must not look like a broken contract
+  fork-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Foundry
+        uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: v1.5.1
+
+      - name: DexGuard against the real PancakeSwap and Chainlink of BSC Testnet
+        env:
+          BSC_TESTNET_FORK_RPC: https://bsc-testnet-rpc.publicnode.com
+        run: forge test --match-path "test/v2/guards/DexGuard.fork.t.sol" -vv

@@ -1,6 +1,8 @@
 # Slither triage — EPK v2
 
 Slither runs on **every pull request and every push to `master`** (`.github/workflows/security.yml`) and must stay on.
+From 2.4.1 the job compares the run with the list of explained findings, [`slither-baseline.json`](slither-baseline.json)
+(`scripts/v2/check_slither.py`): it fails when Slither did not finish, when a finding is new, and when a listed one is gone.
 This page records how each finding on the EPK v2 code (`contracts/v2/`) was handled.
 
 Rules for this codebase:
@@ -182,13 +184,20 @@ refuses a trigger key that is also the cold wallet). Local run on the fix: `32 r
 The `assembly` result on `EPKVault.fallback` (§2e) is fixed here: the `slither-disable-next-line` comment now
 sits directly above `fallback()`.
 
+## 2g. Final 2.4.1, triaged on 2026-12-23
+
+Local run on the final contracts: `31 result(s) found` (35 contracts, 102 detectors), the same 31 as in §2f. The
+new checks of this round (`CouncilIsOwner` in the registry) added none. All 31 are listed in
+[`slither-baseline.json`](slither-baseline.json), by detector, contract and function.
+
 ## 3. How to reproduce
 
 ```bash
 python -m venv .venv-slither
 .venv-slither/Scripts/pip install slither-analyzer   # or bin/pip on Linux/macOS
 forge build
-.venv-slither/Scripts/slither . --foundry-out-directory out --exclude-dependencies --filter-paths "test/|lib/|scripts/"
+.venv-slither/Scripts/slither . --foundry-out-directory out --exclude-dependencies --filter-paths "test/|lib/|scripts/" --json reports/slither.json
+python scripts/v2/check_slither.py reports/slither.json
 ```
 
 Every future change to `contracts/v2/` must keep this run free of unexplained findings.
