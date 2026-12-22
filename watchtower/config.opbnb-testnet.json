@@ -1,6 +1,10 @@
 {
   "about": "EPK Watchtower for the opBNB Testnet demo vault. No secrets here: the guardian key, the Telegram bot token and chat id and the webhook URL and secret are read from the environment variables or .env entries named below.",
-  "rpc": "https://opbnb-testnet-rpc.bnbchain.org",
+  "rpcs": [
+    "https://opbnb-testnet-rpc.bnbchain.org",
+    "https://opbnb-testnet-rpc.publicnode.com",
+    "https://5611.rpc.thirdweb.com"
+  ],
   "chainId": 5611,
   "explorer": "https://testnet.opbnbscan.com",
   "vault": "0x41417Ddc06554EdcFa6c4e5d6B62858DdF65E82A",

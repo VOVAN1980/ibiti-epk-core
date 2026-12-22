@@ -41,3 +41,7 @@ watchtower/alerts.*.log
 watchtower/state.json
 watchtower/state.*.json
 watchtower/__pycache__/
+watchtower/.state-*.tmp
+watchtower/data/
+watchtower/config.json
+watchtower/secrets.env

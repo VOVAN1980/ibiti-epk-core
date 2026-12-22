@@ -11,7 +11,8 @@ during the wait any guardian can cancel it. That is what protects a customer who
 server is stolen: the thief's change can be stopped before it takes effect.
 
 But it only helps if somebody is watching. People sleep, travel and miss notifications. The
-Watchtower watches instead: a guardian that keeps watching as long as it runs (always-on hosting is the next step).
+Watchtower watches instead: a guardian that keeps watching as long as it runs. You host it yourself, on a server
+that is always on ([below](#run-it-around-the-clock)).
 
 ## What it does
 
@@ -19,11 +20,15 @@ Watchtower watches instead: a guardian that keeps watching as long as it runs (a
 |---|---|
 | A change the owner approved in advance (listed in the config) is scheduled | leaves it alone, logs it |
 | **Any other change is scheduled** | **cancels it at once** with its guardian key, sends an alert |
-| A cancel fails, or 3 unexpected changes arrive within an hour | presses `panic()` (pause + revoke all sessions, policies and pending changes) |
-| A change that was not approved gets executed | presses `panic()` |
-| Pause, admin change, epoch bump, guardian / delay / destination change | sends an alert |
+| Another guardian or the owner cancelled it first | says so; no panic |
+| A cancel fails while the change is still in the vault | presses `panic()` (pause + revoke all sessions, policies and pending changes), and tries every minute until it goes through or the change is gone |
+| 3 unexpected changes within an hour | presses `panic()`: one transaction ends all of them. The next 3 get the next one, so flooding the vault with changes does not wear the Watchtower out |
+| A change that was not approved gets executed | presses `panic()` (found only later, on a vault that is already paused: an alert) |
+| Pause, evacuation, admin change, epoch bump, upgrade, change of a guardian, the recovery key, the cold wallet, the evacuator, the co-signer, the session manager, the delay or a destination | sends an alert |
 | A change would remove a guardian | cancels it if it can and raises a **GUARDIAN REMOVAL** alarm: the removed guardian cannot veto its own removal, so another guardian or the owner must |
-| The node cannot be read 5 times in a row | sends an alert (the vault is not being watched) |
+| A node fails, lags behind or answers for another chain | moves to the next node in the config, sends an alert |
+| No node can be read 5 times in a row | sends an alert (the vault is not being watched) |
+| The guardian key is almost out of gas, or is no longer a guardian of the vault | sends an alert (checked every hour) |
 
 It only uses a guardian's own buttons, `cancel(id)` and `panic()`. A guardian can never move funds,
 so even a stolen Watchtower key can at worst pause or panic the vault (panic also revokes policies,
@@ -39,19 +44,51 @@ the incident is over.
 python watchtower/epk_watchtower.py --config watchtower/config.bsc-testnet.json            # live
 python watchtower/epk_watchtower.py --config watchtower/config.bsc-testnet.json --dry-run  # decide only, send nothing
 python watchtower/epk_watchtower.py --config watchtower/config.bsc-testnet.json --test-alert  # check Telegram / webhook
-python -m unittest discover -s watchtower -p "test_*.py" -v                                # 30 tests, no network
+python watchtower/epk_watchtower.py --config watchtower/config.bsc-testnet.json --health   # exit code 0: a running one is up to date
+python -m unittest discover -s watchtower -p "test_*.py" -v                                # unit tests, no network
 ```
 
-- Python 3.8+, no packages (its own keccak256). Signing uses Foundry's `cast`.
-- Config (`config.bsc-testnet.json`) holds no secrets: the guardian key is read from the environment
-  variable or `.env` entry named in `guardianKeyEnv` and is never printed or written.
+- Python 3.8+, no packages. It hashes and signs by itself, so a server needs nothing else; the signing code is
+  checked against Foundry's `cast`, and every signature is verified before it is sent.
+- The config holds no secrets: the guardian key is read from the environment variable or `.env` entry named in
+  `guardianKeyEnv`. It is never printed, written, or put on a command line.
+- Better, keep the key encrypted: create a Foundry keystore (`cast wallet import watchtower --interactive`), put its
+  path in `guardianKeystore`, and its password in `WATCHTOWER_KEYSTORE_PASSWORD`. Foundry's `cast` is needed only
+  to open it at the start. The key is then in this program's memory, so run the Watchtower on a machine of its own.
 - `expected` lists the owner's pre-approved changes, either as an upgrade
   (`{"upgradeTo": <release>, "salt": "<text>"}`), as `{"data": "0x…", "salt": …}` or as an operation
   `{"id": "0x…"}`. The Watchtower computes ids exactly like `EPKVault.hashOperation`; a unit test
   compares them with the deployed vault and with Foundry.
 - Alerts go to the console and `watchtower/alerts.log`, and to Telegram and a webhook when configured
   (next section).
-- Progress is kept in `watchtower/state.json`, so a restart continues where it stopped.
+- Progress is kept in `watchtower/state.json`, so a restart continues where it stopped, also in the middle of a
+  cancel. On the very first start it also looks for older changes that are still waiting: the last 3,000 blocks at
+  once, then further back with every poll, as far as a change can still be executed (or to the block in `startBlock`).
+
+## Run it around the clock
+
+`config.example.json` is a starting point for a server; `Dockerfile` + `docker-compose.yml` (Docker) or
+`epk-watchtower.service` (systemd) keep it running and start it again after a crash or a reboot. The setup steps
+are in those files. The Docker files have not been tried on a live server yet.
+
+| What can go wrong | What it does |
+|---|---|
+| A node goes down, lags, limits requests or answers nonsense | List **three** or more in `rpcs`, from different providers. Reads move to the next one, all of them are compared every half minute, and a signed response goes out through all of them at once |
+| A node shows an old state of the vault | Whether a change is still waiting is asked at one exact block; a node that does not have it does not count. If the nodes disagree, it looks again instead of pressing panic |
+| A node leaves out an event, or the chain reorganises | The last 200 blocks are read again on every poll, the last 3,000 every 10 minutes from the other nodes (`overlapBlocks`, `recheckBlocks`, `recheckMinutes`). Nothing is handled twice. If no other node can confirm, you get an alert |
+| A response is not mined | Sent again with a higher fee, up to `maxGasPriceGwei`; a panic outbids a cancel that is stuck. Every unexpected change stays on a list, checked in the vault's own storage, until it is really gone. A panic is checked too: is the vault paused? |
+| A node reports an absurd gas price | The middle of all nodes' answers is used, never above the cap; too low a price is raised until the nodes take it |
+| The program hangs | It ends itself after 5 minutes without progress (`stuckSeconds`), and Docker or systemd starts a fresh one |
+| Power cut in the middle | The state file is replaced in one step, and a response that was due is sent after the restart |
+| The server itself dies | A dead process cannot alert anyone. Create a check at an outside monitor (for example healthchecks.io) and put its address in `WATCHTOWER_PING_URL`: it is called once a minute, only while **every** vault is really being watched, and the monitor alerts you when the calls stop |
+
+**Two of them.** One Watchtower cannot stop its own removal. Run two on separate hosts, with separate guardian
+keys, nodes and alert channels. They do not disturb each other: the slower one sees that the change is gone.
+
+**Several vaults.** `vaults` in the config lists them; each is watched in its own thread and keeps its own state and
+log. Do not use one guardian key for vaults of different customers: whoever steals it could pause them all.
+
+**Gas.** Keep a little native coin on the guardian key; below `minGasBalance` (0.002) you get an alert.
 
 ## Alerts: Telegram and webhook
 
@@ -85,7 +122,7 @@ the log file stay in English.
 **Webhook.** Each alert is a `POST` with this JSON body:
 
 ```json
-{"source": "epk-watchtower/1.1", "time": "2026-11-11T08:00:00Z", "level": "critical",
+{"source": "epk-watchtower/1.2", "time": "2026-11-11T08:00:00Z", "level": "critical",
  "event": "unexpected_scheduled", "vault": "0x3554…", "chainId": 97,
  "text": "UNEXPECTED change scheduled by 0x… — cancelling 0x…",
  "texts": {"en": "UNEXPECTED change scheduled by 0x… — cancelling 0x…",
@@ -132,7 +169,7 @@ three unexpected changes (each cancelled, then `panic`).
 
 ## Not yet
 
-- A hosted, always-on deployment (in progress); several vaults per process.
+- A hosted service run by IBITI Labs. Today every owner runs their own.
 - More alert channels: e-mail, Discord, Slack, then PagerDuty / SMS (they plug in like the two above).
 - Approving changes by a signed message from the owner instead of editing the config.
 - A TypeScript version in SDK v2.

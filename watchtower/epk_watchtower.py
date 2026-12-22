@@ -17,6 +17,13 @@ It only ever calls the guardian's own buttons: `cancel(id)` and `panic()`. A gua
 funds, so a stolen Watchtower key can at worst pause the vault — which the owner undoes through the
 timelock. Run it on a different machine than the admin key.
 
+It keeps going when something breaks. Several nodes can be configured: a node that fails, lags behind
+or sits on another chain is replaced by the next one, recent blocks are read again from another node
+(an event one node left out is still found), and a signed response is broadcast through all of them.
+Every unexpected change is re-checked in the vault's own storage until it is really gone, so a dropped
+transaction, a chain reorganisation or a restart in the middle cannot leave it pending. State is saved
+after every step.
+
 Alerts go to the console and a log file and, when configured, to Telegram and to a webhook (the
 customer's own system). They are delivered by a background thread: a slow or broken channel never
 delays a cancel or a panic.
@@ -25,26 +32,33 @@ Usage:
     python watchtower/epk_watchtower.py --config watchtower/config.bsc-testnet.json [--once] [--dry-run]
     python watchtower/epk_watchtower.py --config ... --test-alert          # send one test alert, exit
     python watchtower/epk_watchtower.py --config ... --telegram-chat-id    # show chats that wrote to the bot
+    python watchtower/epk_watchtower.py --config ... --health              # exit 0 if a running one is fresh
 
 Needs Python 3.8+ (no packages) to watch, and Foundry's `cast` to sign the guardian's responses.
-The guardian key, the Telegram bot token and the webhook secret are read from environment variables
-or the local, git-ignored .env file and are never printed or written anywhere.
+The guardian key is best kept in an encrypted Foundry keystore (`guardianKeystore` in the config). The
+key or the keystore password, the Telegram bot token and the webhook secret are read from environment
+variables or the local, git-ignored .env file; they are never printed, written, or put on a command line.
 """
+import functools
 import hashlib
 import hmac
 import json
 import os
 import queue
 import re
+import shutil
+import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 
-VERSION = "epk-watchtower/1.1"
+VERSION = "epk-watchtower/1.2"
 
 # ---------------------------------------------------------------------------------------------
 # Keccak-256 in pure Python (kept in this file so the Watchtower can be copied alone to a server)
@@ -126,6 +140,8 @@ TIMELOCKED = {
     "setEnvelopeCall(uint256,address,bytes4,bool)": "allow or forbid an agent call",
     "setEnvelopeBudgetCap(uint256,address,uint128)": "change an agent budget",
     "setEnvelopeGuard(uint256,address)": "change the guard of agent sessions (vault 2.1+)",
+    "createPolicy(address,uint48,uint128,address)": "create a policy: a new key that can sign payments",
+    "updatePolicy(uint256,address,uint48,uint128,address)": "change a policy: its signing key, expiry, value cap or guard",
     "setPolicyActive(uint256,bool)": "switch a policy on or off",
     "setAgent(uint256,address,bool,uint40)": "allow or forbid an agent",
     "setCall(uint256,address,bytes4,bool)": "allow or forbid a policy call",
@@ -149,6 +165,8 @@ TIMELOCKED_RU = {
     "setEnvelopeCall(uint256,address,bytes4,bool)": "разрешить или запретить вызов агента",
     "setEnvelopeBudgetCap(uint256,address,uint128)": "изменить бюджет агента",
     "setEnvelopeGuard(uint256,address)": "сменить защиту сессий агентов (сейф 2.1+)",
+    "createPolicy(address,uint48,uint128,address)": "создать политику: новый ключ, который может подписывать платежи",
+    "updatePolicy(uint256,address,uint48,uint128,address)": "изменить политику: её ключ подписи, срок, предел суммы или защиту",
     "setPolicyActive(uint256,bool)": "включить или выключить политику",
     "setAgent(uint256,address,bool,uint40)": "разрешить или запретить агента",
     "setCall(uint256,address,bytes4,bool)": "разрешить или запретить вызов политики",
@@ -169,6 +187,13 @@ EV = {name: topic0(sig) for name, sig in {
     "GuardianSet": "GuardianSet(address,bool)",
     "DelaySet": "DelaySet(uint256)",
     "DestinationSet": "DestinationSet(address,bool)",
+    "Evacuated": "Evacuated(address,uint256,address,address)",
+    "ColdWalletSet": "ColdWalletSet(address)",
+    "EvacuatorSet": "EvacuatorSet(address)",
+    "RecoverySet": "RecoverySet(address)",
+    "CoSignerSet": "CoSignerSet(address)",
+    "SessionManagerSet": "SessionManagerSet(address)",
+    "Upgraded": "Upgraded(address)",
 }.items()}
 EV_NAME = {v: k for k, v in EV.items()}
 
@@ -220,10 +245,10 @@ def expected_ids(entries):
     out = {}
     for e in entries:
         if "id" in e:
-            out[e["id"].lower()] = e["label"]
+            op_id = e["id"]
         else:
-            data = upgrade_data(e["upgradeTo"]) if "upgradeTo" in e else e["data"]
-            out[operation_id(data, salt_of(e["salt"])).lower()] = e["label"]
+            op_id = operation_id(upgrade_data(e["upgradeTo"]) if "upgradeTo" in e else e["data"], salt_of(e["salt"]))
+        out[op_id.lower()] = e.get("label") or (f"upgrade to {e['upgradeTo']}" if "upgradeTo" in e else op_id)
     return out
 
 
@@ -262,11 +287,14 @@ MESSAGES = {
                      "ru": "все политики, сессии и ожидающие изменения отозваны (новая эпоха)"},
     "admin_changed": {"en": "vault admin changed to {admin}", "ru": "администратор сейфа сменён на {admin}"},
     "setting_changed": {"en": "vault setting changed: {kind}", "ru": "изменена настройка сейфа: {kind}"},
+    "already_gone": {"en": "change {id} is already gone: another guardian or the owner was faster",
+                     "ru": "изменения {id} уже нет: другой хранитель или владелец успел раньше"},
     "cancel_failed_panicked": {"en": "cancel of {id} failed; vault already panicked",
                                "ru": "отменить {id} не удалось; паника в сейфе уже нажата"},
     "cancel_failed": {"en": "cancel of {id} FAILED — pressing panic", "ru": "отменить {id} НЕ УДАЛОСЬ — нажимаю панику"},
     "reason_burst": {"en": "{n} unexpected changes within an hour", "ru": "{n} неожиданных изменения(й) за час"},
     "reason_unapproved": {"en": "an unapproved change was executed", "ru": "выполнено неодобренное изменение"},
+    "reason_retry": {"en": "the earlier panic did not go through", "ru": "прошлая паника не прошла"},
     "reason_cancel_failed": {"en": "could not cancel {id}", "ru": "не удалось отменить {id}"},
     "dry_run": {"en": "dry run: would send {call}", "ru": "пробный режим: отправил бы {call}"},
     "no_key": {"en": "no guardian key ({env}) — cannot send {sig}", "ru": "нет ключа хранителя ({env}) — не могу отправить {sig}"},
@@ -281,6 +309,39 @@ MESSAGES = {
     "guardian_bad": {"en": "NOT a guardian of this vault", "ru": "НЕ хранитель этого сейфа"},
     "mode_dry": {"en": "DRY RUN", "ru": "ПРОБНЫЙ РЕЖИМ"},
     "mode_live": {"en": "live", "ru": "боевой режим"},
+    "node_switched": {"en": "node {old} failed ({err}); reading through {new}",
+                      "ru": "узел {old} не отвечает как надо ({err}); читаю через {new}"},
+    "still_pending": {"en": "unexpected change {id} is STILL pending — cancelling it again",
+                      "ru": "неожиданное изменение {id} ВСЁ ЕЩЁ ожидает — отменяю ещё раз"},
+    "panic_dropped": {"en": "the change behind the failed panic is gone: no panic needed any more",
+                      "ru": "изменения, из-за которого не прошла паника, больше нет: паника уже не нужна"},
+    "panic_lost": {"en": "the vault is NOT paused although the panic was sent — pressing it again",
+                   "ru": "сейф НЕ на паузе, хотя паника была отправлена — нажимаю ещё раз"},
+    "unclear": {"en": "the nodes do not agree whether {id} is still waiting — looking again in a moment",
+                "ru": "узлы расходятся, ждёт ли ещё {id} — сейчас проверю снова"},
+    "more_events": {"en": "and {n} more events at the same moment: somebody is flooding the vault with changes",
+                    "ru": "и ещё {n} событий в тот же момент: кто-то заваливает сейф изменениями"},
+    "hung": {"en": "no progress for {seconds} s: ending this process so that it is started afresh",
+             "ru": "нет движения уже {seconds} с: завершаю процесс, чтобы его запустили заново"},
+    "no_cross_check": {"en": "no other node could confirm the recent events: only {node} is being trusted",
+                       "ru": "ни один другой узел не смог подтвердить последние события: доверяю только {node}"},
+    "looked_back": {"en": "older changes checked back to block {block}: nothing unapproved is waiting that is not in an alert above",
+                    "ru": "старые изменения проверены до блока {block}: неодобренных, о которых не было тревоги, не ждёт"},
+    "chain_stale": {"en": "the newest block on every node is {age} s old: the chain stands still, or this computer's clock is "
+                          "wrong. Still watching",
+                    "ru": "самому новому блоку на всех узлах уже {age} с: сеть стоит или на этом компьютере неверные часы. "
+                          "Слежу дальше"},
+    "low_gas": {"en": "the guardian {guardian} has {balance} left for gas, below {minimum}: top it up, or it will not be able "
+                      "to cancel a change",
+                "ru": "у хранителя {guardian} осталось {balance} на комиссии, меньше {minimum}: пополните, иначе он не сможет "
+                      "отменить изменение"},
+    "gas_ok": {"en": "the guardian {guardian} has gas again: {balance}", "ru": "у хранителя {guardian} снова есть деньги на комиссии: {balance}"},
+    "not_guardian": {"en": "{guardian} is no longer a guardian of this vault: this Watchtower can only alert, not cancel",
+                     "ru": "{guardian} больше не хранитель этого сейфа: этот Watchtower может только предупреждать, но не отменять"},
+    "state_reset": {"en": "the state file was unreadable and was set aside as {file}; starting afresh, older changes are checked too",
+                    "ru": "файл состояния не читается и отложен как {file}; начинаю заново, старые изменения тоже проверю"},
+    "evacuated": {"en": "EVACUATED: {amount} of {token} sent to the cold wallet {to} by {by}",
+                  "ru": "ЭВАКУАЦИЯ: {amount} токена {token} отправлено на холодный кошелёк {to}, запустил {by}"},
     "chain_back": {"en": "reading the chain again after {n} failed attempts",
                    "ru": "снова читаю блокчейн после {n} неудачных попыток"},
     "chain_down": {"en": "cannot read the chain ({n} failed attempts in a row): {err} — the vault is NOT being watched",
@@ -343,7 +404,8 @@ def decode_scheduled(log):
 def decide(log, expected, state, now, policy):
     """Return a list of actions for one vault event.
 
-    actions: ("alert", level, text) | ("cancel", op_id) | ("panic", reason)
+    actions: ("alert", level, text) | ("cancel", op_id) | ("panic", reason, ops); `ops`: the changes the panic is
+    about (it is dropped when all of them are gone), None = about something that has already happened
     state:   {"unexpected": [unix times], "panicked": bool, "seen": {op_id: "expected"|"unexpected"}}
     """
     kind = EV_NAME.get(log["topics"][0])
@@ -367,16 +429,17 @@ def decide(log, expected, state, now, policy):
         if op["data"][:10].lower() == selector("setRecovery(address)"):
             acts.append(("alert", "critical", Msg("recovery_replacement", id=op["id"], when=when)))
         acts.append(("cancel", op["id"]))
-        if len(state["unexpected"]) >= policy.get("panicAfterUnexpectedPerHour", 3) and not state["panicked"]:
-            acts.append(("panic", Msg("reason_burst", n=len(state["unexpected"]))))
+        if len(state["unexpected"]) >= policy.get("panicAfterUnexpectedPerHour", 3):
+            # one panic ends the whole wave; the count starts again, so the next wave gets its own
+            acts.append(("panic", Msg("reason_burst", n=len(state["unexpected"])), list(state.get("open", {})) + [op["id"]]))
+            state["unexpected"] = []
     elif kind == "OperationExecuted":
         op_id = log["topics"][1].lower()
         if op_id in expected or state["seen"].get(op_id) == "expected":
             acts.append(("alert", "info", Msg("expected_executed", label=expected.get(op_id, op_id))))
         else:
             acts.append(("alert", "critical", Msg("unapproved_executed", id=op_id)))
-            if not state["panicked"]:
-                acts.append(("panic", Msg("reason_unapproved")))
+            acts.append(("panic", Msg("reason_unapproved"), None))
     elif kind == "OperationCancelled":
         acts.append(("alert", "info", Msg("cancelled_by", id=log["topics"][1], by="0x" + log["topics"][2][-40:])))
     elif kind == "Paused":
@@ -388,7 +451,11 @@ def decide(log, expected, state, now, policy):
         acts.append(("alert", "warning", Msg("epoch_bumped")))
     elif kind == "AdminChanged":
         acts.append(("alert", "critical", Msg("admin_changed", admin="0x" + log["topics"][2][-40:])))
-    elif kind in ("GuardianSet", "DelaySet", "DestinationSet"):
+    elif kind == "Evacuated":
+        acts.append(("alert", "critical", Msg("evacuated", token="0x" + log["topics"][1][-40:], amount=int(log["data"][2:66], 16),
+                                              to="0x" + log["topics"][2][-40:], by="0x" + log["topics"][3][-40:])))
+    elif kind in ("GuardianSet", "DelaySet", "DestinationSet", "ColdWalletSet", "EvacuatorSet", "RecoverySet", "CoSignerSet",
+                  "SessionManagerSet", "Upgraded"):
         acts.append(("alert", "warning", Msg("setting_changed", kind=kind)))
     return acts
 
@@ -404,37 +471,344 @@ def removed_guardian(data):
     return None
 
 
+def survives_panic(log):
+    """Changes a panic does not end: removing or replacing a guardian, and the recovery key's new admin."""
+    data = decode_scheduled(log)["data"]
+    return bool(removed_guardian(data)) or data[:10].lower() == selector("setAdmin(address)")
+
+
 def after_failed_cancel(op_id, state):
-    """A cancel that did not go through is itself an emergency."""
-    if state["panicked"]:
+    """A cancel that did not go through is itself an emergency: one panic for each such change."""
+    if state.get("open", {}).get(op_id, {}).get("panicked"):
         return [("alert", "critical", Msg("cancel_failed_panicked", id=op_id))]
-    return [("alert", "critical", Msg("cancel_failed", id=op_id)), ("panic", Msg("reason_cancel_failed", id=op_id))]
+    return [("alert", "critical", Msg("cancel_failed", id=op_id)), ("panic", Msg("reason_cancel_failed", id=op_id), [op_id])]
 
 
 # ---------------------------------------------------------------------------------------------
 # Plumbing: node, signing, alerts, state
 # ---------------------------------------------------------------------------------------------
-def rpc(url, method, *params):
+def say(text):
+    """A line on the console. A console nobody reads any more (closed pipe, full disk) must not stop a cancel."""
+    try:
+        print(text, flush=True)
+    except (OSError, ValueError):
+        pass
+
+
+class NodeRefused(RuntimeError):
+    """The node answered with the chain's own "no" (a revert)."""
+
+
+def rpc(url, method, *params, timeout=10):
     body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": list(params)}).encode()
-    req = urllib.request.Request(url, body, {"Content-Type": "application/json", "User-Agent": "epk-watchtower/1.0"})
-    with urllib.request.urlopen(req, timeout=30) as r:
-        out = json.load(r)
-    if "error" in out:
-        raise RuntimeError(out["error"].get("message", out["error"]))
+    req = urllib.request.Request(url, body, {"Content-Type": "application/json", "User-Agent": VERSION})
+    end, parts, size = time.monotonic() + timeout, [], 0
+    with urllib.request.urlopen(req, timeout=timeout) as r:  # that timeout is per read; the loop limits the whole answer
+        while True:
+            part = r.read1(65536)
+            if not part:
+                break
+            parts.append(part)
+            size += len(part)
+            if time.monotonic() > end or size > 64 * 1024 * 1024:
+                raise OSError("node error: the answer is too slow or too large")
+    out = json.loads(b"".join(parts))
+    if out.get("error"):
+        e = out["error"] if isinstance(out["error"], dict) else {"message": str(out["error"])}
+        text = str(e.get("message", e))
+        if e.get("code") == 3 or "revert" in text.lower():
+            raise NodeRefused(text)
+        raise OSError(f"node error: {text}")  # rate limit, missing data, range too large, ...
     return out["result"]
+
+
+def num(x):
+    """A hexadecimal answer as a number; anything else is a broken answer, so another node is asked."""
+    if not isinstance(x, str) or not re.fullmatch("0x[0-9a-fA-F]+", x):
+        raise ValueError("node error: not a number")
+    return int(x, 16)
+
+
+def host_of(url):
+    """Name a node in alerts without its path or query: those may hold an API key."""
+    try:
+        return urllib.parse.urlsplit(url).hostname or "node"
+    except ValueError:
+        return "node"
+
+
+class Nodes:
+    """Several RPC nodes behind one door. Reads go to the current node and move to the next one when it fails or
+    answers nonsense. Every half minute all of them are compared: one that is behind, has an old newest block, or
+    claims an impossible one is not used."""
+
+    def __init__(self, urls, chain_id, max_age=120, max_lag=120, call=rpc, on_switch=None, clock=time.time):
+        for k, u in enumerate(urls):
+            if not re.match(r"https?://[^/\s@]+", str(u)) or host_of(u) == "node":
+                raise ValueError(f"rpcs[{k}] is not an http(s) address")  # without repeating it: it may hold a key
+        if not urls:
+            raise ValueError("no RPC node in the config")
+        self.urls, self.chain_id, self.raw, self.clock = list(urls), chain_id, call, clock
+        self.max_age, self.max_lag = max_age, max_lag
+        self.on_switch = on_switch or (lambda old, new, err: None)
+        self.i, self.checked, self.all_stale, self.next_compare = 0, set(), 0, 0.0
+
+    @property
+    def current(self):
+        return self.urls[self.i]
+
+    def why(self, e):
+        """What went wrong, without anything of the addresses (they may hold keys or passwords)."""
+        text = failure_reason(e)
+        for u in self.urls:
+            p = urllib.parse.urlsplit(u)
+            secrets = [u, u.split("://", 1)[-1], p.password, p.username, p.query] + p.path.split("/") + [
+                v for _, v in urllib.parse.parse_qsl(p.query)]
+            for part in sorted((x for x in secrets if x and len(x) > 5), key=len, reverse=True):
+                text = text.replace(part, "…")
+        return text
+
+    def ask(self, url, method, *params, parse=None):
+        """One node, after making sure once that it is on the right chain."""
+        if url not in self.checked:
+            cid = num(self.raw(url, "eth_chainId"))
+            if cid != self.chain_id:
+                raise OSError(f"wrong chain {cid}")
+            self.checked.add(url)
+        out = self.raw(url, method, *params)
+        return parse(out) if parse else out
+
+    def _use(self, k, err):
+        if k != self.i:
+            old, self.i = self.current, k
+            self.on_switch(host_of(old), host_of(self.current), err)
+
+    def call(self, method, *params, parse=None):
+        last = None
+        for _ in self.urls:
+            try:
+                return self.ask(self.current, method, *params, parse=parse)
+            except NodeRefused:
+                raise
+            except Exception as e:  # noqa: BLE001 - whatever is wrong with this node, the next one may be fine
+                last = e
+                self._use((self.i + 1) % len(self.urls), self.why(e))
+        raise last
+
+    def each(self, what, grace=1.0):
+        """what(url) for every node at once: [(result, error)] in the order of `urls`. Slow nodes get `grace` seconds
+        after the first good answer, so they never hold up a response."""
+        out = [(None, OSError("node error: no answer in time"))] * len(self.urls)
+        done, good = threading.Semaphore(0), threading.Event()
+
+        def one(k, url):
+            try:
+                out[k] = (what(url), None)
+                good.set()
+            except Exception as e:  # noqa: BLE001 - one bad node must not hide the others
+                out[k] = (None, e)
+            finally:
+                done.release()
+        for k, u in enumerate(self.urls):
+            threading.Thread(target=one, args=(k, u), daemon=True).start()
+        end, limited = time.monotonic() + 15, False
+        for _ in self.urls:
+            while not done.acquire(timeout=0.02):
+                if good.is_set() and not limited:
+                    end, limited = min(end, time.monotonic() + grace), True
+                if time.monotonic() >= end:
+                    return list(out)
+        return list(out)
+
+    def everywhere(self, method, *params, parse=None, grace=1.0):
+        return self.each(lambda url: self.ask(url, method, *params, parse=parse), grace)
+
+    def newest(self, url):
+        """(number, age in seconds) of a node's newest block."""
+        b = self.ask(url, "eth_getBlockByNumber", "latest", False)
+        return num(b["number"]), int(self.clock() - num(b["timestamp"]))
+
+    def head(self, ceiling=None):
+        """Number of the newest block, from a node that keeps up with the others. `ceiling`: higher numbers are
+        impossible. If every node looks old (the chain stands still, or this computer's clock is wrong) the newest
+        one is used anyway, and `all_stale` says how old it is."""
+        fits = lambda n: ceiling is None or n <= ceiling  # noqa: E731
+        if time.monotonic() < self.next_compare:
+            try:
+                n, age = self.newest(self.current)
+                if fits(n) and (not self.max_age or age <= self.max_age):
+                    return n
+            except Exception:  # noqa: BLE001 - compare all of them now
+                pass
+        seen, wrong, last = {}, {}, OSError("node error: no answer")
+        for k, (answer, e) in enumerate(self.each(self.newest, grace=3)):
+            if e is not None:
+                wrong[k], last = self.why(e), e
+            elif not fits(answer[0]):
+                wrong[k] = f"an impossible block number {answer[0]}"
+            else:
+                seen[k] = answer
+        if not seen:
+            raise last
+        fresh = {k: a for k, a in seen.items() if not self.max_age or a[1] <= self.max_age}
+        self.all_stale = 0 if fresh else min(age for _, age in seen.values())
+        pool = fresh or seen
+        best = max(pool, key=lambda k: (pool[k][0], -pool[k][1]))
+        if self.i not in pool:
+            self._use(best, wrong.get(self.i) or f"stale: newest block is {seen[self.i][1]} s old")
+        elif pool[self.i][0] < pool[best][0] - self.max_lag:
+            self._use(best, f"stale: {pool[best][0] - pool[self.i][0]} blocks behind another node")
+        self.next_compare = time.monotonic() + 30
+        return pool[self.i][0]
+
+
+# ---------------------------------------------------------------------------------------------
+# Signing: a plain legacy (EIP-155) transaction, secp256k1 with RFC 6979 nonces. In this file so that a
+# server needs nothing but Python and the key never appears on a command line. Not constant-time: run the
+# Watchtower on its own machine. Checked against Foundry's `cast` and by recovering every signature.
+# ---------------------------------------------------------------------------------------------
+_P = 2 ** 256 - 2 ** 32 - 977
+_N = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141
+_G = (0x79BE667EF9DCBBAC55A06295CE870B07029BFCDB2DCE28D959F2815B16F81798,
+      0x483ADA7726A3C4655DA4FBFC0E1108A8FD17B448A68554199C47D08FFB10D4B8)
+
+
+def _add(a, b):
+    if a is None:
+        return b
+    if b is None:
+        return a
+    if a[0] == b[0]:
+        if (a[1] + b[1]) % _P == 0:
+            return None
+        m = 3 * a[0] * a[0] * pow(2 * a[1], -1, _P) % _P
+    else:
+        m = (b[1] - a[1]) * pow(b[0] - a[0], -1, _P) % _P
+    x = (m * m - a[0] - b[0]) % _P
+    return x, (m * (a[0] - x) - a[1]) % _P
+
+
+def _mul(k, point=_G):
+    out = None
+    while k:
+        if k & 1:
+            out = _add(out, point)
+        point = _add(point, point)
+        k >>= 1
+    return out
+
+
+@functools.lru_cache(maxsize=None)
+def address_of(key):
+    x, y = _mul(key)
+    return "0x" + keccak(x.to_bytes(32, "big") + y.to_bytes(32, "big"))[12:].hex()
+
+
+def parse_key(text):
+    """The private key as a number; None if there is none. Never put the text into an error message."""
+    if not text:
+        return None
+    try:
+        k = int(text.strip(), 16)
+    except ValueError:
+        raise ValueError("the guardian key is not a hexadecimal private key") from None
+    if not 0 < k < _N:
+        raise ValueError("the guardian key is out of range")
+    return k
+
+
+def sign_hash(h, key):
+    """(r, s, recovery id), low s, deterministic (RFC 6979 with SHA-256)."""
+    x, z = key.to_bytes(32, "big"), (int.from_bytes(h, "big") % _N).to_bytes(32, "big")
+    v, k = b"\x01" * 32, b"\x00" * 32
+    for tag in (b"\x00", b"\x01"):
+        k = hmac.new(k, v + tag + x + z, hashlib.sha256).digest()
+        v = hmac.new(k, v, hashlib.sha256).digest()
+    while True:
+        v = hmac.new(k, v, hashlib.sha256).digest()
+        n = int.from_bytes(v, "big")
+        if 0 < n < _N:
+            rx, ry = _mul(n)
+            r_ = rx % _N
+            s_ = pow(n, -1, _N) * (int.from_bytes(h, "big") + r_ * key) % _N
+            if r_ and s_:
+                rec = (ry & 1) | (2 if rx >= _N else 0)
+                return (r_, _N - s_, rec ^ 1) if s_ > _N // 2 else (r_, s_, rec)
+        k = hmac.new(k, v + b"\x00", hashlib.sha256).digest()
+        v = hmac.new(k, v, hashlib.sha256).digest()
+
+
+def recover(h, r_, s_, rec):
+    """The address that signed `h`."""
+    x = r_ + (_N if rec & 2 else 0)
+    y = pow(pow(x, 3, _P) + 7, (_P + 1) // 4, _P)
+    if y & 1 != rec & 1:
+        y = _P - y
+    inv = pow(r_, -1, _N)
+    q = _add(_mul(s_ * inv % _N, (x, y)), _mul(-int.from_bytes(h, "big") * inv % _N))
+    return "0x" + keccak(q[0].to_bytes(32, "big") + q[1].to_bytes(32, "big"))[12:].hex()
+
+
+def rlp(item):
+    if isinstance(item, list):
+        body, base = b"".join(rlp(i) for i in item), 0xC0
+    else:
+        body = item if isinstance(item, bytes) else item.to_bytes((item.bit_length() + 7) // 8, "big")
+        if len(body) == 1 and body[0] < 0x80:
+            return body
+        base = 0x80
+    if len(body) < 56:
+        return bytes([base + len(body)]) + body
+    size = len(body).to_bytes((len(body).bit_length() + 7) // 8, "big")
+    return bytes([base + 55 + len(size)]) + size + body
+
+
+def signed_transaction(key, chain_id, nonce, gas_price, gas, to, data):
+    fields = [nonce, gas_price, gas, bytes.fromhex(to[2:]), 0, bytes.fromhex(data[2:])]
+    h = keccak(rlp(fields + [chain_id, 0, 0]))
+    r_, s_, rec = sign_hash(h, key)
+    if recover(h, r_, s_, rec) != address_of(key):
+        raise RuntimeError("signing self-check failed")
+    raw = rlp(fields + [chain_id * 2 + 35 + rec, r_, s_])
+    return "0x" + raw.hex(), "0x" + keccak(raw).hex()
+
+
+def operation_slot(op_id):
+    """Where the vault keeps an operation: mapping(bytes32 => Operation) at slot 16 (docs/storage-layout)."""
+    return int.from_bytes(keccak(bytes.fromhex(word(op_id) + word(16))), "big")
 
 
 def read_secret(name, env_file):
     if os.environ.get(name):
         return os.environ[name]
     try:
-        for line in open(env_file, encoding="utf-8-sig"):
-            m = re.match(r"^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=(.*)$", line.rstrip("\r\n"))
-            if m and m.group(1) == name:
-                return m.group(2).strip().strip('"')
+        with open(env_file, encoding="utf-8-sig") as f:
+            for line in f:
+                m = re.match(r"^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=(.*)$", line.rstrip("\r\n"))
+                if m and m.group(1) == name:
+                    return m.group(2).strip().strip('"')
     except OSError:
         pass
     return None
+
+
+def guardian_key(cfg):
+    """The guardian key as a number, from an encrypted keystore (recommended) or from the environment / .env."""
+    env = cfg.get("envFile", ".env")
+    path = cfg.get("guardianKeystore")
+    if not path:
+        return parse_key(read_secret(cfg["guardianKeyEnv"], env))
+    password = read_secret(cfg.get("guardianPasswordEnv", "WATCHTOWER_KEYSTORE_PASSWORD"), env)
+    if password is None:
+        return None
+    # the password goes through the environment of this one child process, never its command line
+    out = subprocess.run([shutil.which("cast") or "cast", "wallet", "decrypt-keystore", os.path.basename(path), "--keystore-dir",
+                          os.path.dirname(os.path.abspath(path))], capture_output=True, text=True, timeout=60,
+                         stdin=subprocess.DEVNULL, env=dict(os.environ, CAST_UNSAFE_PASSWORD=password))
+    m = re.search(r"0x[0-9a-fA-F]{64}", out.stdout)
+    if not m:
+        raise ValueError(f"could not open the keystore {os.path.basename(path)} (wrong password, or not a keystore)")
+    return parse_key(m.group(0))
 
 
 # ---------------------------------------------------------------------------------------------
@@ -535,27 +909,30 @@ def failure_reason(e):
     """Why a delivery failed, without the URL (a Telegram URL contains the bot token)."""
     if isinstance(e, urllib.error.HTTPError):
         return f"HTTP {e.code}"
+    if str(e).startswith(("wrong chain", "stale", "node error")) or isinstance(e, NodeRefused):
+        return str(e)[:160]
     return type(e).__name__
 
 
 class Dispatcher:
-    """Delivers alerts in a background thread, with retries, so alerts never delay a cancel or a panic."""
+    """Delivers alerts in background threads, with retries, so alerts never delay a cancel or a panic. One thread for
+    each channel: a dead webhook does not hold up Telegram."""
 
     def __init__(self, channels, on_error=None, retries=3, backoff=(1, 3, 9), sleep=time.sleep):
         self.channels, self.retries, self.backoff, self.sleep = channels, retries, backoff, sleep
-        self.on_error = on_error or (lambda msg: print(f"  ({msg})", flush=True))
-        self.q = queue.Queue()
-        if channels:
-            threading.Thread(target=self._run, name="epk-alerts", daemon=True).start()
+        self.on_error = on_error or (lambda msg: say(f"  ({msg})"))
+        self.queues = [queue.Queue() for _ in channels]
+        for ch, q in zip(self.channels, self.queues):
+            threading.Thread(target=self._run, args=(ch, q), name=f"epk-alerts-{ch.name}", daemon=True).start()
 
     def submit(self, alert, force=False):
-        for ch in self.channels:
+        for ch, q in zip(self.channels, self.queues):
             if force or level_ok(alert["level"], ch.min_level):
-                self.q.put((ch, alert))
+                q.put(alert)
 
-    def _run(self):
+    def _run(self, ch, q):
         while True:
-            ch, alert = self.q.get()
+            alert = q.get()
             try:
                 for attempt in range(self.retries):
                     try:
@@ -567,41 +944,135 @@ class Dispatcher:
                         else:
                             self.sleep(self.backoff[min(attempt, len(self.backoff) - 1)])
             finally:
-                self.q.task_done()
+                q.task_done()
 
     def flush(self, timeout=60):
         """Wait (at most `timeout` seconds) until queued alerts are delivered or given up."""
         end = time.time() + timeout
-        while self.q.unfinished_tasks and time.time() < end:
+        while any(q.unfinished_tasks for q in self.queues) and time.time() < end:
             time.sleep(0.05)
-        return not self.q.unfinished_tasks
+        return not any(q.unfinished_tasks for q in self.queues)
+
+
+def new_state():
+    return {"lastBlock": None, "floor": None, "unexpected": [], "panicked": False, "seen": {}, "actions": [], "handled": {},
+            "open": {}, "panicDue": None, "panicCheck": None, "lookBack": None, "aliveAt": None}
+
+
+def save_json(path, value):
+    """Write a file in one step: a crash in the middle leaves the old file, never half of the new one."""
+    folder = os.path.dirname(os.path.abspath(path))
+    os.makedirs(folder, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=folder, prefix=".state-", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(value, f, indent=1)
+            f.flush()
+            os.fsync(f.fileno())
+        for attempt in range(20):
+            try:
+                return os.replace(tmp, path)
+            except PermissionError:  # Windows: another program is reading the file right now
+                if attempt == 19:
+                    raise
+                time.sleep(0.05)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+
+
+def event_key(log):
+    """One event, wherever a reorganisation puts it: its transaction and its content."""
+    return f"{log.get('transactionHash', '')}:{hashlib.sha256(json.dumps([log['topics'], log['data']]).encode()).hexdigest()[:16]}"
+
+
+def event_id(log):
+    return log["topics"][1].lower() if len(log["topics"]) > 1 else ""
+
+
+def fresh_enough(state, max_silence, now=None):
+    alive = state.get("aliveAt")
+    return alive is not None and (now if now is not None else time.time()) - alive <= max_silence
+
+
+class Sender:
+    """One transaction at a time per guardian key and chain, also when it guards several vaults. Remembers the next
+    nonce (a node that lags behind would hand out a used one) and a transaction that is still waiting to be mined."""
+
+    def __init__(self):
+        self.lock, self.nonce, self.stuck = threading.Lock(), 0, None  # stuck: (nonce, price)
+
+
+SENDERS = {}
+
+
+class NotSent(RuntimeError):
+    def __init__(self, kind, text):
+        super().__init__(text)
+        self.kind = kind  # "reverted": the vault says no | "unsent": no node took it | "unmined": taken, but not mined
 
 
 class Watchtower:
     def __init__(self, cfg, dry_run=False):
         self.cfg, self.dry = cfg, dry_run
-        self.url, self.vault = cfg["rpc"], cfg["vault"].lower()
+        self.vault = cfg["vault"].lower()
         self.expected = expected_ids(cfg.get("expected", []))
         self.policy = cfg.get("policy", {})
         self.log_file = cfg.get("alerts", {}).get("logFile", "watchtower/alerts.log")
         self.state_file = cfg.get("stateFile", "watchtower/state.json")
-        self.key = read_secret(cfg["guardianKeyEnv"], cfg.get("envFile", ".env"))
-        try:
-            self.state = json.load(open(self.state_file, encoding="utf-8"))
-        except (OSError, ValueError):
-            self.state = {"lastBlock": None, "unexpected": [], "panicked": False, "seen": {}, "actions": []}
         self.dispatcher = Dispatcher(build_channels(cfg))
+        urls = cfg.get("rpcs") or cfg["rpc"]
+        self.nodes = Nodes([urls] if isinstance(urls, str) else urls, cfg.get("chainId"), cfg.get("maxHeadAgeSeconds", 120),
+                           cfg.get("maxLagBlocks", 120), on_switch=self.node_switched)
+        self.overlap = cfg.get("overlapBlocks", 200)           # read again on every poll (reorganisations, slow nodes)
+        self.recheck = cfg.get("recheckBlocks", 3000)          # read again from the other nodes every recheckMinutes
+        self.range_of = {}                                     # block range each node accepts, learnt on the way
+        self.stop = threading.Event()
         self.last_heartbeat = time.time()
+        self.next_recheck = time.time() + 60 * cfg.get("recheckMinutes", 10)
+        self.next_check = self.next_look_back = 0.0
+        self.quiet_until = {}       # alerts that must not repeat on every poll
+        self.gas_low, self.role_lost = 0, False
+        self.latest, self.mined_at, self.why_not = 0, 0, None
+        self.beat = time.monotonic()
+        self.key = guardian_key(cfg)
+        self.guardian = address_of(self.key) if self.key else None
+        self.reset_from = None
+        try:
+            with open(self.state_file, encoding="utf-8") as f:
+                self.state = dict(new_state(), **json.load(f))
+        except FileNotFoundError:
+            self.state = new_state()
+        except (OSError, ValueError, TypeError):
+            self.reset_from = f"{self.state_file}.unreadable-{int(time.time())}"
+            os.replace(self.state_file, self.reset_from)
+            self.state = new_state()
+        for o in self.state["open"].values():
+            o["next"] = 0  # whatever was under way when it stopped is looked at first
+        if self.state["floor"] is None and self.state["lastBlock"] is not None:
+            self.state["floor"] = self.state["lastBlock"] + 1  # a state file of version 1.1: all of that was handled
 
     # -- alerts ----------------------------------------------------------------------------
     def alert(self, level, text, force=False):
         """Console + log file at once; Telegram / webhook in the background (`force`: every channel)."""
         line = f"{datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')} [{level.upper()}] {text}"
-        print(line, flush=True)
-        os.makedirs(os.path.dirname(self.log_file) or ".", exist_ok=True)
-        with open(self.log_file, "a", encoding="utf-8") as f:
-            f.write(line + "\n")
+        say(line)
+        try:
+            os.makedirs(os.path.dirname(self.log_file) or ".", exist_ok=True)
+            with open(self.log_file, "a", encoding="utf-8") as f:
+                f.write(line + "\n")
+        except OSError as e:  # a full disk must not stop a cancel
+            say(f"  (log file not written: {type(e).__name__})")
         self.dispatcher.submit(make_alert(level, text, self.vault, self.cfg.get("chainId")), force=force)
+
+    def alert_seldom(self, name, seconds, level, text):
+        if time.time() >= self.quiet_until.get(name, 0):
+            self.quiet_until[name] = time.time() + seconds
+            self.alert(level, text)
+
+    def node_switched(self, old, new, err):
+        say(f"  (node {old}: {err}; next: {new})")
+        self.alert_seldom("switch", 1800, "warning", Msg("node_switched", old=old, new=new, err=err))
 
     def heartbeat(self, now=None):
         """A daily "still watching" message, so a silent Watchtower is noticed (heartbeatHours: 0 = off)."""
@@ -612,100 +1083,483 @@ class Watchtower:
             cancels = sum(1 for a in self.state["actions"] if a.get("action") == "cancel" and a.get("ok"))
             self.alert("info", Msg("heartbeat", block=self.state["lastBlock"], n=cancels), force=True)
 
+    def save(self):
+        self.beat = time.monotonic()
+        if self.dry:
+            return  # a dry run only decides; the live Watchtower must not inherit what it "did"
+        self.state["actions"] = self.state["actions"][-500:]
+        try:
+            save_json(self.state_file, self.state)
+        except OSError as e:
+            say(f"  (state not saved: {type(e).__name__})")
+
+    # -- what the vault says ------------------------------------------------------------------
+    def is_live(self, op_id):
+        """Can this change still be executed? Asked at one exact block, so a node that does not have it yet drops out
+        instead of giving an old answer. True / False, or None when the nodes disagree or none could tell."""
+        at = hex(max(self.latest, self.mined_at))
+        slot = operation_slot(op_id)
+
+        def look(url):
+            scheduled = num(self.nodes.ask(url, "eth_getStorageAt", self.vault, hex(slot + 1), at)) >> 160 & (2 ** 64 - 1)
+            if not scheduled:  # Operation.version: 0 = executed, cancelled or never scheduled
+                return False
+            first = num(self.nodes.ask(url, "eth_getStorageAt", self.vault, hex(slot), at))
+            if first >> 128 & 0xFF:  # Operation.epochExempt: survives a panic
+                return True
+            epoch = num(self.nodes.ask(url, "eth_call", {"to": self.vault, "data": selector("epoch()")}, at))
+            return first >> 64 & (2 ** 64 - 1) == epoch  # a panic since then has killed it
+        answers = {r for r, e in self.nodes.each(look, grace=3) if e is None}
+        return answers.pop() if len(answers) == 1 else None
+
+    def is_paused(self):
+        at = hex(max(self.latest, self.mined_at))
+        answers = {r for r, e in self.nodes.everywhere("eth_call", {"to": self.vault, "data": selector("paused()")}, at, parse=num,
+                                                       grace=3) if e is None}
+        return bool(answers.pop()) if len(answers) == 1 else None
+
     # -- guardian responses -------------------------------------------------------------------
-    def send(self, sig, *args):
-        """Sign and send a guardian transaction with cast. Returns (tx hash, ok)."""
+    def send(self, sig, *args, force=False):
+        """Sign a guardian transaction and broadcast it through every node. Returns (tx hash, ok); `why_not` says why
+        it is not ok. `force`: send it even if the nodes expect it to fail."""
+        self.why_not = None
         if self.dry:
             self.alert("info", Msg("dry_run", call=f"{sig} {' '.join(args)}"))
             return None, True
         if not self.key:
-            self.alert("critical", Msg("no_key", env=self.cfg["guardianKeyEnv"], sig=sig))
+            self.why_not = "no key"
+            self.alert_seldom("no key", 3600, "critical", Msg("no_key", env=self.cfg.get("guardianKeyEnv", "guardianKeystore"), sig=sig))
             return None, False
-        out = subprocess.run(["cast", "send", self.vault, sig, *args, "--rpc-url", self.url, "--json",
-                              "--private-key", self.key], capture_output=True, text=True)
-        try:
-            rc = json.loads(out.stdout)
-            return rc.get("transactionHash"), int(rc.get("status", "0x0"), 16) == 1
-        except (ValueError, TypeError):
-            err = (out.stderr or "").strip().splitlines()
-            self.alert("warning", Msg("not_sent", sig=sig, err=err[-1][:200] if err else "no output"))
+        data = selector(sig) + "".join(word(a) for a in args)
+        sender = SENDERS.setdefault((self.cfg["chainId"], self.guardian), Sender())
+        with sender.lock:
+            try:
+                tx, block = self._send(data, sender, force)
+                self.mined_at = min(block, self.latest + 1000)
+                return tx, True
+            except NotSent as e:
+                self.why_not = e.kind
+                self.alert("warning", Msg("not_sent", sig=sig, err=self.nodes.why(OSError(f"node error: {e}"))[12:]))
+            except Exception as e:  # noqa: BLE001 - reported, and the caller escalates
+                self.why_not = "unsent"
+                self.alert("warning", Msg("not_sent", sig=sig, err=self.nodes.why(e)))
             return None, False
+
+    def gas_price(self):
+        """The upper middle of what the nodes say (one lying node must neither empty the guardian nor starve its
+        transactions), +25 %, within the cap."""
+        prices = sorted(p for p, e in self.nodes.everywhere("eth_gasPrice", parse=num) if e is None)
+        cap = int(self.cfg.get("maxGasPriceGwei", 100) * 10 ** 9)
+        if not prices:
+            return min(10 ** 9, cap), cap  # nobody could say: start low, "underpriced" raises it
+        return max(1, min(prices[len(prices) // 2] * 5 // 4, cap)), cap
+
+    def _send(self, data, sender, force):
+        """(tx hash, block) once it is mined and has succeeded; NotSent otherwise."""
+        call = {"from": self.guardian, "to": self.vault, "data": data}
+        gas = 400_000
+        answers = self.nodes.everywhere("eth_estimateGas", call, parse=num)
+        estimates = [g for g, e in answers if e is None]
+        refusals = [str(e) for _, e in answers if isinstance(e, NodeRefused)]
+        if len(refusals) > len(estimates) and not force:
+            raise NotSent("reverted", refusals[0])
+        if estimates:
+            gas = min(max(estimates) * 3 // 2, 2_000_000)
+        price, cap = self.gas_price()
+        # the lower middle: a number too low is put right by "nonce too low" below, one too high would never be mined
+        counts = sorted(n for n, e in self.nodes.everywhere("eth_getTransactionCount", self.guardian, "latest", parse=num) if e is None)
+        nonce = max(counts[(len(counts) - 1) // 2] if counts else 0, sender.nonce)
+        if sender.stuck and sender.stuck[0] == nonce:
+            price = min(max(price, sender.stuck[1] * 3 // 2), cap)  # an earlier one still waits there: outbid it
+        wait = self.cfg.get("confirmSeconds", 20)
+        hashes, errors, end = [], [], time.monotonic() + 4 * wait
+        for _ in range(20):
+            self.beat = time.monotonic()
+            raw, tx = signed_transaction(self.key, self.cfg["chainId"], nonce, price, gas, self.vault, data)
+            answers = self.nodes.everywhere("eth_sendRawTransaction", raw)
+            errors = [str(e).lower() for _, e in answers if e is not None]
+            has = lambda *words: any(w in e for e in errors for w in words)  # noqa: E731
+            if len(errors) < len(answers) or has("already known", "already exists", "known transaction", "already imported"):
+                if tx not in hashes:
+                    hashes.append(tx)
+                sender.stuck = (nonce, price)
+                mined = self.wait_mined(hashes, wait)
+                if mined:
+                    tx, ok, block = mined
+                    sender.nonce, sender.stuck = nonce + 1, None
+                    if not ok:
+                        raise NotSent("reverted", f"{tx} was mined and failed")
+                    return tx, block
+                if time.monotonic() >= end:
+                    break
+                higher = price * 3 // 2 + 1  # not mined in time: half as much again
+            elif has("nonce too low", "nonce is too low", "old nonce"):
+                mined = hashes and self.wait_mined(hashes, 2)
+                if mined and mined[1]:
+                    sender.nonce, sender.stuck = nonce + 1, None
+                    return mined[0], mined[2]
+                nonce, hashes = nonce + 1, []  # the nodes know a newer transaction of this key
+                continue
+            elif has("underpriced", "fee too low", "price too low", "below", "less than block base fee"):
+                higher = max(price * 3, 10 ** 8)  # far too cheap: climb quickly
+            else:
+                raise NotSent("unsent", "; ".join(sorted({e[:80] for e in errors})) or "no node answered")
+            if price >= cap:
+                break
+            price = min(higher, cap)  # the same nonce with a higher fee
+        sender.nonce = 0
+        raise NotSent("unmined" if hashes else "unsent", f"not mined (last tx {hashes[-1]})" if hashes else "; ".join(errors)[:160])
+
+    def wait_mined(self, hashes, seconds):
+        """(tx hash, succeeded, block) of the first of these transactions that is mined, or None."""
+        end = time.monotonic() + seconds
+        while True:
+            for h in reversed(hashes):
+                for rc, e in self.nodes.everywhere("eth_getTransactionReceipt", h, grace=0.3):
+                    if e is None and isinstance(rc, dict) and rc.get("status"):
+                        return h, num(rc["status"]) == 1, num(rc.get("blockNumber") or "0x0")
+            if time.monotonic() >= end:
+                return None
+            time.sleep(self.cfg.get("receiptPollSeconds", 0.5))
 
     def act(self, actions):
         for a in actions:
             if a[0] == "alert":
                 self.alert(a[1], a[2])
             elif a[0] == "cancel":
-                tx, ok = self.send("cancel(bytes32)", a[1])
-                self.state["actions"].append({"action": "cancel", "id": a[1], "tx": tx, "ok": ok})
-                if ok:
-                    self.alert("critical" if tx else "info", Msg("stopped", id=a[1], tx=f" — tx {tx}" if tx else ""))
-                else:
-                    self.act(after_failed_cancel(a[1], self.state))
-            elif a[0] == "panic" and not self.state["panicked"]:
-                tx, ok = self.send("panic()")
-                self.state["panicked"] = ok
-                self.state["actions"].append({"action": "panic", "reason": a[1], "tx": tx, "ok": ok})
-                self.alert("critical", Msg("panic", reason=a[1], result=Msg("panic_ok", tx=tx) if ok else Msg("panic_failed")))
+                self.cancel(a[1])
+            elif a[0] == "panic":
+                self.panic(a[1], a[2] if len(a) > 2 else None)
 
-    # -- main loop -------------------------------------------------------------------------------
-    def poll(self):
-        latest = int(rpc(self.url, "eth_blockNumber"), 16)
-        start = self.state["lastBlock"] + 1 if self.state["lastBlock"] is not None else self.cfg.get("startBlock", latest)
-        if start == "latest":
-            start = latest
-        step = 5000
-        while start <= latest:
-            end = min(start + step - 1, latest)
-            try:
-                logs = rpc(self.url, "eth_getLogs", {"address": self.vault, "fromBlock": hex(start), "toBlock": hex(end),
-                                                     "topics": [list(EV.values())]})
-            except (OSError, RuntimeError, ValueError):
-                if end == start:
-                    raise
-                step = max(1, (end - start + 1) // 2)  # e.g. a reply too large for the node: ask for less
+    @staticmethod
+    def pause_after(tries):
+        """Seconds until the next attempt: 15, 30, then every minute. Never longer, a timelock may be running out."""
+        return min(15 * 2 ** (tries - 1), 60)
+
+    def panic(self, reason, ops=None):
+        """Press panic. `ops`: the changes it is about; None = about something that has already happened."""
+        tx, ok = self.send("panic()")
+        now = time.time()
+        self.state["actions"].append({"action": "panic", "reason": reason, "tx": tx, "ok": ok})
+        if ok:
+            self.state.update(panicked=True, panicDue=None, panicCheck=None if self.dry else now + 30, unexpected=[])
+        else:
+            tries = (self.state["panicDue"] or {}).get("tries", 0) + 1
+            self.state["panicDue"] = {"tries": tries, "next": now + self.pause_after(tries), "ops": ops}
+            if tries > 3 and tries % 10:
+                return self.save()  # tried every minute, reported every ten
+        self.alert("critical", Msg("panic", reason=reason, result=Msg("panic_ok", tx=tx) if ok else Msg("panic_failed")))
+        self.save()
+
+    def cancel(self, op_id):
+        o = self.state["open"].setdefault(op_id, {"tries": 0})
+        o["tries"] = o.get("tries", 0) + 1
+        o["next"] = time.time() + self.pause_after(o["tries"])
+        o.pop("gone", None)
+        self.save()
+        tx, ok = self.send("cancel(bytes32)", op_id)
+        live = True
+        for k in range(3):
+            if ok or self.why_not != "reverted":
+                break
+            # the vault says there is nothing to cancel: somebody was faster, or this node has not seen the change yet
+            time.sleep(self.cfg.get("lagSeconds", 2))
+            self.look_at_the_chain()
+            live = self.is_live(op_id)
+            if live is False:
+                break
+            tx, ok = self.send("cancel(bytes32)", op_id, force=k == 2 and live is True)
+        self.state["actions"].append({"action": "cancel", "id": op_id, "tx": tx, "ok": ok})
+        if ok:
+            self.alert("critical" if tx else "info", Msg("stopped", id=op_id, tx=f" — tx {tx}" if tx else ""))
+        elif self.key and (live is False or self.is_live(op_id) is False):
+            # a second Watchtower or the owner cancelled it first: nothing is wrong, so no panic (sweep looks again)
+            self.alert("info", Msg("already_gone", id=op_id))
+        elif live is None and o["tries"] < 3:
+            self.alert("warning", Msg("unclear", id=op_id))
+        else:
+            acts = after_failed_cancel(op_id, self.state)
+            o["panicked"] = True
+            if o["tries"] <= 3 or o["tries"] % 10 == 0 or len(acts) > 1:
+                self.act(acts)
+        self.save()
+
+    def look_at_the_chain(self):
+        try:
+            self.latest = max(self.latest, self.nodes.head(self.ceiling()))
+        except Exception:  # noqa: BLE001 - keep the last block we know
+            pass
+
+    def sweep(self, now=None, budget=5.0):
+        """Every unexpected change stays on the list until the vault itself no longer has it, asked twice. A panic that
+        did not go through is pressed again, as long as its reason stands."""
+        now, end = now if now is not None else time.time(), time.monotonic() + budget
+        due, check = self.state["panicDue"], self.state["panicCheck"]
+        if due and now >= due["next"]:
+            if due.get("ops") and all(op in self.expected or self.is_live(op) is False for op in due["ops"][:20]):
+                self.state["panicDue"] = None
+                self.alert("info", Msg("panic_dropped"))
+            else:
+                self.panic(Msg("reason_retry"), due.get("ops"))
+        elif check and now >= check:
+            paused = self.is_paused()
+            self.state["panicCheck"] = now + 30 if paused is None else None
+            if paused is False:
+                self.alert("critical", Msg("panic_lost"))
+                self.panic(Msg("reason_retry"))
+        for op_id, o in list(self.state["open"].items()):
+            if op_id in self.expected:  # approved after all
+                del self.state["open"][op_id]
                 continue
-            for lg in sorted(logs, key=lambda x: (int(x["blockNumber"], 16), int(x["logIndex"], 16))):
-                self.act(decide(lg, self.expected, self.state, time.time(), self.policy))
+            if now < o.get("next", 0):
+                continue
+            if time.monotonic() > end:
+                break  # a flood: the rest on the next poll
+            live = self.is_live(op_id)
+            if live is False:
+                if now - o.setdefault("gone", now) >= 15:
+                    del self.state["open"][op_id]
+                else:
+                    o["next"] = now + 15
+            elif live is None or self.dry:
+                o.pop("gone", None)
+                o["next"] = now + 15
+            else:
+                if o.get("tries") and (o["tries"] <= 3 or o["tries"] % 10 == 0):
+                    self.alert("critical", Msg("still_pending", id=op_id))
+                self.cancel(op_id)
+
+    # -- reading the vault -----------------------------------------------------------------------
+    def logs_from(self, url, start, end, kinds=None):
+        """Events of the vault from one node; a range it refuses is split (public nodes allow different ranges)."""
+        out, topics = [], [EV[k] for k in kinds] if kinds else list(EV.values())
+        while start <= end:
+            step = self.range_of.get(url, self.cfg.get("logRangeBlocks", 5000))
+            stop = min(start + step - 1, end)
+            self.beat = time.monotonic()
+            try:
+                part = self.nodes.ask(url, "eth_getLogs", {"address": self.vault, "fromBlock": hex(start), "toBlock": hex(stop),
+                                                           "topics": [topics]})
+                out += [(num(lg["blockNumber"]), num(lg["logIndex"]), lg) for lg in part]
+            except Exception:  # noqa: BLE001 - too much for this node, or it does not serve logs at all
+                if stop - start < 50:
+                    raise
+                self.range_of[url] = (stop - start + 1) // 2
+                continue
+            start = stop + 1
+        return [lg for _, _, lg in sorted(out, key=lambda x: x[:2])]
+
+    def logs(self, start, end, kinds=None):
+        """Events in a block range, oldest first: from the current node, or from another one that has all these blocks."""
+        last = None
+        for k in range(len(self.nodes.urls)):
+            url = self.nodes.urls[(self.nodes.i + k) % len(self.nodes.urls)]
+            try:
+                if k and self.nodes.newest(url)[0] < end:
+                    raise OSError("stale: behind")
+                return self.logs_from(url, start, end, kinds)
+            except Exception as e:  # noqa: BLE001
+                last = e
+        raise last
+
+    def handle(self, logs):
+        """React to new events, once each. What has to be done is on disk before the first response goes out: a crash
+        in between leaves a change on the list, not forgotten."""
+        todo, stops = [], []
+        for lg in logs:
+            block, key, kind = num(lg["blockNumber"]), event_key(lg), EV_NAME.get(lg["topics"][0])
+            if key in self.state["handled"] or lg.get("removed"):
+                continue
+            late = block < self.state["floor"] or block < self.latest - self.overlap
+            if kind == "OperationScheduled" and late and event_id(lg) not in self.expected and self.is_live(event_id(lg)) is False:
+                self.state["handled"][key] = block  # found late (a restart, another node) and settled long ago
+                continue
+            if block < self.state["floor"] and kind != "OperationScheduled":
+                continue  # from before the first start
+            acts = decide(lg, self.expected, self.state, time.time(), self.policy)
+            if kind == "OperationExecuted" and late and self.is_paused():
+                acts = [a for a in acts if a[0] != "panic"]  # somebody has reacted already
+            for a in acts:
+                if a[0] == "cancel":
+                    self.state["open"].setdefault(a[1], {"tries": 0, "next": 0})
+                elif a[0] == "panic":
+                    stops.append(a)
+            todo.append((acts, lg))
+            self.state["handled"][key] = block
+        if not todo:
+            return
+        about = None if any(a[2] is None for a in stops) else sorted({op for a in stops for op in a[2]})
+        if stops and not self.state["panicDue"]:
+            self.state["panicDue"] = {"tries": 0, "next": 0, "ops": about}
+        self.save()
+        for acts, _ in todo[:10]:
+            self.act([a for a in acts if a[0] == "alert"])
+        if len(todo) > 10:
+            self.alert("critical", Msg("more_events", n=len(todo) - 10))
+        if stops:  # a wave of changes: one panic ends all of them at once; only what survives it is cancelled one by one
+            self.panic(stops[-1][1], about)
+        for acts, lg in todo:
+            for a in acts:
+                if a[0] == "cancel" and a[1] in self.state["open"]:
+                    if stops and self.state["panicked"] and not self.state["panicDue"] and not survives_panic(lg):
+                        self.state["open"][a[1]]["next"] = time.time() + 5  # sweep makes sure that it is dead
+                    else:
+                        self.cancel(a[1])
+        self.save()
+
+    def ceiling(self):
+        """No chain grows faster than 20 blocks a second: a higher number is a node's mistake or a lie."""
+        if self.state["lastBlock"] is None or not self.state["aliveAt"]:
+            return None
+        return self.state["lastBlock"] + 5000 + int(20 * max(0, time.time() - self.state["aliveAt"]))
+
+    def poll(self):
+        self.latest = latest = self.nodes.head(self.ceiling())
+        if self.nodes.all_stale:
+            self.alert_seldom("stale", 1800, "critical", Msg("chain_stale", age=self.nodes.all_stale))
+        last = self.state["lastBlock"]
+        if last is None:  # the first start: changes scheduled before it and still waiting count too
+            self.state["floor"] = latest + 1
+            start = max(0, latest - self.recheck)
+            self.state["lookBack"] = {"next": start - 1, "until": self.look_back_to(latest)}
+        else:
+            start = max(0, min(last, latest) + 1 - self.overlap)
+        while start <= latest:  # in steps, so that progress is kept when a long catch-up is interrupted
+            end = min(start + 4999, latest)
+            self.handle(self.logs(start, end))
             self.state["lastBlock"] = end
             start = end + 1
-        os.makedirs(os.path.dirname(self.state_file) or ".", exist_ok=True)
-        json.dump(self.state, open(self.state_file, "w", encoding="utf-8"), indent=1)
+        now = time.time()
+        if now >= self.next_recheck:
+            self.next_recheck = now + 60 * self.cfg.get("recheckMinutes", 10)
+            self.second_opinion(latest)
+        self.look_back()
+        self.sweep(now)
+        keep = self.state["lastBlock"] - 2 * (self.recheck + self.overlap)
+        self.state["handled"] = {k: b for k, b in self.state["handled"].items() if b >= keep}
+        self.state["aliveAt"] = time.time()
+        self.save()
+
+    def second_opinion(self, latest):
+        """Read the recent blocks again from the other nodes: an event the first one left out is still found."""
+        others = [u for u in self.nodes.urls if u != self.nodes.current] or [self.nodes.current]
+        confirmed = False
+        for url in others:
+            try:
+                top = self.nodes.newest(url)[0]
+                if top < latest - self.nodes.max_lag or (self.ceiling() is not None and top > self.ceiling()):
+                    continue
+                self.latest = max(self.latest, top)
+                self.handle(self.logs_from(url, max(0, latest - self.recheck), top))
+                confirmed = True
+            except Exception as e:  # noqa: BLE001 - only a cross-check
+                say(f"  (cross-check through {host_of(url)} failed: {self.nodes.why(e)})")
+        if len(self.nodes.urls) > 1 and not confirmed:
+            self.alert_seldom("cross-check", 6 * 3600, "warning", Msg("no_cross_check", node=host_of(self.nodes.current)))
+
+    def look_back_to(self, latest):
+        """The oldest block that can hold a change still waiting: the longest wait is 3 x the delay, and it stays
+        executable for 14 days more. With a number in "startBlock" (the vault's creation) that block."""
+        first = self.cfg.get("startBlock", "latest")
+        if first != "latest":
+            return int(first)
+        try:
+            delay = self.nodes.call("eth_call", {"to": self.vault, "data": selector("delay()")}, "latest", parse=num)
+            when = lambda n: self.nodes.call("eth_getBlockByNumber", hex(n), False, parse=lambda b: num(b["timestamp"]))  # noqa: E731
+            sample = min(latest, 1000)
+            per_block = max((when(latest) - when(latest - sample)) / max(sample, 1), 0.05)
+            return max(0, latest - int((3 * max(delay, 86_400) + 14 * 86_400) / per_block))
+        except Exception as e:  # noqa: BLE001
+            say(f"  (how far to look back is unknown: {self.nodes.why(e)})")
+            return max(0, latest - 1_000_000)
+
+    def look_back(self, budget=2.0):
+        """After the first start: a little further into the past with every poll, while the present is being watched."""
+        todo, end = self.state["lookBack"], time.monotonic() + budget
+        if not todo or time.time() < self.next_look_back:
+            return
+        try:
+            while todo["next"] >= todo["until"] and time.monotonic() < end:
+                first = max(todo["until"], todo["next"] - 4999)
+                self.handle(self.logs(first, todo["next"], ["OperationScheduled"]))
+                todo["next"] = first - 1
+            if todo["next"] < todo["until"]:
+                self.state["lookBack"] = None
+                self.alert("info", Msg("looked_back", block=todo["until"]))
+        except Exception as e:  # noqa: BLE001 - the present matters more; go on in a minute
+            self.next_look_back = time.time() + 60
+            say(f"  (looking back stopped at block {todo['next']}: {self.nodes.why(e)}; again in a minute)")
+
+    def has_role(self):
+        return self.nodes.call("eth_call", {"to": self.vault, "data": selector("isGuardian(address)") + word(self.guardian)}, "latest",
+                               parse=num) == 1
+
+    def check_guardian(self, now=None):
+        """Every hour: is the key still a guardian, and can it pay for a transaction?"""
+        now = now if now is not None else time.time()
+        if not self.guardian or now < self.next_check:
+            return
+        role = self.has_role()
+        balance = self.nodes.call("eth_getBalance", self.guardian, "latest", parse=num)
+        self.next_check = now + 3600
+        if not role and not self.role_lost:
+            self.alert("critical", Msg("not_guardian", guardian=self.guardian))
+        self.role_lost = not role
+        minimum = int(self.cfg.get("minGasBalance", 0.002) * 10 ** 18)
+        show = lambda wei: f"{wei / 10 ** 18:.6f}"  # noqa: E731
+        if balance < minimum:
+            self.next_check = now + 600
+            if not self.gas_low or now - self.gas_low >= 86_400:  # once, then daily
+                self.gas_low = now
+                self.alert("critical" if balance == 0 else "warning",
+                           Msg("low_gas", guardian=self.guardian, balance=show(balance), minimum=show(minimum)))
+        elif self.gas_low:
+            self.gas_low = 0
+            self.alert("info", Msg("gas_ok", guardian=self.guardian, balance=show(balance)))
+
+    # -- main loop -------------------------------------------------------------------------------
+    def hello(self):
+        role = bool(self.guardian) and self.has_role()
+        self.role_lost = bool(self.guardian) and not role
+        self.alert("info" if role else "warning",
+                   Msg("watching", vault=self.vault, chain=self.cfg["chainId"], guardian=self.guardian or "none",
+                       confirmed=Msg("guardian_ok") if role else Msg("guardian_bad"), n=len(self.expected),
+                       mode=Msg("mode_dry") if self.dry else Msg("mode_live")), force=True)
 
     def run(self, once=False):
-        cid = int(rpc(self.url, "eth_chainId"), 16)
-        if cid != self.cfg["chainId"]:
-            sys.exit(f"wrong network: chainId {cid}, config says {self.cfg['chainId']}")
-        guardian = None
-        if self.key:
-            out = subprocess.run(["cast", "wallet", "address", "--private-key", self.key], capture_output=True, text=True)
-            guardian = out.stdout.strip() or None
-        is_g = guardian and int(rpc(self.url, "eth_call", {"to": self.vault, "data": selector("isGuardian(address)") + word(guardian)},
-                                    "latest"), 16) == 1
-        self.alert("warning" if not is_g else "info",
-                   Msg("watching", vault=self.vault, chain=cid, guardian=guardian or "none",
-                       confirmed=Msg("guardian_ok") if is_g else Msg("guardian_bad"), n=len(self.expected),
-                       mode=Msg("mode_dry") if self.dry else Msg("mode_live")), force=True)
-        failures = 0
+        failures, greeted = 0, False
+        if self.reset_from:
+            self.alert("critical", Msg("state_reset", file=os.path.basename(self.reset_from)), force=True)
         try:
-            while True:
+            while not self.stop.is_set():
+                self.beat = time.monotonic()
                 try:
+                    if not greeted:
+                        try:
+                            self.hello()
+                            greeted = True
+                        except Exception as e:  # noqa: BLE001 - watching comes first
+                            say(f"  (greeting put off: {self.nodes.why(e)})")
                     self.poll()
                     if failures >= 5:
                         self.alert("warning", Msg("chain_back", n=failures))
                     failures = 0
+                    self.check_guardian()
                 except Exception as e:  # noqa: BLE001 — a watchtower must never stop on a bad node reply
                     failures += 1
-                    print(f"  (node error, retrying: {type(e).__name__}: {e})", flush=True)
+                    say(f"  (node error, retrying: {self.nodes.why(e)})")
                     if failures == 5 or failures % 100 == 0:
-                        self.alert("critical", Msg("chain_down", n=failures, err=type(e).__name__))
+                        self.alert("critical", Msg("chain_down", n=failures, err=self.nodes.why(e)))
                 if once:
                     return
                 self.heartbeat()
-                time.sleep(self.cfg.get("pollSeconds", 3))
+                self.stop.wait(self.cfg.get("pollSeconds", 3))
         except KeyboardInterrupt:
-            self.alert("warning", Msg("operator_stop"), force=True)
+            self.stop.set()
         finally:
+            if self.stop.is_set():
+                self.alert("warning", Msg("operator_stop"), force=True)
+            self.save()
             self.dispatcher.flush(30)
 
     def test_alert(self):
@@ -743,26 +1597,139 @@ def telegram_chat_ids(cfg):
         print(f"TELEGRAM_CHAT_ID={cid}    # {name}")
 
 
+def vault_configs(cfg):
+    """One config per vault. With "vaults": [{...}, ...] each entry overrides the common settings, and gets its own
+    state and log file unless it names them."""
+    if "vaults" not in cfg:
+        return [cfg]
+    common = {k: v for k, v in cfg.items() if k != "vaults"}
+    out = []
+    for own in cfg["vaults"]:
+        c = dict(common, **own)
+        c["alerts"] = dict(common.get("alerts", {}), **own.get("alerts", {}))
+        tag = f"{c['chainId']}-{c['vault'].lower()[:10]}"
+        folder = common.get("stateFolder", "watchtower")
+        if "stateFile" not in own:
+            c["stateFile"] = f"{folder}/state.{tag}.json"
+        if "logFile" not in own.get("alerts", {}):
+            c["alerts"]["logFile"] = f"{folder}/alerts.{tag}.log"
+        out.append(c)
+    files = [c["stateFile"] for c in out]
+    if len(set(files)) != len(files):
+        raise ValueError("two vaults share one state file: list every vault once")
+    return out
+
+
+class Ping:
+    """Dead man's switch: calls an address of an outside monitor (e.g. healthchecks.io) once a minute, but only while
+    EVERY vault that uses it is really being watched. If the server dies, or one vault goes blind, the calls stop and
+    the monitor alerts the owner."""
+
+    def __init__(self, towers, get=None, clock=time.time):
+        self.get = get or (lambda url: urllib.request.urlopen(url, timeout=10).close())
+        self.clock, self.next, self.urls = clock, 0.0, {}
+        for t in towers:
+            url = read_secret(t.cfg.get("alerts", {}).get("pingUrlEnv", "WATCHTOWER_PING_URL"), t.cfg.get("envFile", ".env"))
+            if url:
+                self.urls.setdefault(url, []).append(t)
+
+    def tick(self):
+        if self.clock() < self.next:
+            return
+        self.next = self.clock() + 60
+        for url, towers in self.urls.items():
+            if all(fresh_enough(t.state, t.cfg.get("maxSilenceSeconds", 120), self.clock()) for t in towers):
+                threading.Thread(target=self._send, args=(url,), daemon=True).start()
+
+    def _send(self, url):
+        try:
+            self.get(url)
+        except Exception as e:  # noqa: BLE001
+            say(f"  (monitor ping failed: {failure_reason(e)})")
+
+
+def run_all(towers, die=os._exit, tick=1.0):
+    """Each vault in its own thread, so one slow vault or node never holds up another. This thread watches them: one
+    that has ended is started again; one that hangs ends the process, so that Docker or systemd starts a fresh one."""
+    threads = [threading.Thread(target=t.run, name=t.vault, daemon=True) for t in towers]
+    for t in threads:
+        t.start()
+    ping, warned = Ping(towers), set()
+    try:
+        while not all(t.stop.is_set() for t in towers):
+            time.sleep(tick)
+            ping.tick()
+            for k, t in enumerate(towers):
+                if not threads[k].is_alive() and not t.stop.is_set():
+                    threads[k] = threading.Thread(target=t.run, name=t.vault, daemon=True)
+                    threads[k].start()
+                stuck = time.monotonic() - t.beat > t.cfg.get("stuckSeconds", 300)
+                if stuck and t.vault in warned:  # twice in a row: not just a computer that was asleep
+                    t.alert("critical", Msg("hung", seconds=int(time.monotonic() - t.beat)), force=True)
+                    t.dispatcher.flush(10)
+                    die(70)
+                (warned.add if stuck else warned.discard)(t.vault)
+            if warned:
+                time.sleep(20 * tick)
+    except KeyboardInterrupt:
+        for t in towers:
+            t.stop.set()
+    for t in threads:
+        t.join(40)
+
+
+def healthy(configs):
+    """For --health: every vault was read within its last `maxSilenceSeconds` (default 120)."""
+    ok = True
+    for c in configs:
+        try:
+            with open(c.get("stateFile", "watchtower/state.json"), encoding="utf-8") as f:
+                state = json.load(f)
+        except (OSError, ValueError):
+            state = {}
+        fresh = fresh_enough(state, c.get("maxSilenceSeconds", 120))
+        ok &= fresh
+        print(f"{'OK ' if fresh else 'BAD'} {c['vault']}: last block {state.get('lastBlock')}, still open: {len(state.get('open', {}))}")
+    return ok
+
+
+def stop_signal(*_):
+    raise KeyboardInterrupt  # `docker stop` and systemd send SIGTERM: say goodbye like on Ctrl+C
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     if "--config" not in sys.argv:
         sys.exit(__doc__)
-    cfg = json.load(open(sys.argv[sys.argv.index("--config") + 1], encoding="utf-8"))
+    with open(sys.argv[sys.argv.index("--config") + 1], encoding="utf-8") as f:
+        cfg = json.load(f)
     for flag in ("--rpc-url", "--state-file", "--log-file"):
         if flag in sys.argv:
             val = sys.argv[sys.argv.index(flag) + 1]
             if flag == "--rpc-url":
                 cfg["rpc"] = val
+                cfg.pop("rpcs", None)
             elif flag == "--state-file":
                 cfg["stateFile"] = val
             else:
                 cfg.setdefault("alerts", {})["logFile"] = val
     if "--telegram-chat-id" in sys.argv:
         return telegram_chat_ids(cfg)
-    tower = Watchtower(cfg, dry_run="--dry-run" in sys.argv)
+    configs = vault_configs(cfg)
+    if "--health" in sys.argv:
+        sys.exit(0 if healthy(configs) else 1)
+    try:
+        towers = [Watchtower(c, dry_run="--dry-run" in sys.argv) for c in configs]
+    except ValueError as e:
+        sys.exit(f"config: {e}")
     if "--test-alert" in sys.argv:
-        sys.exit(0 if tower.test_alert() else 1)
-    tower.run(once="--once" in sys.argv)
+        sys.exit(0 if all([t.test_alert() for t in towers]) else 1)
+    signal.signal(signal.SIGTERM, stop_signal)
+    if "--once" in sys.argv:
+        for t in towers:
+            t.run(once=True)
+    else:
+        run_all(towers)
 
 
 if __name__ == "__main__":

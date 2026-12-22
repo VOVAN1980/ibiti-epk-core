@@ -1,0 +1,28 @@
+# One Watchtower on one server. Run a second one, with another guardian key, on another server.
+#   watchtower/config.json   from config.example.json: "envFile": "/run/secrets/watchtower", "stateFolder": "/data"
+#   watchtower/secrets.env   the guardian key and the alert tokens; readable only by you, never in git
+#   docker compose -f watchtower/docker-compose.yml up -d --build
+services:
+  watchtower:
+    build:
+      context: ..
+      dockerfile: watchtower/Dockerfile
+    restart: always
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    stop_grace_period: 45s
+    volumes:
+      - ./config.json:/config/config.json:ro
+      - state:/data
+    secrets:
+      - watchtower
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "5"}
+secrets:
+  watchtower:
+    file: ./secrets.env
+volumes:
+  state:
