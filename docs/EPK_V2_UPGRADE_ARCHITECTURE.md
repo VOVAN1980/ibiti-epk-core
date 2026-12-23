@@ -2,7 +2,7 @@
 
 Status: **implemented (EPK 2.0 and 2.1), internally reviewed (3 rounds), not audited; live on BSC Testnet only, not on any mainnet.**
 Contracts: `contracts/v2/EPKVault.sol`, `contracts/v2/EPKRegistry.sol`, `contracts/v2/EPKVaultFactory.sol` (incl. `EPKVaultProxy`).
-Tests: `test/v2/EPKVault.upgrade.t.sol`. Storage snapshots: `docs/storage-layout/EPKVault-2.0.0.txt`, `docs/storage-layout/EPKVault-2.1.0.txt`.
+Tests: `test/v2/EPKVault.upgrade.t.sol`. Storage snapshots of every release: `docs/storage-layout/`.
 
 ## 1. The short answer
 
@@ -162,11 +162,15 @@ Things that are **impossible**: calling `upgradeToAndCall` directly (any caller)
 - fuzz: `testFuzz_directUpgradeAlwaysFails` — any caller, any implementation;
 - invariants (compromised admin keeps trying, incl. lowering the delay and generic scheduling; 64 runs × depth 40): `invariant_implementationIsAlwaysAnApprovedRelease`, `invariant_upgradeNeverFasterThanTheFloor`.
 
+**From 2.4.1:**
+
+- `test/v2/EPKVault.upgrade240.t.sol` upgrades a vault that runs the **real 2.4.0 code** (the creation code deployed on both test networks, `test/v2/fixtures/`) under the real 2.4.0 registry: configured, used, with an open session and half-spent limits. Every storage slot and setting is unchanged afterwards (2.4.1 only appends one, `exemptOperation`), and the vault works by the same rules;
+- `scripts/v2/check_storage_layout.py` compares the storage of the current build with a snapshot of every earlier release, struct fields included, and with the emergency module that shares it. CI runs it on every change.
+
 ## 11. Not done yet
 
 - Independent audit of the vault **and** the upgrade path; formal verification of "the only path that sets the implementation slot is a scheduled `scheduleUpgrade` operation".
-- CI check that diffs the storage layout automatically.
-- Registry-owner succession and a safe registry-migration path for vaults (today a vault's registry is fixed for life).
+- A registry-migration path for vaults: a vault's registry is fixed for life, on purpose. On a mainnet the first registry is therefore deployed with its final rules, and the people behind it change inside two multisigs, not by changing addresses ([MAINNET_DEPLOYMENT.md](MAINNET_DEPLOYMENT.md)). Vaults on older test-network registries keep the older rules; a new registry serves new vaults.
 - Optional listing-time check of `proxiableUUID()`; the `0xEF` check would also reject EOF contracts if EOF ever ships.
-- Recommended registry-owner setup: multisig behind its own timelock.
+- Optional: the registry-owner multisig behind its own timelock.
 - ERC-5267 `eip712Domain()` for wallets.

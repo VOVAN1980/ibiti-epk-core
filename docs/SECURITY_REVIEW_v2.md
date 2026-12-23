@@ -117,6 +117,31 @@ inspects itself.
 | A5-12 | Low (ops) | Registry owner is one hot testnet key; deploy scripts had no network guard | Scripts now refuse anything but test networks; a multisig owner before any mainnet | — |
 | A5-13 | Info | Website and docs said "verified on BscScan / Sourcify"; Sourcify has none of the EPK contracts and BscScan could not be checked automatically | Wording changed to what is proven: `verify_evidence.py --build` checks the deployed bytecode against this repository. Explorer verification to be redone | — |
 
+### 1f. Sixth round (2026-12-19 to 2026-12-23) — an outside report and our own second look
+
+Delynith Security reported R6-1 and R6-2 privately under [SECURITY.md](../SECURITY.md) and reviewed the fixes. We
+reproduced both with our own tests before fixing them. The rest is ours. No vault held real funds.
+
+| ID | Severity | Finding | Status | Regression test |
+|---|---|---|---|---|
+| R6-1 | Medium | `EPKRegistry.fastTrack` checked only that a release is a patch of the one listed before it, not that that one is usable: with the owner's and the council's keys, a minor release still in its public window, or revoked, could reach vaults at once inside "its" patch | **Fixed in 2.4.1** — the previous release must be approved at that moment (`PreviousNotApproved`) | `test_patchOfAPendingReleaseCannotBeFastTracked`, `test_patchOfARevokedReleaseCannotBeFastTracked` |
+| R6-2 | Medium | The cold wallet and the evacuator had to differ from the other roles only when they were set; a role set later could take the same key, and that one key could then evacuate the vault to itself | **Fixed in 2.4.1** — every role setter refuses such a key (`_requireFreeKey`); `evacuate` refuses a cold wallet that triggers itself | `test_separateKeysAreEnforcedBothWays`, `test_triggerKeyIsNeverTheReceivingKey`, `test_overlapFrom240IsHarmlessAfterTheUpgrade` (on the real 2.4.0 code) |
+| R6-3 | Low | One address could be both the registry owner and the security council, and so list code and flag it urgent alone | **Fixed in 2.4.1** — refused at creation and in every ownership transfer (`CouncilIsOwner`) | `test_councilCannotBeTheOwner` |
+| R6-11 | Medium | Removing or replacing a guardian survives a panic on purpose, and there was no limit on how many could be pending: with a stolen admin key a thief could schedule thousands, each with its own salt, and the guardians had to cancel every one of them within the timelock. One that got through made the thief's key a guardian. The same held for a stolen recovery key and its new admin | **Fixed in 2.4.1** — one pending change per guardian, and one new admin, at a time (`OperationExists`); an address that is no guardian gets no protection from a panic | `test_onlyOnePendingChangePerGuardian`, `test_removingAStrangerDiesWithAPanic`, `test_onlyOnePendingRecovery`, `test_pendingGuardianChangeFrom240` |
+| R6-4 | Medium (operations) | With two Watchtowers, as recommended, the slower one took "already cancelled" for a failed cancel and pressed `panic()` | **Fixed in Watchtower 1.2** — it looks in the vault's storage first | `test_second_watchtower_that_comes_too_late_does_not_panic`, `watchtower/test_live.py` |
+| R6-5 | Medium (operations) | The Watchtower depended on one node; an event that node left out was never seen, and a signing call without a time limit could stop it from watching | **Fixed in Watchtower 1.2** — several nodes, recent blocks read again from another one, time limits everywhere, unexpected changes checked until they are gone | `RoundTheClock` in `watchtower/test_watchtower.py` |
+| R6-6 | Low (operations) | The guardian key was passed to `cast` on the command line, where other programs of the same computer can read it | **Fixed in Watchtower 1.2** — signed inside the process; an encrypted keystore is supported | `Signing` in `watchtower/test_watchtower.py` |
+| R6-9 | High (operations) | A second reviewer attacked the new Watchtower before its release, three times, and proved about 45 weaknesses with small programs. The gravest: a node one block behind caused a false `panic()`; floods of changes, or of attempts to remove the Watchtower itself, kept it busy; one node could hide an event; one key on two chains mixed up its transaction numbers; retries grew longer than a timelock; a stuck cancel blocked the panic | **Fixed before release** (Watchtower 1.2): each has a test, and a real run on a local chain includes a flood | `RoundTheClock` in `watchtower/test_watchtower.py`, `watchtower/test_live.py` |
+| R6-10 | Medium | The SDK's new vault check could turn a failed read into a statement ("no cold wallet") and missed that a node had dropped old events | **Fixed before release** — it throws instead | `sdk/test/v2/lifecycle.test.ts` |
+| R6-7 | Info | Guides, the SDK example and the website said "at most X per day"; the limit is a bucket that refills, so up to twice the limit can leave within the first window (correct in SPEC §6) | **Fixed** in the texts; the SDK's vault check warns when a limit does not protect the balance | — |
+| R6-8 | Info | The GitHub security job was green although Aderyn could not be installed and Mythril failed on every run; only Slither had really run | **Fixed** — the job runs Slither and compares its findings with the explained ones; the other two were removed. No text had claimed results from them | `scripts/v2/check_slither.py` |
+
+Open for the independent auditor: how far the co-signer must be kept apart from the other roles. The vault refuses only
+itself, the cold wallet and the evacuator as co-signer; the admin, the recovery key, a guardian, the session manager and
+even a policy's own signer are accepted. A co-signer adds a second approval only if it is an independent key on another
+machine; the batch still needs the operator's signature, and the limits hold either way. The SDK's `getVaultHealth`
+reports such overlaps.
+
 ## 2. Verified as sound by the review
 
 - No path around `onlyTimelocked`: no delegatecall; `execute`/`setCall` reject the vault as target; `execute` and `executeScheduled` share one reentrancy lock; timelocked functions make no external calls.
@@ -152,32 +177,34 @@ forge test --match-path "test/v2/*"
 FOUNDRY_PROFILE=coverage forge coverage --ir-minimum --match-path "test/v2/*" --report summary
 ```
 
-Results on 2026-11-19 (the code frozen for the audit at tag `v2.4.0-testnet`):
+Results on 2026-12-23 (release 2.4.1, the code recorded in `deployments/release-2.4.1.json`):
 
-- All contracts: **232 tests — 229 pass, 3 skipped** (the DexGuard fork tests, which need a BSC Testnet RPC).
-- Vault core: 62 unit and fuzz tests (`test/v2/EPKVault.t.sol`); fuzz tests at 257 runs each, including `testFuzz_compromisedOperatorCannotDrain` (operator signer, agent and co-signer all compromised).
+- All contracts: **252 tests, all pass**; 3 of them (DexGuard on a fork) need a BSC Testnet RPC and are skipped without one.
+- Vault core: 65 unit and fuzz tests (`test/v2/EPKVault.t.sol`); fuzz tests at 257 runs each, including `testFuzz_compromisedOperatorCannotDrain` (operator signer, agent and co-signer all compromised).
 - Agent sessions: 24 unit tests + 3 stateful invariants with a compromised session manager and compromised session keys (`test/v2/EPKVault.sessions.t.sol`).
-- Upgrade mechanism: 27 unit/fuzz + 2 stateful invariants + 1 cross-release upgrade test (`test/v2/EPKVault.upgrade.t.sol`), see [EPK_V2_UPGRADE_ARCHITECTURE.md §10](EPK_V2_UPGRADE_ARCHITECTURE.md#10-test-evidence).
-- Emergency evacuation: 22 tests — attacks E1–E11 and the size guard (`test/v2/EPKVault.evacuation.t.sol`).
-- Fast track for urgent patches: 17 tests (`test/v2/EPKRegistry.fastTrack.t.sol`).
+- Upgrade mechanism: 27 unit/fuzz + 2 stateful invariants + 1 cross-release upgrade test (`test/v2/EPKVault.upgrade.t.sol`), see [EPK_V2_UPGRADE_ARCHITECTURE.md §10](EPK_V2_UPGRADE_ARCHITECTURE.md#10-test-evidence). A vault on the real 2.4.0 code upgrades with every storage slot unchanged: 5 tests (`test/v2/EPKVault.upgrade240.t.sol`).
+- Emergency evacuation: 25 tests — attacks E1–E11, separate keys both ways and the size guard (`test/v2/EPKVault.evacuation.t.sol`).
+- Fast track for urgent patches, and the council never the owner: 22 tests (`test/v2/EPKRegistry.fastTrack.t.sol`).
 - Reentrancy and native transfers: 5 tests (`test/v2/EPKVault.reentrancy.t.sol`); test vs production clocks: 7 tests (`test/v2/EPKChains.t.sol`).
+- Mainnet deployment script: 4 tests (`test/v2/DeployMainnet.t.sol`).
+- Around the contracts: 94 Watchtower tests, one of them two real processes against a vault on a local chain; 24 SDK tests, one of them the whole life of a vault.
 - Guard modules: DexGuard 11 unit + 22 with a vault + 7 from the fifth review + 3 stateful invariants (+3 fork tests, skipped without an RPC); ThreatFeedGuard and CompositeGuard 12.
 - v2 stateful invariants of the vault: 4 passing, 64 runs × depth 60 (3 840 attacker actions each), with a check that the attacker achieved successful executions in every run:
   - `invariant_outflowNeverExceedsTheLimit`
   - `invariant_noAllowanceSurvives`
   - `invariant_attackerGetsNothing`
   - `invariant_onlyAllowlistedDestinationsReceive`
-- Static analysis: Slither 0.11.6 reports 27 results on `contracts/v2/`, all in the emergency module and the vault's `fallback` that reaches it, each explained in [SLITHER_TRIAGE.md §2e](SLITHER_TRIAGE.md); every earlier finding is fixed or justified with proof tests. Reentrancy and native-transfer proofs are in `test/v2/EPKVault.reentrancy.t.sol`.
+- Static analysis: Slither 0.11.6 reports 32 results on `contracts/v2/`: 30 in the emergency module and the storage layout it shares with the vault, 2 in the vault's role setters. Each is explained in [SLITHER_TRIAGE.md §2e–§2g](SLITHER_TRIAGE.md), and CI fails on any other. Reentrancy and native-transfer proofs are in `test/v2/EPKVault.reentrancy.t.sol`.
 - Coverage (v2 tests, `--ir-minimum`): see section 5.
 
 ## 5. Coverage
 
-`FOUNDRY_PROFILE=coverage forge coverage --ir-minimum --match-path "test/v2/*" --no-match-test test_vaultKeepsAtLeast100BytesUnderEIP170 --report summary`, on 2026-11-19 (the size guard is left out: the coverage profile builds without the optimizer, so the vault is far over the EIP-170 limit there by design):
+`FOUNDRY_PROFILE=coverage forge coverage --ir-minimum --match-path "test/v2/*" --no-match-test test_vaultKeepsAtLeast100BytesUnderEIP170 --report summary`, on 2026-12-23 (release 2.4.1, just before the last change, R6-11; the size guard is left out: the coverage profile builds without the optimizer, so the vault is far over the EIP-170 limit there by design):
 
 | File | Lines | Statements | Branches | Functions |
 |---|---|---|---|---|
-| `contracts/v2/EPKVault.sol` (with the emergency module) | 95.48% (570/597) | 93.90% (800/852) | 82.93% (136/164) | 100% (104/104) |
-| `contracts/v2/EPKRegistry.sol` | 100% (61/61) | 97.47% (77/79) | 88.24% (15/17) | 100% (11/11) |
+| `contracts/v2/EPKVault.sol` (with the emergency module) | 95.47% (569/596) | 93.61% (776/829) | 82.10% (133/162) | 100% (105/105) |
+| `contracts/v2/EPKRegistry.sol` | 100% (69/69) | 97.78% (88/90) | 90.00% (18/20) | 100% (12/12) |
 | `contracts/v2/EPKVaultFactory.sol` | 100% (17/17) | 95.00% (19/20) | 50.00% (1/2) | 100% (5/5) |
 | `contracts/v2/EPKChains.sol` | 100% (5/5) | 100% (7/7) | — (0/0) | 100% (1/1) |
 | `contracts/v2/guards/DexGuard.sol` | 97.17% (206/212) | 96.92% (315/325) | 85.07% (57/67) | 100% (28/28) |
@@ -188,8 +215,8 @@ With via-IR + `--ir-minimum`, Foundry's source maps under-report some branches ;
 
 ## 6. Before mainnet
 
-1. Independent audit by a professional firm. Scope: the contracts frozen for it on 2026-11-19 at tag [`v2.4.0-testnet`](https://github.com/VOVAN1980/ibiti-epk-core/releases/tag/v2.4.0-testnet) — the vault with its emergency module, the registry with the fast track, the factory and the guard modules. The Watchtower, the SDK and the scripts are not in this scope.
-2. Public testnet deployment (done 2026-11-07) and a bug bounty.
-3. Monitoring bot as a guardian — built (the Watchtower); run at least two, always on, on separate hosts.
-3a. Done 2026-11-08: the fixes A5-3 and A5-4 (§1e) are in every vault release since 2.2.0. The current release is 2.4.0 (the fast track for urgent patches, [`FAST_TRACK_v2.md`](FAST_TRACK_v2.md), on top of 2.3.0's emergency evacuation, [`EVACUATION_v2.md`](EVACUATION_v2.md)): on BSC Testnet and opBNB Testnet since 2026-11-18, and the public factories create vaults on it ([`TESTNET_RELEASE.md`](TESTNET_RELEASE.md)). The demo vaults stay on 2.3.0, exactly as their evidence records them; the guard demo runs with the fixed guards — 12 attacks rejected on-chain ([`TESTNET_GUARDS.md`](TESTNET_GUARDS.md)). The evacuation and the fast track are the newest code and need the independent review of step 1 before any mainnet.
+1. Independent audit by a professional firm. Scope: the contracts of release 2.4.1, exactly the code recorded in [`deployments/release-2.4.1.json`](../deployments/release-2.4.1.json) — the vault with its emergency module, the registry with the fast track, the factory with its proxy, `EPKChains`, and the guard modules. The Watchtower, the SDK and the scripts are not in this scope, so an audit report never covers them.
+2. Public testnet deployment (since 2026-11-07) and a bug bounty (not started).
+3. The Watchtower as a guardian: at least two, always on, on separate hosts ([watchtower/README.md](../watchtower/README.md)).
+3a. The registry owner and the security council as two separate multisigs, and the deployment itself: [`MAINNET_DEPLOYMENT.md`](MAINNET_DEPLOYMENT.md).
 4. Integration validators for every generic call that will be allowlisted (DEX, lending, bridges).

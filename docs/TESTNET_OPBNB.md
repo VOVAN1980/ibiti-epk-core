@@ -29,8 +29,8 @@ The same keys and limits as the BSC Testnet demo:
 | AI agent (signs and submits its own batches) | `V2_AGENT_PRIVATE_KEY` |
 | The owner's cold wallet (registered at setup; it only receives) | the address of `V21_INTEGRATOR_PRIVATE_KEY` |
 
-Vault limits: 1,000 eUSD per day for the whole vault, 100 eUSD per day for each agent session, and the owner's
-treasury is the only allowed destination. Timelock delay 5 minutes.
+Vault limits: 1,000 eUSD for the whole vault and 100 eUSD for each agent session, both refilled steadily over a day
+([what that means](SPEC_v2.md)), and the owner's treasury is the only allowed destination. Timelock delay 5 minutes.
 
 ## How it was run
 

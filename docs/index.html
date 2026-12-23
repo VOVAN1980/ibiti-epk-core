@@ -141,7 +141,7 @@
 
       <div class="grid g3" style="margin-top:18px">
         <article class="crystal hover attack reveal d1"><span class="who">Hacked agent</span><h3>Tries to overspend its budget</h3>
-          <p class="card-text">Its session may spend 100 eUSD a day; it already spent 50 and asks for 60.</p>
+          <p class="card-text">Its session has a budget of 100 eUSD, refilled over a day; it already spent 50 and asks for 60.</p>
           <div class="answer"><span class="err">BudgetExceeded</span><a class="txlink" target="_blank" rel="noopener" href="https://testnet.bscscan.com/tx/0x255e9d65b618b44b710d6ea162a9eb7b60910409541aa8b7b322aef6f6ab13a0">tx 0x255e…13a0 ↗</a></div></article>
         <article class="crystal hover attack reveal d2"><span class="who">Hacked agent</span><h3>Sends money to a new address</h3>
           <p class="card-text">The vault only pays addresses on its own list — the owner's treasury.</p>
@@ -216,7 +216,7 @@
       <div class="layers">
         <div class="crystal layer reveal"><div class="num">01</div><div><h3>Your own vault</h3><p>Every customer gets a separate vault at a permanent address. No shared executor, no shared funds.</p></div>
           <div class="facts"><span class="fact">1 vault per customer</span><span class="fact">permanent address</span></div></div>
-        <div class="crystal layer reveal d1"><div class="num">02</div><div><h3>Limits and allowed addresses</h3><p>Daily outflow limits per token, measured on the vault's real balance; money can only go to addresses on the vault's list; approvals cannot outlive a batch.</p></div>
+        <div class="crystal layer reveal d1"><div class="num">02</div><div><h3>Limits and allowed addresses</h3><p>A spending limit per token that refills over time, measured on the vault's real balance; money can only go to addresses on the vault's list; approvals cannot outlive a batch.</p></div>
           <div class="facts"><span class="fact">per-token limits</span><span class="fact">destination list</span><span class="fact">no lingering approvals</span></div></div>
         <div class="crystal layer reveal d2"><div class="num">03</div><div><h3>Agent sessions with budgets</h3><p>AI agents get short sessions with their own budget and expiry, only for the calls the owner approved in advance.</p></div>
           <div class="facts"><span class="fact">own budget</span><span class="fact">expiry</span><span class="fact">approved calls only</span></div></div>

@@ -43,7 +43,7 @@ export const epkErrorHelp: Record<string, { meaning: string; fix: string }> = {
   OperationNotReady: { meaning: "The scheduled change's delay has not passed yet.", fix: "Wait until readyAt (see the OperationScheduled event)." },
   UnknownOperation: { meaning: "No such scheduled operation (never scheduled, executed, or cancelled by a guardian).", fix: "Schedule it again; if a guardian cancelled it, find out why." },
   StaleOperation: { meaning: "The scheduled change expired (grace period passed) or was invalidated by panic / an upgrade.", fix: "Schedule it again." },
-  OperationExists: { meaning: "The same operation (data + salt) is already scheduled.", fix: "Use another salt or wait for it." },
+  OperationExists: { meaning: "The same operation (data + salt) is already scheduled, or (from 2.4.1) another removal or replacement of this guardian, or another new admin by the recovery key, is still pending.", fix: "Cancel the pending one first, or wait for it." },
   CannotCancel: { meaning: "This operation cannot be cancelled by this caller.", fix: "Use a key that may cancel it." },
   BadDelay: { meaning: "Delay out of range (1 hour – 30 days; from 5 minutes on test networks with vault 2.3).", fix: "Pick a delay in range." },
   BadRole: { meaning: "This address may not take that role: it is the vault itself, or it already holds another role (from 2.4.1 also the cold wallet and the evacuator).", fix: "Use a separate key for each role." },

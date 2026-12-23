@@ -123,8 +123,15 @@ the owner registers one through the timelock.
   evacuate — with saved execution traces, re-checkable with `scripts/v2/verify_evidence.py`, like the demos.
 
 Around it: the Watchtower raises a **COLD WALLET CHANGE** alarm and cancels unexpected changes (like any
-unexpected change), and with option C can evacuate on its own when the owner enables it; the SDK gets
-`evacuate`, `setColdWallet` and explanations for the new errors.
+unexpected change). It does not evacuate by itself: option C leaves room for that, but it is not built. The SDK
+has `EPKEmergency.evacuate`, `vaultActions.setColdWallet` / `setEvacuator` and explanations for the new errors.
+
+**2.4.1: the two keys stay two keys.** Up to 2.4.0 the vault checked that the cold wallet and the evacuator share no
+key with another role only when *they* were set. A role set later (admin, recovery key, guardian, session manager,
+co-signer) could take the same key, and then one key could start the evacuation and receive it. From 2.4.1 every role
+setter refuses a key that already is the cold wallet or the evacuator, and `evacuate` refuses a cold wallet that
+triggers itself, so a vault that already had such an overlap is safe as soon as it is upgraded. Proof on the real
+2.4.0 code: `test_overlapFrom240IsHarmlessAfterTheUpgrade`.
 
 ## 8. Decisions of the owner (2026-11-08)
 

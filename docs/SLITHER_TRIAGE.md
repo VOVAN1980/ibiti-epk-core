@@ -186,9 +186,13 @@ sits directly above `fallback()`.
 
 ## 2g. Final 2.4.1, triaged on 2026-12-23
 
-Local run on the final contracts: `31 result(s) found` (35 contracts, 102 detectors), the same 31 as in §2f. The
-new checks of this round (`CouncilIsOwner` in the registry) added none. All 31 are listed in
-[`slither-baseline.json`](slither-baseline.json), by detector, contract and function.
+Local run on the final contracts: `32 result(s) found` (35 contracts, 102 detectors): the 31 of §2f and one new.
+
+| Detector | Count | Where | Handling |
+|---|---|---|---|
+| `unused-state` | 1 | `EPKVaultLayout.exemptOperation` in `EPKVaultEmergency` | Kept on purpose, like `operations` in §2e: the module mirrors the vault's storage; only the vault itself uses this slot |
+
+All 32 are listed in [`slither-baseline.json`](slither-baseline.json), by detector, contract and function.
 
 ## 3. How to reproduce
 

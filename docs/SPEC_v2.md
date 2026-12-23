@@ -78,8 +78,8 @@ Per tracked asset (`NATIVE = address(0)` for the native coin): `maxPerWindow`, `
 | `cancel(operationId)` | `setCoSigner`, `setGuardian`, `replaceGuardian`, `setDelay`, `setAdmin`, `setRecovery` |
 
 - Every scheduled change emits `OperationScheduled(id, data, salt, readyAt, by)` — monitoring must watch it; any guardian can `cancel` within the delay.
-- **Shielded operations**: removing or replacing a guardian cannot be cancelled by that guardian and is not invalidated by a panic, so one rogue guardian cannot freeze the vault forever. From 2.2.0, replacing the recovery key cannot be cancelled by the recovery key (so a stolen one cannot freeze the vault) and waits **3× delay** — longer than `recoverAdmin` — so an honest recovery key that reacts within one delay still beats a compromised admin; guardians, the admin and a panic can stop it. The guardian count can never drop below 2 after setup.
-- **Recovery**: `recoverAdmin(newAdmin)` (recovery key only) schedules `setAdmin` with **2× delay**; the admin cannot cancel it and a panic does not invalidate it; any guardian can veto it.
+- **Shielded operations**: removing or replacing a guardian cannot be cancelled by that guardian and is not invalidated by a panic, so one rogue guardian cannot freeze the vault forever. From 2.4.1 only one such change per guardian may be pending (`OperationExists` otherwise), and it must name a real guardian: a stolen admin key cannot bury the guardians in changes that a panic does not end. From 2.2.0, replacing the recovery key cannot be cancelled by the recovery key (so a stolen one cannot freeze the vault) and waits **3× delay** — longer than `recoverAdmin` — so an honest recovery key that reacts within one delay still beats a compromised admin; guardians, the admin and a panic can stop it. The guardian count can never drop below 2 after setup.
+- **Recovery**: `recoverAdmin(newAdmin)` (recovery key only) schedules `setAdmin` with **2× delay**, one at a time from 2.4.1; the admin cannot cancel it and a panic does not invalidate it; any guardian can veto it.
 - `executeScheduled` is called by the admin; the recovery key can execute only its own recovery operations. A ready operation must be executed within `GRACE_PERIOD` (14 days), otherwise it is stale and may be scheduled again.
 
 ## 8. Kill switch
@@ -151,4 +151,4 @@ Full design, comparison with immutable / beacon / migration approaches, threats 
 - `delay` ≥ 24 hours; **at least 3 guardians** (the enforced minimum is 2) on infrastructure independent from the operator and from each other; a recovery key in cold storage. With only 2 guardians and no recovery key, a compromised admin plus one absent guardian can take over (see the upgrade architecture, §7).
 - Monitoring bot as a guardian: auto-`cancel` unexpected `OperationScheduled`, auto-`panic` on anomalies.
 - Co-signer: a co-signing service on separate infrastructure, with a low `coSignAbove`.
-- `maxPerWindow` sized to what the business can afford to lose in one window.
+- `maxPerWindow` sized to **half** of what the business can afford to lose in one window: a bucket that is full when an attack starts lets up to twice the limit out within the first window (§6).

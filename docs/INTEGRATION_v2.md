@@ -73,7 +73,7 @@ import { VaultAdmin, vaultActions, NATIVE, NATIVE_TRANSFER, selector } from "@ib
 
 const admin = new VaultAdmin(vault, publicClient, adminWallet);
 const { policyIds: [botPolicy] } = await admin.apply([
-  vaultActions.setAsset(USDT, parseUnits("1000", 18), 86_400),       // ≤ 1000 USDT per day leaves the vault
+  vaultActions.setAsset(USDT, parseUnits("1000", 18), 86_400),       // the limit: 1000 USDT, refilled over a day (see below)
   vaultActions.addDestination(TREASURY),                              // the only payee
   vaultActions.createPolicy(BOT, 0, 0n),                              // the bot's policy (add a guard for trading)
 ]);
@@ -83,6 +83,12 @@ await admin.apply([
 ]);
 await admin.finalizeSetup(); // from now on: loosening changes go through the timelock
 ```
+
+**What a limit means.** A limit is a bucket that refills steadily, not a counter that resets at midnight. With 1,000
+USDT over a day: at most 1,000 can leave at once; after that the vault gets back about 42 an hour. If the bucket is
+full when a thief starts, up to **2,000 can leave within the first 24 hours**, and about 1,000 in every further day.
+In general, over any period `T` at most `limit + limit × T / window` leaves ([`SPEC_v2.md` §6](SPEC_v2.md)). So choose
+half of what you can afford to lose in one window. The same holds for session budgets.
 
 After `finalizeSetup`, the same `admin.apply([...])` **schedules** each change in the timelock and returns
 the operations; guardians and the Watchtower see them and can veto. Run them later with
@@ -122,15 +128,16 @@ await admin.apply([
   vaultActions.setSessionManager(BACKEND),                          // your backend opens sessions
   vaultActions.setEnvelope(1n, true, 86_400, 0n),                   // sessions live ≤ 1 day
   vaultActions.setEnvelopeCall(1n, USDT, selector("transfer(address,uint256)")),
-  vaultActions.setEnvelopeBudgetCap(1n, USDT, parseUnits("50", 18)), // each session ≤ 50 USDT per day
+  vaultActions.setEnvelopeBudgetCap(1n, USDT, parseUnits("50", 18)), // each session: 50 USDT, refilled over a day
   vaultActions.setEnvelopeGuard(1n, GUARD),                         // needed for anything beyond transfers
 ]);
 // later, instantly, from the backend:
-await new EPKVaultClient({ address: vault, publicClient, walletClient: backendWallet })
-  .openSession({ envelopeId: 1n, signer: AGENT, agent: AGENT, validUntil: BigInt(now + 3600) });
+const backend = new EPKVaultClient({ address: vault, publicClient, walletClient: backendWallet });
+const hash = await backend.openSession({ envelopeId: 1n, signer: AGENT, agent: AGENT, validUntil: BigInt(now + 3600) });
+const sessionId = await backend.sessionId(hash); // use it as policyId
 ```
 
-A session id is `2^128 + n`; the agent signs and submits its own batches exactly like a bot (§4). A session
+The agent signs and submits its own batches exactly like a bot (§4). A session
 **without** a guard can only make transfers and approvals the vault inspects itself — swaps and other calls
 are refused (`GuardRequired`).
 
@@ -151,10 +158,40 @@ const plan = await planGuardedSwap({ publicClient, guard: dex, router, vault, pa
 What DexGuard blocks and what it does not cover: [`GUARDS_v2.md`](GUARDS_v2.md). Live proof:
 [`TESTNET_GUARDS.md`](TESTNET_GUARDS.md).
 
-## 7. Watch, react, upgrade
+## 7. Stop, recover, evacuate
+
+```ts
+import { EPKEmergency, getVaultHealth, getPendingOperations, formatVaultHealth } from "@ibiti/epk-sdk/v2";
+
+const guardian = new EPKEmergency(vault, publicClient, guardianWallet);
+await guardian.pause();                          // no payments; everything else stays
+await guardian.panic();                          // pause, and end every policy, session and pending change
+await guardian.cancel(operationId);              // veto one scheduled change
+
+const rescue = new EPKEmergency(vault, publicClient, recoveryWallet);
+await rescue.recoverAdmin(newAdmin, salt);       // the admin key is lost or stolen; takes 2 × the delay
+await rescue.executeRecovery(newAdmin, salt);
+
+await rescue.evacuate();                         // everything to the cold wallet registered in advance, and pause
+
+// is this vault set up well? reads only; `fromBlock` = the block the vault was created in
+console.log(formatVaultHealth(await getVaultHealth(publicClient, vault, fromBlock)));
+await getPendingOperations(publicClient, vault, fromBlock);   // what is waiting in the timelock, decoded
+```
+
+Register the cold wallet (`vaultActions.setColdWallet`) and, if you want one, an evacuator (`setEvacuator`) during
+setup. Who may press which button is in the comment of `EPKEmergency`. After a panic the owner creates the policies
+again and unpauses through the timelock. The whole life of a vault, from creation to evacuation, is one runnable
+script on a local chain: `cd sdk && npm run example:v2-lifecycle`.
+
+`getVaultHealth` reports what the chain can prove: roles that share a key, a co-signer that also signs payments, limits
+too high for the balance, a missing cold wallet, an old or revoked release, pending changes. It cannot see whether a
+Watchtower is running or whether two addresses belong to one person.
+
+## 8. Watch, react, upgrade
 
 - `watchVault(publicClient, vault, onEvent)` — scheduled changes arrive decoded and labelled ("allow
-  payments to a new address", "UPGRADE the vault's code"), plus batches, outflows, pauses, upgrades.
+  payments to a new address", "UPGRADE the vault's code"), plus batches, outflows, pauses, evacuations, role changes, upgrades.
   Run the [Watchtower](../watchtower/README.md) as a guardian to cancel what you did not plan.
 - `explainEpkError(data)` — every vault and guard error in one sentence plus what to do.
 - `EPKUpgrader` — opt into a newer release: `schedule`, `status`, `execute`. Test networks: ~5 minutes;
@@ -162,11 +199,13 @@ What DexGuard blocks and what it does not cover: [`GUARDS_v2.md`](GUARDS_v2.md).
   registry's security council flagged: only the vault's own timelock, at least 1 hour ([`FAST_TRACK_v2.md`](FAST_TRACK_v2.md))
   (release 2.4.0 this way on BSC Testnet and opBNB Testnet: [`TESTNET_RELEASE.md`](TESTNET_RELEASE.md)).
 
-## 8. Checklist before real money
+## 9. Checklist before real money
 
 - [ ] One key per role; admin and recovery offline, guardians on independent infrastructure.
-- [ ] Limits sized to what you can afford to lose in one window; per-session budgets smaller still.
+- [ ] Limits sized to **half** of what you can afford to lose in the first window (§3); per-session budgets smaller still.
+- [ ] `getVaultHealth` reports nothing in `danger` or `warning` that you cannot explain.
+- [ ] A cold wallet is registered, and you have tried its key.
 - [ ] Only your own addresses as destinations; every trading policy / envelope has a guard.
-- [ ] The Watchtower (or your own monitor) runs as a guardian and alerts a human.
-- [ ] You rehearsed `pause` / `panic` and recovery on testnet.
+- [ ] The Watchtower (or your own monitor) runs as a guardian on a server that is always on, and alerts a human.
+- [ ] You rehearsed `pause` / `panic`, recovery and an evacuation (`npm run example:v2-lifecycle`, then on testnet).
 - [ ] EPK has been independently audited (not yet) and you hold a commercial license for production use.
