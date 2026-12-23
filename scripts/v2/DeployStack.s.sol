@@ -22,7 +22,6 @@ contract DeployStack is Script {
     function run() external {
         string memory out = EPKDemoNetwork.file("epk-v2.json"); // reverts on a mainnet
         require(!vm.exists(out), "EPK: this network already has a record; move it away first");
-        vm.createDir(EPKDemoNetwork.dir(), true);
 
         uint256 pk = vm.envUint("PRIVATE_KEY");
         address deployer = vm.addr(pk);

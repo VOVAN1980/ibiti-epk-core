@@ -17,7 +17,7 @@
  "Low | missing-zero-check | EPKVault.setSessionManager(address).manager": 1,
  "Low | missing-zero-check | EPKVaultEmergency.setColdWallet(address).wallet": 1,
  "Low | missing-zero-check | EPKVaultEmergency.setEvacuator(address).newEvacuator": 1,
- "Medium | incorrect-equality | EPKVaultEmergency.evacuate(address[])": 2,
+ "Medium | incorrect-equality | EPKVaultEmergency.evacuate(address[])": 1,
  "Optimization | constable-states | EPKVaultLayout.admin": 1,
  "Optimization | constable-states | EPKVaultLayout.coSigner": 1,
  "Optimization | constable-states | EPKVaultLayout.coldWallet": 1,

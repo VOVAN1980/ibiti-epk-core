@@ -17,7 +17,9 @@ library EPKDemoNetwork {
 
     /// @notice Write a record of what was sent; a rehearsal writes nothing.
     function save(string memory json, string memory path) internal {
-        if (!rehearsal()) VM.writeJson(json, path);
+        if (rehearsal()) return;
+        VM.createDir(dir(), true); // a new network has none yet
+        VM.writeJson(json, path);
     }
 
     /// @notice deployments/<network> for this chain; reverts on any other chain.

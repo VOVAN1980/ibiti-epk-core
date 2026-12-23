@@ -27,7 +27,7 @@ Verified locally on 2026-11-07: `0 result(s) found` for `contracts/v2/`; the ful
 (including all v2 fuzz and invariant tests) passed after the changes. Re-run on 2026-11-08 after the fifth review
 (guard fixes): 0 results.
 
-**Current state (2026-12-23, after our own audit): 32 results, all explained in §2e–§2h and listed in
+**Current state (2026-12-23, after our own audit): 31 results, all explained in §2e–§2h and listed in
 [`slither-baseline.json`](slither-baseline.json).** They come from the emergency module (`EPKVaultEmergency`), which shares the
 vault's storage layout and is reached only through the vault; none needs a change in the code.
 
@@ -196,7 +196,8 @@ At that point all 32 were listed in [`slither-baseline.json`](slither-baseline.j
 The first run on the fixed contracts gave four new results. Three were fixed in the code: `CompositeGuard._validate` calls
 through `Address.functionStaticCall`, `EPKRegistry._list` was split (`_requireFreeVersion`), and the comparison with the 7-day
 window in `revokeRelease` is marked inline like its neighbours. The second look at the fixes made the module use two slots it
-only mirrored before (`operations` and `exemptOperation`, no longer "unused"). Two results stay:
+only mirrored before (`operations` and `exemptOperation`, no longer "unused"), and one of the two `incorrect-equality` results of §2e
+is gone since the evacuation reads a token's answer like a payment does. Two results stay:
 
 | Detector | Count | Where | Handling |
 |---|---|---|---|
