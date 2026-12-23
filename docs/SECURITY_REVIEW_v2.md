@@ -199,11 +199,11 @@ Results on 2026-12-23 (release 2.4.1, the code recorded in `deployments/release-
 
 ## 5. Coverage
 
-`FOUNDRY_PROFILE=coverage forge coverage --ir-minimum --match-path "test/v2/*" --no-match-test test_vaultKeepsAtLeast100BytesUnderEIP170 --report summary`, on 2026-12-23 (release 2.4.1, just before the last change, R6-11; the size guard is left out: the coverage profile builds without the optimizer, so the vault is far over the EIP-170 limit there by design):
+`FOUNDRY_PROFILE=coverage forge coverage --ir-minimum --match-path "test/v2/*" --no-match-test test_vaultKeepsAtLeast100BytesUnderEIP170 --report summary`, on 2026-12-23 (release 2.4.1; the size guard is left out: the coverage profile builds without the optimizer, so the vault is far over the EIP-170 limit there by design):
 
 | File | Lines | Statements | Branches | Functions |
 |---|---|---|---|---|
-| `contracts/v2/EPKVault.sol` (with the emergency module) | 95.47% (569/596) | 93.61% (776/829) | 82.10% (133/162) | 100% (105/105) |
+| `contracts/v2/EPKVault.sol` (with the emergency module) | 95.64% (571/597) | 93.76% (781/833) | 82.10% (133/162) | 100% (105/105) |
 | `contracts/v2/EPKRegistry.sol` | 100% (69/69) | 97.78% (88/90) | 90.00% (18/20) | 100% (12/12) |
 | `contracts/v2/EPKVaultFactory.sol` | 100% (17/17) | 95.00% (19/20) | 50.00% (1/2) | 100% (5/5) |
 | `contracts/v2/EPKChains.sol` | 100% (5/5) | 100% (7/7) | — (0/0) | 100% (1/1) |
