@@ -11,7 +11,7 @@
   "envFile": "secrets.env",
   "stateFolder": "data",
   "pollSeconds": 3,
-  "minGasBalance": 0.002,
+  "minGasBalance": 0.005,
   "maxGasPriceGwei": 100,
   "policy": {
     "panicAfterUnexpectedPerHour": 3

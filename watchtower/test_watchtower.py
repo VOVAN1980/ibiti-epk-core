@@ -757,6 +757,10 @@ class RoundTheClock(unittest.TestCase):
         chain.behind[chain.urls[1]] = chain.block - frozen
         chain.broken[chain.urls[1]] = stands_still
         t = self.tower(chain)
+        chain.block += 100  # a minute or so later the frozen node is clearly behind and no longer asked
+        chain.behind[chain.urls[1]] += 100
+        t.nodes.next_compare = 0
+        self.later(t)
         self.assertEqual((chain.waiting(), panics(chain)), ([], 0))
 
     def test_two_nodes_that_disagree_do_not_stop_the_retries(self):
@@ -805,8 +809,91 @@ class RoundTheClock(unittest.TestCase):
             return {"status": "0x1", "blockNumber": hex(chain.block), "logs": [fake]} if m == "eth_getTransactionReceipt" else None
         chain.broken[chain.urls[0]] = liar
         t.poll()
+        self.later(t, steps=6)
         self.assertEqual(panics(chain), 0)
         self.assertIn("unconfirmed", t.said)
+
+    def test_one_node_never_decides_alone(self):
+        # it is one block ahead of the others, leaves an event out and shows an empty vault
+        chain = FakeChain()
+        t = self.tower(chain)
+        chain.schedule()
+        chain.block += 300
+        for u in chain.urls[1:]:
+            chain.behind[u] = 1
+        chain.broken[chain.urls[0]] = lambda m, p: [] if m == "eth_getLogs" else "0x" + wt.word(0) if m == "eth_getStorageAt" else None
+        t.next_recheck = 0
+        t.poll()
+        t.poll()
+        self.assertEqual((chain.waiting(), panics(chain)), ([], 0))
+        # it still shows a change that another Watchtower has cancelled
+        wt.SENDERS.clear()
+        chain = FakeChain()
+        t = self.tower(chain, "old")
+        op = chain.schedule()
+        chain.block += 1
+        chain.end(op)
+        ghost = {wt.operation_slot(op): 1_800_003_600, wt.operation_slot(op) + 1: 20_401 << 160}
+
+        def ahead(m, p):
+            if m == "eth_getBlockByNumber" and p[0] == "latest":
+                return {"number": hex(chain.block + 5), "timestamp": hex(chain.now)}
+            if m == "eth_getStorageAt":
+                return "0x" + wt.word(ghost.get(int(p[1], 16), 0))
+        chain.broken[chain.urls[0]] = ahead
+        for _ in range(4):
+            chain.block += 4
+            t.poll()
+        chain.block += 150
+        self.later(t, steps=4)
+        self.assertEqual((panics(chain), t.state["open"]), (0, {}))
+
+    def test_a_broken_event_does_not_take_the_next_one_with_it(self):
+        odd = [{"topics": [wt.EV["Paused"]], "data": "0x"},
+               {"topics": [wt.EV["Evacuated"]] + ["0x" + "11" * 32] * 3, "data": "0x"},
+               {k: v for k, v in scheduled_log(STOLEN_DATA, STOLEN_SALT, ready_at=2 ** 64 - 1).items() if k in ("topics", "data")}]
+        for n, bad in enumerate(odd):
+            wt.SENDERS.clear()
+            chain = FakeChain()
+            t = self.tower(chain, f"odd{n}")
+            chain.schedule()
+            bad.update(address=VAULT, blockNumber=hex(chain.block - 1), logIndex="0x0", transactionHash="0x" + "77" * 32)
+            chain.broken[chain.urls[0]] = lambda m, p, bad=bad: [bad] + [e for e in chain.events] if m == "eth_getLogs" else None
+            t.poll()
+            self.assertEqual((chain.waiting(), panics(chain)), ([], 0))
+        # even if deciding about one event fails, the others are handled and the odd one is not forgotten
+        wt.SENDERS.clear()
+        chain = FakeChain()
+        t = self.tower(chain, "raise")
+        first, second = chain.schedule(), chain.schedule()
+        real = wt.decide
+        try:
+            wt.decide = lambda lg, *a: (_ for _ in ()).throw(ValueError("x")) if lg["topics"][1] == first else real(lg, *a)
+            t.poll()
+        finally:
+            wt.decide = real
+        self.assertEqual(chain.waiting(), [first])
+        t.poll()
+        self.assertEqual(chain.waiting(), [])
+
+    def test_made_up_events_do_not_keep_it_busy(self):
+        chain = FakeChain()
+        t = self.tower(chain, respondSeconds=3)
+        fakes = []
+        for n in range(60):
+            fakes.append({"address": VAULT, "topics": [wt.EV["OperationExecuted"], "0x" + wt.word(n + 1)], "data": "0x",
+                          "blockNumber": hex(chain.block + 1), "logIndex": "0x0", "transactionHash": "0x" + wt.word(n + 1)})
+            lg = scheduled_log(self.removal(ADMIN), "0x" + wt.word(n))
+            fakes.append(dict(lg, blockNumber=hex(chain.block + 1), transactionHash="0x" + wt.word(n + 1000)))
+        op = chain.schedule()
+        chain.broken[chain.urls[0]] = lambda m, p: fakes + chain.events if m == "eth_getLogs" else None
+        begin = time.time()
+        for _ in range(5):
+            if op not in chain.waiting():
+                break
+            t.poll()
+        self.assertEqual((chain.waiting(), panics(chain)), ([], 0))
+        self.assertLess(time.time() - begin, 25)
 
     def test_moves_to_the_next_node(self):
         import http.client

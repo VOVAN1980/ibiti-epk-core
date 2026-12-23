@@ -10,6 +10,7 @@
   "vault": "0x3554E5388D2C4E61830A40D83523cD3b2e5E2AB8",
   "startBlock": "latest",
   "pollSeconds": 3,
+  "recheckMinutes": 1,
   "guardianKeyEnv": "V2_GUARDIAN2_PRIVATE_KEY",
   "envFile": ".env",
   "policy": {

@@ -79,7 +79,7 @@ are in those files. The Docker files have not been tried on a live server yet.
 |---|---|
 | A node goes down, lags, limits requests or answers nonsense | List **three** or more in `rpcs`, from different providers. Reads move to the next one, all of them are compared every half minute, and a signed response goes out through all of them at once |
 | A node shows an old state of the vault | Whether a change is still waiting is asked at one exact block; a node that does not have it does not count. The majority counts, and an event that would lead to a panic must be confirmed by a second node. If the nodes disagree, it looks again instead of pressing panic |
-| A node leaves out an event, or the chain reorganises | The last 200 blocks are read again on every poll, the last 3,000 every 10 minutes from the other nodes (`overlapBlocks`, `recheckBlocks`, `recheckMinutes`). Nothing is handled twice. If no other node can confirm, you get an alert |
+| A node leaves out an event, or the chain reorganises | The last 200 blocks are read again on every poll, the last 3,000 every 3 minutes from the other nodes (`overlapBlocks`, `recheckBlocks`, `recheckMinutes`). Nothing is handled twice. If no other node can confirm, you get an alert |
 | A response is not mined | Sent again with a higher fee, up to `maxGasPriceGwei`; a panic outbids a cancel that is stuck. Every unexpected change stays on a list, checked in the vault's own storage, until it is really gone. A panic is checked too: is the vault paused? |
 | A node reports an absurd gas price | The middle of all nodes' answers is used, never above the cap; too low a price is raised until the nodes take it |
 | The program hangs | It ends itself after 5 minutes without progress (`stuckSeconds`), and Docker or systemd starts a fresh one |
@@ -92,7 +92,8 @@ keys, nodes and alert channels. They do not disturb each other: the slower one s
 **Several vaults.** `vaults` in the config lists them; each is watched in its own thread and keeps its own state and
 log. Do not use one guardian key for vaults of different customers: whoever steals it could pause them all.
 
-**Gas.** Keep a little native coin on the guardian key; below `minGasBalance` (0.002) you get an alert.
+**Gas.** Keep some native coin on the guardian key; below `minGasBalance` (0.005) you get an alert. A cancel costs about
+35,000 gas, a panic about 39,000.
 
 ## Alerts: Telegram and webhook
 
@@ -170,6 +171,13 @@ evidence: [`docs/TESTNET_OPBNB.md`](../docs/TESTNET_OPBNB.md).
 
 Rehearsed on a local fork as well: the attack above, an approved upgrade (left alone), and a burst of
 three unexpected changes (each cancelled, then `panic`).
+
+## What it cannot do
+
+- Cancel the removal of itself. Another guardian, the owner or the recovery key must; that is why there are two.
+- Keep up without limit on vaults **before release 2.4.1**: there a stolen admin key can schedule any number of guardian
+  replacements, each needs its own cancel, and a panic does not end them. From 2.4.1 the vault allows one per guardian.
+- Protect a vault whose owner's changes it does not know: list them in `expected`.
 
 ## Not yet
 
