@@ -467,13 +467,14 @@ def decode_scheduled(log):
             "salt": "0x" + d[64:128], "readyAt": int(d[128:192], 16)}
 
 
-def decide(log, expected, state, now, policy, me=None, ready=None):
+def decide(log, expected, state, now, policy, me=None, ready=None, handover=False):
     """Return a list of actions for one vault event.
 
     actions: ("alert", level, text) | ("cancel", op_id) | ("panic", reason, ops); `ops`: the changes that are the
     reason (it is dropped when nothing is waiting any more), None = something that has already happened
     state:   {"unexpected": [[unix time, op_id]], "panicked": bool, "seen": {op_id: "expected"|"unexpected"}}
     now:     when the change was scheduled (unix time); me: this Watchtower's own guardian address
+    handover: it is the recovery key's new admin (`recoverAdmin`), not a new admin scheduled with the admin key
     """
     kind = EV_NAME.get(log["topics"][0])
     acts = []
@@ -502,9 +503,9 @@ def decide(log, expected, state, now, policy, me=None, ready=None):
             if not state["panicked"]:
                 acts.append(("panic", Msg("reason_own_removal"), [op["id"]]))
             return acts
-        if new_admin(op["data"]):
-            # `recoverAdmin` of the recovery key: a panic would not stop it, but it would end the replacement of that very
-            # key. Three of these in a row must not let a thief use this Watchtower to keep a stolen recovery key in place.
+        if handover:
+            # a panic would not stop `recoverAdmin`, but it would end the replacement of the recovery key. Three of these in a
+            # row must not let a thief use this Watchtower to keep a stolen recovery key in place.
             acts.append(("cancel", op["id"]))
             return acts
         state["unexpected"] = state["unexpected"][-50:] + [[now, op["id"]]]
@@ -1469,6 +1470,7 @@ class Watchtower:
         self.next_check = 0.0
         self.quiet_until = {}       # alerts that must not repeat on every poll
         self.gas_low, self.role_lost = 0, False
+        self.recovery = None  # (the vault's recovery key, ask again at)
         self.latest, self.mined_at, self.why_not, self.sure = 0, 0, None, True
         self.unproven, self.doubted = {}, {}  # node -> how many of its events two others did not have; not believed until
         self.served = {}            # node -> when something that only it had reported was answered last
@@ -2052,6 +2054,7 @@ class Watchtower:
                     o.pop("gone", None)
                 if live:
                     o["survives"], o["ready"] = survives, ready
+                    o["handover"] = bool(o.get("log")) and new_admin(decode_scheduled(o["log"])["data"]) and survives
                 if not o.get("announced") and (live or (live is False and o["fresh"] and self.is_real(o))):
                     tell.append(op_id)  # also what is over already: somebody has done it
                 if live is False:
@@ -2648,7 +2651,7 @@ class Watchtower:
         o = opened.get(op_id)
         if o is None:
             o = opened[op_id] = {"log": lg, "fresh": False, "src": [], "keys": {}, "next": 0, "tries": 0, "since": time.time(),
-                                 "survives": survives_panic(lg), "handover": new_admin(op["data"])}
+                                 "survives": survives_panic(lg)}
         keys = o.setdefault("keys", {})
         before = sum(certain for _, certain in keys.values())
         repeated = sure and not (keys.get(key) or [0, 0])[1] and before  # scheduled once more, after a cancel
@@ -2666,11 +2669,28 @@ class Watchtower:
         if repeated:
             o["rounds"] = o.get("rounds", 1) + 1
             o.update(tries=0, next=0, live=None)  # the last cancel worked; this is a new one
-            if not o["handover"] and not o.get("own") and o["rounds"] % self.policy.get("panicAfterUnexpectedPerHour", 3) == 0:
+        if new_admin(op["data"]) and not o.get("live"):  # until the vault itself says it
+            o["survives"] = o["handover"] = self.from_recovery(o["log"])
+        if repeated:
+            if not o.get("handover") and not o.get("own") and o["rounds"] % self.policy.get("panicAfterUnexpectedPerHour", 3) == 0:
                 self.owe_panic([op_id])  # the same change again and again counts like several
                 self.state["panicDue"].update(next=0, reason=Msg("reason_burst", n=o["rounds"]))
         if not o.get("tries") or o.get("live") is False:
             o["next"] = 0
+
+    def from_recovery(self, lg):
+        """Is this new admin the recovery key's (`recoverAdmin`)? The vault itself marks it (a panic does not end it); while or when
+        the vault does not have it, its event says who scheduled it. One scheduled with the admin key is a change like any other.
+        If no two nodes can name the recovery key, it is taken for the recovery key's."""
+        now = time.monotonic()
+        if self.recovery is None or now > self.recovery[1]:
+            answers = [v for v, e in self.nodes.everywhere("eth_call", {"to": self.vault, "data": selector("recovery()")}, "latest", parse=num) if e is None]
+            best = max(answers, key=answers.count, default=None)
+            if best is not None and answers.count(best) >= self.nodes.enough:
+                self.recovery = (best, now + 600)
+            elif self.recovery is None:
+                return True
+        return int(decode_scheduled(lg)["by"], 16) == self.recovery[0]
 
     def react(self, events):
         """Decide about events [(event, when, who reported it and what the vault says)], say it, and note what has to be done."""
@@ -2683,7 +2703,9 @@ class Watchtower:
                 state = self.state
                 if kind == "OperationScheduled" and x.get("live") is False and self.ended_by_our_panic(x):
                     state = {"seen": self.state["seen"], "unexpected": [], "panicked": True}  # no reason for another panic
-                acts = decide(lg, self.expected, state, when, self.policy, self.guardian, x.get("ready"))
+                acts = decide(lg, self.expected, state, when, self.policy, self.guardian, x.get("ready"), bool(x.get("handover")))
+                if kind == "RecoverySet":
+                    self.recovery = None
                 if kind == "Unpaused":
                     self.state["panicCheck"] = None  # the owner has decided; the panic before it is history
                 if kind == "OperationExecuted" and any(a[0] == "panic" for a in acts):

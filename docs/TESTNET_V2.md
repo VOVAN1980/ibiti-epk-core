@@ -112,7 +112,7 @@ python scripts/v2/verify_evidence.py            # add --build after `forge build
 |---|---|
 | Network | `chainId` must be 97 |
 | This page = the evidence file | both list exactly the same transactions and contracts |
-| Code | every contract has code and its keccak256 hash equals the recorded one; the implementation must match the hash **pinned in the registry**; the vault's EIP-1967 slot must point to it; with `--build` the implementation, its emergency module, the factory and the vault proxy must equal this repository's compiled bytecode (immutables masked) |
+| Code | every contract has code and its keccak256 hash equals the recorded one; the implementation must match the hash **pinned in the registry**; the vault's EIP-1967 slot must point to it; with `--build` the implementation, its emergency module, the factory and the vault proxy must equal this repository's compiled bytecode, and every address a constructor wrote into it must be a contract of the evidence |
 | Who did what | every transaction was sent by the claimed role to the claimed contract |
 | Successful steps | the claimed events were emitted by the claimed contract, with the claimed indexed values and amounts (e.g. `Transfer` of exactly 50 eUSD from the vault to the treasury, or of all 9,940 eUSD to the cold wallet) |
 | Rejected steps | failed by revert, not by running out of gas, and the claimed custom error is proven — **STRICT**: read from the execution trace of that exact transaction, saved in `deployments/bsc-testnet/traces/` right after sending (its sender, target and input must match the transaction); **REPLAY** when no trace exists: the same transaction replayed against the state right before its block |
@@ -131,8 +131,8 @@ python scripts/v2/verify_evidence.py            # add --build after `forge build
 So the script (and the proof pages) ask several nodes, in this order: every request goes to the first node, and
 the next one is asked only when a node has no answer — a transaction it no longer returns, state it has pruned,
 a request it refuses, or no response; a revert is an answer and is never retried elsewhere. `--rpc-url A,B`
-replaces the list (one URL = only that node). Exit code 0 = everything checkable matches (details no node asked
-still keeps are listed as OLD), 1 = a mismatch, 2 = something could not be checked.
+replaces the list (one URL = only that node). Exit code 0 = everything checkable matches (old state no node asked
+still keeps is listed as OLD), 1 = a mismatch, 2 = something could not be checked, for example a transaction no node knows.
 
 Last run 2026-12-23, right after the demo, with the default nodes: **137 checks OK, 0 mismatches, 0 OLD** — all 9
 attack reasons STRICT, no eUSD left the vault during any attack (`deployments/bsc-testnet/verification/2026-12-23-demo-report.txt`
@@ -151,7 +151,8 @@ cancel it. Another `panic` invalidates it as well.
 About the evacuation (design: [`EVACUATION_v2.md`](EVACUATION_v2.md)): the admin, the recovery key or an
 optional evacuator (off by default, set through the timelock) can move every tracked asset at once — but only
 to the cold wallet the owner registered in advance; nobody chooses the destination at the moment of the
-emergency. Evacuating also pauses the vault and invalidates every pending change, like `panic`. Guardians stop,
+emergency. Evacuating also pauses the vault and invalidates the same pending changes as `panic`: all but the removal or replacement of a
+guardian and the recovery key's new admin. Guardians stop,
 but never move funds. Changing the cold wallet is scheduled like any loosening change and waits three times the
 vault's delay (on mainnet at least 2 days), so the guardians or the Watchtower can cancel it. Ordinary
 payments never need an evacuation.

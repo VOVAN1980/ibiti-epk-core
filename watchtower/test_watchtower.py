@@ -325,6 +325,7 @@ class AlertsNeverDelayACancel(unittest.TestCase):
 
 KEY = 0xAC0974BEC39A17E36BA4A6B4D238FF944BACB478CBED5EFCAE784D7BF4F2FF80  # anvil's public test key no. 0
 GUARDIAN = "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266"
+RECOVERY = "0x000000000000000000000000000000000000eec0"
 CAST_RAW = ("0xf8890784b2d05e0083015f9094b2166241d29c50f4678aebb5061504ee562fa34080a4c4d252f539dc2dd509b510b2d7c2899dc9d3e9"
             "4cf3fd323df6aa0588200bb667bbe1d6f681e6a0efee38ee9b6a830e6e1913dd4b6d6ec803f0f06a7a096177076f715d44a23dfea0596a"
             "dee7dd5e8735a3d54fa74369b48fd56b9d5415666a3b35c10b9991ffefa7")
@@ -382,7 +383,7 @@ class FakeChain:
     def schedule(self, data=STOLEN_DATA, salt=None, exempt=False, blocks=1):
         self.block += blocks
         salt = salt or "0x" + wt.keccak(f"salt{len(self.events)}".encode()).hex()
-        lg = scheduled_log(data, salt)
+        lg = scheduled_log(data, salt, by=RECOVERY if exempt and wt.new_admin(data) else ADMIN)
         self.log("OperationScheduled", *lg["topics"][1:], data=lg["data"])
         op = lg["topics"][1]
         self.ops[op] = {"from": self.block, "to": None, "epoch": self.epoch_at[-1][1], "exempt": exempt, "version": self.version,
@@ -501,7 +502,7 @@ class FakeChain:
         if method == "eth_call":
             n, sel = block(p[1]), p[0]["data"][:10]
             return "0x" + wt.word({wt.selector("isGuardian(address)"): int(self.guardian), wt.selector("epoch()"): self.at(self.epoch_at, n),
-                                   wt.selector("vaultVersion()"): self.version,
+                                   wt.selector("vaultVersion()"): self.version, wt.selector("recovery()"): RECOVERY,
                                    wt.selector("paused()"): int(self.at(self.paused_at, n)), wt.selector("delay()"): 3600}[sel])
         if method == "eth_getBalance":
             return hex(self.balance)
@@ -1133,6 +1134,65 @@ class RoundTheClock(unittest.TestCase):
                 self.assertIn(replacement, chain.waiting())
                 self.assertEqual(panics(chain), 0)
                 self.assertEqual("cancel_failed_again" in t.said, refused)
+
+    TAKEOVER = "0x" + wt.selector("setAdmin(address)")[2:] + wt.word(ATTACKER)
+
+    def test_a_new_admin_scheduled_with_the_admin_key_is_a_change_like_any_other(self):
+        """Only the recovery key's `recoverAdmin` outlives a panic. A stolen admin key can schedule any number of new admins, and
+        behind them the change that matters: one panic ends them all."""
+        for told_by_the_vault in (True, False):  # False: another guardian has cancelled the new admins before anybody looked
+            with self.subTest(told_by_the_vault):
+                wt.SENDERS.clear()
+                chain = FakeChain()
+                t = self.tower(chain, f"new admins {told_by_the_vault}")
+                for _ in range(40):
+                    op = chain.schedule(self.TAKEOVER, blocks=0)
+                    if not told_by_the_vault:
+                        chain.end(op)
+                hidden = chain.schedule()
+                t.poll()
+                self.assertNotIn(hidden, chain.waiting())
+                self.assertEqual(panics(chain) + cancels(chain), 1)  # with the others already gone, a cancel is enough
+                self.assertEqual(chain.waiting(), [])
+
+    def test_the_same_new_admin_again_and_again(self):
+        for exempt in (False, True):  # with the admin key it counts like several changes, with the recovery key never
+            with self.subTest(exempt):
+                wt.SENDERS.clear()
+                chain = FakeChain()
+                t = self.tower(chain, f"again {exempt}")
+                for _ in range(3):
+                    chain.schedule(self.TAKEOVER, salt=STOLEN_SALT, exempt=exempt)
+                    t.poll()
+                    self.later(t)
+                self.assertEqual(chain.waiting(), [])
+                self.assertEqual(panics(chain), 0 if exempt else 1)
+
+    def test_a_new_admin_when_the_cancel_fails(self):
+        for exempt in (False, True):
+            with self.subTest(exempt):
+                wt.SENDERS.clear()
+                chain = FakeChain()
+                t = self.tower(chain, f"stuck {exempt}")
+                for k in range(3):
+                    self.liar(chain, k, eth_sendRawTransaction=lambda p, chain=chain: OSError("node error: internal error")
+                              if chain.decode(p[0])[2].startswith(wt.selector("cancel(bytes32)")) else None)
+                chain.schedule(self.TAKEOVER, exempt=exempt)
+                t.poll()
+                self.later(t)
+                self.assertEqual(panics(chain), 0 if exempt else 1)
+
+    def test_nobody_can_name_the_recovery_key(self):
+        """Then a new admin is taken for the recovery key's: cancelled, but no reason for a panic."""
+        chain = FakeChain()
+        t = self.tower(chain)
+        for k in range(3):
+            self.liar(chain, k, eth_call=lambda p: OSError("node error: internal error") if p[0]["data"] == wt.selector("recovery()") else None)
+        for _ in range(4):
+            chain.end(chain.schedule(self.TAKEOVER, exempt=True))
+        t.poll()
+        self.later(t)
+        self.assertEqual(panics(chain), 0)
 
     def test_dead_changes_do_not_hide_the_living_one(self):
         chain = FakeChain()

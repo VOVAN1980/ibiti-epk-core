@@ -42,6 +42,6 @@ contract DemoStolenKey is Script {
         vm.serializeBytes32(o, "operationId", id);
         vm.serializeBytes(o, "g_executeCancelledChange", abi.encodeCall(EPKVault.executeScheduled, (change, SALT)));
         string memory json = vm.serializeString(o, "g_executeCancelledChange_from", "admin");
-        vm.writeJson(json, OUT());
+        EPKDemoNetwork.save(json, OUT());
     }
 }

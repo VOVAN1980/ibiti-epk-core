@@ -3,7 +3,7 @@ import type { Hex } from "viem";
 import { decodeEpkError } from "./vault.js";
 
 /** What each EPK error means and what to do about it — for logs, dashboards and support. */
-export const epkErrorHelp: Record<string, { meaning: string; fix: string }> = {
+export const epkErrorHelp: Record<string, { meaning: string; fix: string; /** following the advice would loosen a rule */ loosens?: true }> = {
   // ---- batches: who may act, and when
   AgentNotAllowed: { meaning: "The sender is not an allowed agent of this policy or session.", fix: "Submit from the agent address the policy / session was opened for." },
   AgentExpired: { meaning: "The agent's permission on this policy has expired.", fix: "Renew it with setAgent (timelocked)." },
@@ -34,7 +34,7 @@ export const epkErrorHelp: Record<string, { meaning: string; fix: string }> = {
   CoSignatureRequired: { meaning: "This outflow is above the co-sign threshold and needs the co-signer's signature.", fix: "Have the co-signer approve the batch (coSignBatch) and pass it as coSignature." },
   OutsideEnvelope: { meaning: "The session asked for more than its envelope allows (expiry or inactive envelope).", fix: "Open the session inside the envelope's max TTL, on an active envelope." },
   // ---- configuration and timelock
-  NotTimelocked: { meaning: "This change loosens the rules and must go through the timelock.", fix: "Schedule it (VaultAdmin.apply after setup) and execute after the delay." },
+  NotTimelocked: { meaning: "Either this change loosens the rules and must go through the timelock, or it is a tightening (e.g. removing a spender or the evacuator) tried with a key that is neither the admin nor a guardian.", fix: "A tightening: use the admin or a guardian key, it works at once. A loosening: schedule it (VaultAdmin.apply after setup) and execute after the delay.", loosens: true },
   NotAdmin: { meaning: "Only the vault admin may do this.", fix: "Use the admin key." },
   NotAdminOrGuardian: { meaning: "Only the admin or a guardian may do this.", fix: "Use the admin or a guardian key." },
   NotAdminOrRecovery: { meaning: "Only the admin (or the recovery key for its own operations) may execute this.", fix: "Execute with the admin key." },
@@ -57,7 +57,7 @@ export const epkErrorHelp: Record<string, { meaning: string; fix: string }> = {
   ImplementationNotApproved: { meaning: "The new code is not (yet) an approved release of the vault's registry, or was revoked.", fix: "Wait for the release window to end; if revoked, do not upgrade." },
   NotNewerVersion: { meaning: "The release is not newer than the vault's current version.", fix: "Pick a newer release." },
   Reentrancy: { meaning: "A call tried to re-enter the vault.", fix: "Remove the re-entering call." },
-  FailedCall: { meaning: "A call in the batch failed without a reason (e.g. the vault does not hold enough of the asset, or the target reverted silently).", fix: "Check the vault's balance and the target call." },
+  FailedCall: { meaning: "A call in the batch failed without a reason (e.g. the vault does not hold enough of the asset, or the target reverted silently).", fix: "Check the vault's balance and the target call. If it was a scheduled change of the vault itself, its release may not know that function yet: upgrade the vault first." },
   // ---- release registry and factory (IBITI Labs' side: listing and fast-tracking releases)
   NotOwner: { meaning: "Only the owner of this registry or feed may do this.", fix: "Use the owner's multisig." },
   NotPendingOwner: { meaning: "Only the address the ownership was offered to may accept it.", fix: "Accept with the new owner." },
@@ -71,7 +71,7 @@ export const epkErrorHelp: Record<string, { meaning: string; fix: string }> = {
   UnknownRelease: { meaning: "This implementation is not listed in the registry.", fix: "Propose it first." },
   AlreadyListed: { meaning: "This implementation is already listed.", fix: "Nothing to do." },
   VersionTooOld: { meaning: "The version is not higher than the registry's first release.", fix: "Raise vaultVersion() in the release." },
-  VersionTaken: { meaning: "Another release that is not revoked already has this version number.", fix: "Use the next number, or revoke the other release first." },
+  VersionTaken: { meaning: "This number belongs to a release that was usable or still may be. It stays taken, also after that release is revoked: a vault may be running it.", fix: "Use the next number. (Only a release revoked inside its public window gives its number back.)" },
   VersionNotHigher: { meaning: "The version is not higher than the last one listed (registries up to 2.4.1).", fix: "Raise vaultVersion() in the release." },
   VersionStepTooLarge: { meaning: "The version jumps by more than one major version.", fix: "Use the next version number." },
   NoCode: { meaning: "There is no contract at this address.", fix: "Deploy the implementation first." },
@@ -81,11 +81,11 @@ export const epkErrorHelp: Record<string, { meaning: string; fix: string }> = {
   RecipientNotVault: { meaning: "The swap would send its output somewhere other than the vault.", fix: "Set the recipient / to to the vault — or this is an attack being stopped." },
   PriceTooLow: { meaning: "The swap accepts less than the Chainlink fair value minus the allowed slippage (bad pool or manipulated price).", fix: "Use DexGuardClient.minimumOut / planGuardedSwap; skip pools that are off the market." },
   PriceTooHigh: { meaning: "An exact-output swap would pay more than the fair value plus slippage.", fix: "Use DexGuardClient.maximumIn." },
-  TokenNotAllowed: { meaning: "A token in the path is not on the guard's list.", fix: "Trade only listed tokens, or deploy a guard that lists it." },
+  TokenNotAllowed: { meaning: "A token in the path is not on the guard's list.", fix: "Trade only listed tokens, or deploy a guard that lists it.", loosens: true },
   UnsupportedCall: { meaning: "A call the guard does not support: unknown router function, multicall, fee-on-transfer variants, other contracts.", fix: "Use a supported swap function on a configured router." },
   ApproveToNonRouter: { meaning: "An approval to an address that is not a configured router.", fix: "Approve only the router, and reset to 0 after the swap." },
   BadDeadline: { meaning: "The swap's own deadline is in the past or too far ahead.", fix: "Use a deadline within the guard's maxDeadline from now." },
-  AmountTooLarge: { meaning: "The trade is larger than the guard's per-trade cap for this token.", fix: "Split it, or use a guard with a higher cap." },
+  AmountTooLarge: { meaning: "The trade is larger than the guard's per-trade cap for this token.", fix: "Split it, or use a guard with a higher cap.", loosens: true },
   StalePrice: { meaning: "The Chainlink price is stale or inconsistent.", fix: "Wait for a fresh price; no reliable price, no swap." },
   BadPrice: { meaning: "The Chainlink price is zero, negative or outside the guard's sanity bounds.", fix: "Do not trade until the feed is healthy." },
   BalanceCheckFailed: { meaning: "After the batch, the vault received less than the swaps guaranteed (malicious router, transfer tax).", fix: "Avoid this router / token." },
@@ -100,7 +100,7 @@ export const epkErrorHelp: Record<string, { meaning: string; fix: string }> = {
   BlockedAddress: { meaning: "An address in the call is on the ThreatFeed blocklist (drainer, exploited token, compromised payee).", fix: "Do not interact with it; unblocking takes a delay and can be vetoed." },
   NotAnAddress: { meaning: "A number this small is no real address; blocking it would stop honest calls that carry it as an amount.", fix: "Block the full address." },
   Lapsed: { meaning: "The unblock was scheduled more than 14 days ago and nobody finished it.", fix: "Schedule it again if it is still wanted." },
-  AddressEmptyCode: { meaning: "A contract that had to be called has no code: a legacy rule of the CompositeGuard is gone, or a wrong address was given.", fix: "Deploy a new CompositeGuard without it and switch to it; for a release, check the address." },
+  AddressEmptyCode: { meaning: "A contract that had to be called has no code: a legacy rule of the CompositeGuard is gone, or a wrong address was given.", fix: "Deploy a new CompositeGuard without it and switch to it; for a release, check the address.", loosens: true },
   NotVault: { meaning: "Only the vault itself may call this composite on its own behalf.", fix: "Use the composite as the vault's guard, not directly." },
 };
 
@@ -112,7 +112,7 @@ export function explainEpkError(data: Hex): string {
   if (name === "Error") return `revert: ${String((e.args as readonly unknown[] | undefined)?.[0] ?? "")}`;
   const help = epkErrorHelp[name];
   const args = e.args && (e.args as readonly unknown[]).length ? `(${(e.args as readonly unknown[]).join(", ")})` : "";
-  const loosening = /timelock|addDestination|raise/i.test(help?.fix ?? "");
+  const loosening = help?.loosens || /timelock|addDestination|raise/i.test(help?.fix ?? "");
   const caution = loosening
     ? " (A called token or router can return the same error data: confirm on the vault before loosening anything.)"
     : "";

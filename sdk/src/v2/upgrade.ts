@@ -8,6 +8,7 @@ import {
   encodeFunctionData,
   parseAbi,
 } from "viem";
+import { GRACE_PERIOD, readOperation, requireSameChain } from "./chain.js";
 import type { AnyPublicClient } from "./client.js";
 
 import { epkRegistryAbi } from "./abi/epkRegistryAbi.js";
@@ -63,12 +64,13 @@ export type UpgradeStatus = {
   data: Hex;
   /**
    * What the owner can do now: "unlisted" | "revoked" (by the registry) | "not-scheduled" | "cancelled"
-   * (vetoed by a guardian / the recovery key / the admin, or wiped by a panic — schedule again) |
-   * "waiting" | "ready" | "done" (the vault already runs this version or a newer one)
+   * (vetoed by a guardian / the recovery key / the admin, or ended by a panic or another upgrade — schedule again) |
+   * "expired" (not executed within 14 days after it was ready — schedule again) | "waiting" | "ready" | "done" (the vault
+   * already runs this version or a newer one)
    */
-  state: "unlisted" | "revoked" | "not-scheduled" | "cancelled" | "waiting" | "ready" | "done";
+  state: "unlisted" | "revoked" | "not-scheduled" | "cancelled" | "expired" | "waiting" | "ready" | "done";
   release?: Release;
-  /** when the vault's own wait ends (from the OperationScheduled event), if scheduled */
+  /** when the vault's own wait ends (from the vault's storage), if scheduled */
   readyAt?: bigint;
   /** earliest moment the upgrade can run: max(vault wait, registry approval) */
   executableAt?: bigint;
@@ -103,6 +105,7 @@ export class EPKUpgrader {
   /** Schedule the opt-in upgrade (vault admin). Guardians and the Watchtower see it and can veto. */
   async schedule(newImplementation: Address, salt: Hex): Promise<{ hash: Hex; operationId: Hex }> {
     const w = this.wallet();
+    await requireSameChain(this.publicClient, w);
     const hash = await w.writeContract({
       address: this.vault,
       abi: epkVaultAbi,
@@ -117,6 +120,7 @@ export class EPKUpgrader {
   /** Execute a scheduled upgrade once `status` says "ready" (vault admin). */
   async execute(newImplementation: Address, salt: Hex): Promise<Hex> {
     const w = this.wallet();
+    await requireSameChain(this.publicClient, w);
     return w.writeContract({
       address: this.vault,
       abi: epkVaultAbi,
@@ -128,8 +132,8 @@ export class EPKUpgrader {
   }
 
   /**
-   * Where an upgrade stands. `fromBlock` bounds the event search for the schedule (public nodes limit
-   * log ranges; pass a block shortly before scheduling).
+   * Where an upgrade stands. It is read from the vault's own storage. Only to tell "cancelled" from "not-scheduled" are events
+   * needed: `fromBlock` bounds that search (public nodes limit log ranges, and some drop old events without saying so).
    */
   async status(newImplementation: Address, salt: Hex, fromBlock: bigint): Promise<UpgradeStatus> {
     const data = upgradeOperationData(newImplementation);
@@ -141,29 +145,21 @@ export class EPKUpgrader {
     if (release.version <= currentVersion) return { ...base, state: "done" };
     if (release.revoked) return { ...base, state: "revoked" };
 
-    const event = epkVaultAbi.find((x) => x.type === "event" && x.name === "OperationScheduled");
-    const logs = await this.publicClient.getLogs({
-      address: this.vault,
-      event: event as never,
-      args: { id: operationId } as never,
-      fromBlock,
-      toBlock: "latest",
-    });
-    if (logs.length === 0) return { ...base, state: "not-scheduled" };
-    const last = logs[logs.length - 1] as unknown as { blockNumber: bigint; logIndex: number; args: { readyAt: bigint } };
-    const readyAt = BigInt(last.args.readyAt);
-    // vetoed (OperationCancelled for this id) or wiped by a panic (EpochBumped) after the latest schedule?
-    const after = (l: { blockNumber: bigint | null; logIndex: number | null }) =>
-      l.blockNumber !== null && (l.blockNumber > last.blockNumber || (l.blockNumber === last.blockNumber && (l.logIndex ?? 0) > last.logIndex));
-    const cancelledEv = epkVaultAbi.find((x) => x.type === "event" && x.name === "OperationCancelled");
-    const epochEv = epkVaultAbi.find((x) => x.type === "event" && x.name === "EpochBumped");
-    const [cancels, epochs] = await Promise.all([
-      this.publicClient.getLogs({ address: this.vault, event: cancelledEv as never, args: { id: operationId } as never, fromBlock: last.blockNumber, toBlock: "latest" }),
-      this.publicClient.getLogs({ address: this.vault, event: epochEv as never, fromBlock: last.blockNumber, toBlock: "latest" }),
+    const [op, epoch] = await Promise.all([
+      readOperation(this.publicClient, this.vault, operationId),
+      this.publicClient.readContract({ address: this.vault, abi: epkVaultAbi, functionName: "epoch" }) as Promise<bigint>,
     ]);
-    if ([...cancels, ...epochs].some((l) => after(l as never))) return { ...base, readyAt, state: "cancelled" };
+    if (!op) {
+      const event = epkVaultAbi.find((x) => x.type === "event" && x.name === "OperationScheduled");
+      const logs = await this.publicClient.getLogs({ address: this.vault, event: event as never, args: { id: operationId } as never, fromBlock, toBlock: "latest" });
+      return { ...base, state: logs.length ? "cancelled" : "not-scheduled" };
+    }
+    const readyAt = op.readyAt;
+    // an upgrade is an ordinary change: a panic or another upgrade ends it
+    if (!op.exempt && (op.epoch !== epoch || op.version !== BigInt(currentVersion))) return { ...base, readyAt, state: "cancelled" };
     const executableAt = readyAt > release.activeAt ? readyAt : release.activeAt;
     const now = (await this.publicClient.getBlock()).timestamp;
-    return { ...base, readyAt, executableAt, state: now >= executableAt ? "ready" : "waiting" };
+    const state = now > readyAt + GRACE_PERIOD ? "expired" : now >= executableAt ? "ready" : "waiting";
+    return { ...base, readyAt, executableAt, state };
   }
 }

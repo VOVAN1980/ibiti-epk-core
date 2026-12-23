@@ -22,14 +22,16 @@ interface IMultisig {
 ///         - the compiled code is byte for byte the release recorded in deployments/release-<version>.json;
 ///         - the registry owner and the security council are two different multisigs, each needs at least two
 ///           signatures and still works after one lost key, the same people cannot act for both alone, and neither
-///           has a module that could act without signatures;
+///           is an account with a key of its own (EIP-7702), has a module that could act without signatures, or a
+///           guard that could block it. That each is a genuine Safe is checked by hand before (see the document);
 ///         - the operator typed the confirmation phrase.
 ///         No private key is read: sign with a hardware wallet or a keystore (--ledger / --account).
 ///
 ///         Rehearsal, sends nothing (a fork of the live chain):
 ///   EPK_OWNER=0x… EPK_COUNCIL=0x… forge script scripts/v2/DeployMainnet.s.sol:DeployMainnet --rpc-url $MAINNET_RPC
-///         After the real run, once every transaction is mined, `record(implementation, registry, factory)` checks the
-///         three contracts on the chain and writes deployments/<network>/epk-v2.json (it sends nothing).
+///         After the real run, once every transaction is mined, `record(deployer, nonce)` checks the three contracts on
+///         the chain and writes deployments/<network>/epk-v2.json (it sends nothing). Their addresses follow from the
+///         deployer and its nonce before the first of them (the run prints both): nobody else can put code there.
 contract DeployMainnet is Script {
     string public constant CONFIRMATION = "The audit of this EPK release is finished and IBITI Labs approves this deployment";
 
@@ -47,6 +49,10 @@ contract DeployMainnet is Script {
     error SameSigners(uint256 shared);
     error SameAddress(address account);
     error HasModules(string role, address module);
+    error HasGuard(string role, address guard);
+
+    /// @dev Where a Safe keeps its transaction guard.
+    bytes32 internal constant GUARD_SLOT = keccak256("guard_manager.guard.address");
 
     function run() external returns (Deployed memory d) {
         address owner = vm.envAddress("EPK_OWNER");
@@ -59,26 +65,37 @@ contract DeployMainnet is Script {
 
         check(owner, council);
         vm.startBroadcast();
+        (, address deployer,) = vm.readCallers();
+        uint256 nonce = vm.getNonce(deployer);
         d = deploy(owner, council);
         vm.stopBroadcast();
+        Deployed memory e = at(deployer, nonce);
+        require(e.implementation == d.implementation && e.registry == d.registry && e.factory == d.factory, "addresses");
         verify(d, owner, council);
 
         console2.log("EPKVault", d.implementation.vaultVersion(), address(d.implementation));
         console2.log("registry", address(d.registry));
         console2.log("factory", address(d.factory));
-        console2.log(live ? "when all of it is mined: record(implementation, registry, factory)" : "rehearsal: nothing was sent");
+        if (live) console2.log("when all of it is mined: record(deployer, nonce) with", deployer, nonce);
+        else console2.log("rehearsal: nothing was sent");
+    }
+
+    /// @notice The three contracts a deployer creates one after the other, starting at this nonce.
+    function at(address deployer, uint256 nonce) public pure returns (Deployed memory d) {
+        d.implementation = EPKVault(payable(vm.computeCreateAddress(deployer, nonce)));
+        d.registry = EPKRegistry(vm.computeCreateAddress(deployer, nonce + 1));
+        d.factory = EPKVaultFactory(vm.computeCreateAddress(deployer, nonce + 2));
     }
 
     /// @notice The record of a deployment, from what is really on the chain: a broadcast that stopped half way leaves
     ///         no record of contracts that do not exist.
-    function record(address implementation, address registry, address factory) external {
+    function record(address deployer, uint256 nonce) external {
         string memory file = string.concat(network(), "/epk-v2.json");
         require(!vm.exists(file), "EPK: this network already has a record");
         address owner = vm.envAddress("EPK_OWNER");
         address council = vm.envAddress("EPK_COUNCIL");
         check(owner, council);
-        Deployed memory d =
-            Deployed(EPKVault(payable(implementation)), EPKRegistry(registry), EPKVaultFactory(factory));
+        Deployed memory d = at(deployer, nonce);
         verify(d, owner, council);
         _write(file, d, owner, council);
     }
@@ -154,6 +171,7 @@ contract DeployMainnet is Script {
         require(d.implementation.vaultVersion() == 20_401, "version");
         require(d.registry.owner() == owner && d.registry.council() == council, "registry roles");
         require(d.registry.pendingOwner() == address(0), "pending owner");
+        require(d.registry.allReleases().length == 1, "more than one release");
         require(d.registry.isApproved(impl) && d.registry.latestRelease() == impl, "genesis release");
         require(d.registry.approvalDelay() == 7 days, "not the production release window");
         require(d.factory.implementation() == impl && d.factory.registry() == address(d.registry), "factory");
@@ -165,7 +183,8 @@ contract DeployMainnet is Script {
     }
 
     function _multisig(string memory role, address account) internal view returns (uint256 needs, address[] memory signers) {
-        if (account.code.length == 0) revert NotAMultisig(role, account);
+        // code that starts with 0xEF is an account that borrows a contract's code (EIP-7702): its own key acts alone
+        if (account.code.length == 0 || account.code[0] == 0xef) revert NotAMultisig(role, account);
         try IMultisig(account).getThreshold() returns (uint256 t) {
             needs = t;
         } catch {
@@ -180,6 +199,9 @@ contract DeployMainnet is Script {
         } catch {
             revert NotAMultisig(role, account);
         }
+        // a guard is asked before every transaction, also before the one that would remove it
+        address guard = address(uint160(uint256(vm.load(account, GUARD_SLOT))));
+        if (guard != address(0)) revert HasGuard(role, guard);
     }
 
     function _write(string memory file, Deployed memory d, address owner, address council) internal {

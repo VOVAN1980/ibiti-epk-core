@@ -7,8 +7,8 @@ import type { Address } from "viem";
  * on EPKVault 2.4.1 and opt into later releases of the same registry — on the test-network rules (5-minute
  * release window and upgrade wait — the same code runs with production delays on mainnets). The registry has a
  * security council (`council`, a test key here) that may fast-track an urgent patch release; each vault still
- * opts in itself (docs/FAST_TRACK_v2.md). On BSC Testnet also the
- * PancakeSwap V2 testnet router, WBNB and Chainlink testnet feeds for DexGuard configs.
+ * opts in itself (docs/FAST_TRACK_v2.md). Also the PancakeSwap V2 testnet router and WBNB of both, and on BSC Testnet
+ * Chainlink testnet feeds for DexGuard configs.
  * Testnet only — EPK is not audited and not deployed on any mainnet.
  */
 export const networks = {
@@ -53,6 +53,10 @@ export const networks = {
       implementation: "0x8b83BABACdC7E477F40Bd11c92CcBb8b692D4566" as Address,
       /** the registry's security council (a test key on test networks) */
       council: "0x714889FEae680E012302679130AE880B010b9560" as Address,
+    },
+    dex: {
+      pancakeV2Router: "0x62FF25CFD64E55673168c3656f4902bD7Aa5F0f4" as Address,
+      wbnb: "0x4200000000000000000000000000000000000006" as Address,
     },
   },
 } as const;

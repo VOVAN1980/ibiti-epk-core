@@ -113,7 +113,8 @@ bash scripts/v2/check_release.sh bsc      # or: opbnb — registries, council, r
 forge build
 python scripts/v2/release_manifest.py          # this repository's build is the recorded 2.4.1 code
 python scripts/v2/check_release_build.py bsc   # or: opbnb — release, emergency module, registry and factory
-                                               # on the chain equal that build byte for byte (immutables masked)
+                                               # on the chain equal that build byte for byte, and the addresses
+                                               # their constructors wrote into them are the recorded ones
 ```
 
 Reports of the last check: [BSC Testnet](../deployments/bsc-testnet/verification/2026-12-23-release-build-report.txt),

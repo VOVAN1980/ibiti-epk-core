@@ -1,6 +1,6 @@
 # EPK v2 — EPKVault Specification
 
-Status: **preview — live on BSC Testnet only, internally reviewed, not independently audited, not on any mainnet.**
+Status: **preview — live on BSC Testnet and opBNB Testnet only, internally reviewed, not independently audited, not on any mainnet.**
 Release 2.1 adds guards for agent sessions (`setEnvelopeGuard`, `GuardRequired`, `afterBatch`), parallel upgrade
 clocks and 5-minute delays on public test networks — see [GUARDS_v2.md](GUARDS_v2.md) and
 [EPK_V2_UPGRADE_ARCHITECTURE.md](EPK_V2_UPGRADE_ARCHITECTURE.md).
@@ -29,9 +29,11 @@ EPK avoids this by construction: **every customer gets their own vault**. Funds 
 | **Operator signer** (per policy) | hot key, server, agent's own key, MPC or multisig (ERC-1271) | sign `Execute` batches inside the policy | change any rule |
 | **Agent** (per policy) | bot / relayer / AI agent | submit batches signed for it (`execute`) | sign, change rules |
 | **Co-signer** (per vault, optional) | independent service on separate infrastructure | approve a batch whose outflow is above `coSignAbove` | anything alone |
-| **Admin** | multisig / cold key | tighten instantly; **schedule** loosening changes | loosen without the timelock; be a guardian |
+| **Admin** | multisig / cold key | tighten instantly; **schedule** loosening changes; evacuate every tracked asset to the registered cold wallet | loosen without the timelock; be a guardian |
 | **Guardians** (≥ 2) | independent people / monitoring bots | pause, revoke, cancel pending changes, lower limits, `panic` | move funds, loosen anything, unpause, block their own removal |
 | **Recovery** (optional, recommended) | cold key | replace a lost or compromised admin (2× delay); veto pending changes (except its own replacement); evacuate to the registered cold wallet | send funds anywhere else, execute admin operations |
+| **Evacuator** (optional, off by default) | separate hot key, e.g. a monitoring service | evacuate every tracked asset to the registered cold wallet; the admin or any guardian removes it at once | anything else |
+| **Cold wallet** (optional, recommended) | the owner's offline key | receive an evacuation ([EVACUATION_v2.md](EVACUATION_v2.md)) | anything in the vault; hold any other role |
 | **Session manager** (optional) | separate hot key of the operator's backend | open agent sessions instantly inside approved envelopes; close sessions | widen any envelope, touch ordinary policies, open sessions while paused or before setup; be admin, guardian or recovery |
 
 ## 4. Lifecycle
@@ -49,12 +51,12 @@ EPK avoids this by construction: **every customer gets their own vault**. Funds 
 3. for **every** call:
    - `target` is not the vault itself; `(target, selector)` allowlisted (empty calldata = selector `0x00000000`, a plain native transfer; non-empty calldata may never use the zero selector);
    - `value ≤ maxValuePerCall`; a plain native transfer only to a **destination**; native value with a call also to a **spender**;
-   - ERC-20 `transfer` / `transferFrom`: the recipient must be a destination and the token tracked;
-   - `approve` / `increaseAllowance`: the spender must be a spender or a destination (for every amount); a non-zero allowance is **recorded and must be back to zero when the batch ends**;
+   - ERC-20 `transfer` / `transferFrom`: the recipient must be a destination, and the token tracked if the vault is the one that pays;
+   - `approve` / `increaseAllowance`: the spender must be a spender or a destination (for every amount); every approval, also of amount 0, is **recorded, and its allowance must be zero when the batch ends**;
    - `setApprovalForAll(…, true)` is forbidden;
 4. EIP-712 signature of the policy signer over policy, **agent**, calls, nonce and deadline (ECDSA, or ERC-1271 for contract signers);
-5. optional policy validator for every call (`IPolicyValidator`, reverts bubble);
-6. nonce increment, balance snapshot of all tracked assets, the calls (a `false` return from transfer/transferFrom/approve reverts);
+5. nonce increment, then the optional policy validator for every call (`IPolicyValidator`, reverts bubble): it already sees the next nonce;
+6. balance snapshot of all tracked assets, the calls (a `false` return from transfer/transferFrom/approve reverts), then the validator's `afterBatch`, which checks the real result;
 7. **outflow settlement**: every real decrease of a tracked balance over the whole batch is charged to that asset's bucket; if the batch moves more than `coSignAbove`, the co-signer's signature over `CoSign(executeDigest)` is required;
 8. every recorded allowance must be zero (pattern: `approve → use → approve(0)`).
 
@@ -76,17 +78,17 @@ Per tracked asset (`NATIVE = address(0)` for the native coin): `maxPerWindow`, `
 | `removeDestination` | `addDestination` |
 | `setSpender(…, false)`, `setEvacuator(0)` | `setSpender(…, true)`, `setEvacuator` |
 | `lowerAssetLimit` (values may only go down) | `setAsset`, `untrackAsset` |
-| `cancel(operationId)` | `setCoSigner`, `setGuardian`, `replaceGuardian`, `setDelay`, `setAdmin`, `setRecovery` |
+| `cancel(operationId)` | `setCoSigner`, `setGuardian`, `replaceGuardian`, `setDelay`, `setAdmin`, `setRecovery` (3 × delay), `setColdWallet` (3 × delay, on mainnets at least 2 days) |
 
 - Every scheduled change emits `OperationScheduled(id, data, salt, readyAt, by)` — monitoring must watch it; any guardian can `cancel` within the delay.
-- **Shielded operations**: removing or replacing a guardian cannot be cancelled by that guardian and is not invalidated by a panic, so one rogue guardian cannot freeze the vault forever. Only one such change per guardian may be pending (`OperationExists` otherwise), and it must name a real guardian: a stolen admin key cannot bury the guardians in changes that a panic does not end. Replacing the recovery key cannot be cancelled by the recovery key, and an evacuation it starts does not end it either (so a stolen one cannot freeze the vault); of several, only the one scheduled last is protected in this way. It waits **3× delay** — longer than `recoverAdmin`. So an honest recovery key beats a compromised admin even when every guardian sleeps, if it starts `recoverAdmin` within one delay and ends within every delay what the thief schedules meanwhile (one evacuation does it, or a `cancel` for each). Guardians, the admin, the evacuator and a panic can stop a replacement. The guardian count can never drop below 2 after setup.
+- **Shielded operations**: removing or replacing a guardian cannot be cancelled by that guardian and is not invalidated by a panic, so one rogue guardian cannot freeze the vault forever. Only one such change per guardian may be pending (`OperationExists` otherwise), and it must name a real guardian: a stolen admin key cannot bury the guardians in changes that a panic does not end. Replacing the recovery key cannot be cancelled by the recovery key, and an evacuation it starts does not end it either (so a stolen one cannot freeze the vault); of several, only the one scheduled last is protected in this way. It waits **3× delay** — longer than `recoverAdmin`. So an honest recovery key beats a compromised admin even when every guardian sleeps, if it starts `recoverAdmin` within one delay and ends within every delay what the thief schedules meanwhile: an evacuation (it needs a registered cold wallet) ends the ordinary changes, and **every pending removal or replacement of a guardian needs its own `cancel`**, at most one per guardian. Guardians, the admin, the evacuator and a panic can stop a replacement of the recovery key. The guardian count can never drop below 2 after setup.
 - **Recovery**: `recoverAdmin(newAdmin)` (recovery key only) schedules `setAdmin` with **2× delay**, one at a time; the admin cannot cancel it and a panic does not invalidate it; any guardian can veto it.
 - `executeScheduled` is called by the admin; the recovery key can execute only its own recovery operations. A ready operation must be executed within `GRACE_PERIOD` (14 days), otherwise it is stale and may be scheduled again.
 
 ## 8. Kill switch
 
 - `pause()` — stops all execution. Unpausing is a loosening change (timelocked).
-- `revokeAll()` — bumps `epoch`: **every** existing policy and every pending (non-shielded) operation becomes invalid at once. New policies must be created again (timelocked).
+- `revokeAll()` — bumps `epoch`: **every** existing policy and every pending change becomes invalid at once, except the removal or replacement of a guardian and the recovery key's new admin; those need a `cancel` each. New policies must be created again (timelocked).
 - `panic()` — both. One button, available to the admin and to every guardian.
 - Allowances cannot outlive a batch, so there is no forgotten permission left behind after a panic.
 
@@ -126,7 +128,7 @@ Narrowing an envelope applies to **every open session of it at once**: sessions 
 
 **Session manager**: an optional hot key (e.g. the operator's backend) set via `setSessionManager` — setting it is timelocked, removing it (`address(0)`) is instant. It must be a separate key: never the admin, a guardian or the recovery key.
 
-**Opening**: `openSession(envelopeId, signer, agent, validUntil)` — **only the session manager** (so the admin key alone can never spend instantly); only after `finalizeSetup`; not while paused; `now < validUntil ≤ now + maxTtl`; `envelopeId < 2^64`. Creates a session with an id from `2^128` upward (never shifting ordinary policy ids), the envelope's value cap, and the agent allowed until the same expiry. `signer` can be the agent's own key (fully autonomous agent).
+**Opening**: `openSession(envelopeId, signer, agent, validUntil)` — **only the session manager** (so the admin key alone can never spend instantly); only after `finalizeSetup`; not while paused; `now < validUntil ≤ now + maxTtl`; `envelopeId < 2^64 − 1`. Creates a session with an id from `2^128` upward (never shifting ordinary policy ids), the envelope's value cap, and the agent allowed until the same expiry. `signer` can be the agent's own key (fully autonomous agent).
 
 **Spending**: every outflow of a session is charged twice — against the **vault-wide** limit of the asset and against the **session's own budget** for that asset (a token bucket with capacity = the envelope's current cap; untouched = full). A session cannot move an asset its envelope gives no budget for. Destinations, allowance and co-signer rules apply as for any policy. Per-policy settings (`updatePolicy`, `setAgent`, `setCall`, `setPolicyActive`, `disallowCall`) never apply to sessions (`IsSession`).
 
@@ -152,7 +154,7 @@ Full design, comparison with immutable / beacon / migration approaches, threats 
 
 ## 12. Recommended configuration
 
-- `delay` ≥ 24 hours; **at least 3 guardians** (the enforced minimum is 2) on infrastructure independent from the operator and from each other; a recovery key in cold storage. With only 2 guardians and no recovery key, a compromised admin plus one absent guardian can take over (see the upgrade architecture, §7).
+- `delay` ≥ 24 hours; **at least 3 guardians** (the enforced minimum is 2) on infrastructure independent from the operator and from each other; a recovery key in cold storage. With only 2 guardians and no recovery key, a compromised admin plus one absent guardian, or one rogue guardian, can take over ([SECURITY_REVIEW_v2.md](SECURITY_REVIEW_v2.md#3-residual-risks-and-design-limitations) §3.5–3.6).
 - Monitoring bot as a guardian: auto-`cancel` unexpected `OperationScheduled`, auto-`panic` on anomalies.
 - Co-signer: a co-signing service on separate infrastructure, with a low `coSignAbove`.
 - `maxPerWindow` sized to **half** of what the business can afford to lose in one window: a bucket that is full when an attack starts lets up to twice the limit out within the first window (§6).

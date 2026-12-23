@@ -83,7 +83,7 @@ contract SetupDemoVault is Script {
         vm.serializeAddress(o, "coldWallet", cold);
         vm.serializeUint(o, "delay", delay);
         string memory out = vm.serializeUint(o, "envelope", ENVELOPE);
-        vm.writeJson(out, OUT());
+        EPKDemoNetwork.save(out, OUT());
 
         console2.log("Demo vault:", address(vault));
         console2.log("Vault eUSD balance:", token.balanceOf(address(vault)) / 1e18);

@@ -1,10 +1,25 @@
 // SPDX-License-Identifier: LicenseRef-IBITI-EPK-1.0
 pragma solidity ^0.8.24;
 
+import {Vm, VmSafe} from "forge-std/Vm.sol";
+
 /// @title Where the demo of each test network keeps its records
 /// @notice EPK is not audited: the demo scripts run only on the public test networks listed here (and on a
 ///         local chain), never on a mainnet. Each network keeps its own records under deployments/<network>/.
 library EPKDemoNetwork {
+    Vm private constant VM = Vm(address(uint160(uint256(keccak256("hevm cheat code")))));
+
+    /// @notice Is this `forge script` without --broadcast? Then nothing is sent, and no record of it may be written: it
+    ///         would name contracts that do not exist, and replace the record of those that do.
+    function rehearsal() internal view returns (bool) {
+        return VM.isContext(VmSafe.ForgeContext.ScriptDryRun);
+    }
+
+    /// @notice Write a record of what was sent; a rehearsal writes nothing.
+    function save(string memory json, string memory path) internal {
+        if (!rehearsal()) VM.writeJson(json, path);
+    }
+
     /// @notice deployments/<network> for this chain; reverts on any other chain.
     function dir() internal view returns (string memory) {
         uint256 id = block.chainid;

@@ -84,9 +84,10 @@ npm run example:v2-upgrade   # opt-in upgrade on BSC Testnet driven by the SDK (
 
 | Vault release | What this SDK can do with it |
 |---|---|
-| 2.4.0, 2.4.1 | everything |
-| 2.3.x | everything; an urgent fix waits like a normal release |
-| 2.1.x, 2.2.x | everything except the evacuation (it came with 2.3.0) |
+| newer than 2.4.1 | everything |
+| 2.4.0, 2.4.1 | everything except spenders (`addSpender`, `removeSpender`) and the instant removal of the evacuator |
+| 2.3.x | as 2.4.0; an urgent fix waits like a normal release |
+| 2.1.x, 2.2.x | as 2.3.x, without the evacuation (it came with 2.3.0) |
 | 2.0.x | as 2.1.x, and sessions have no guards |
 
 An SDK never changes a vault: the owner upgrades it on-chain, and the SDK reads its version.

@@ -156,8 +156,9 @@ abstract contract EPKVaultLayout {
 
 /// @title EPKVault emergency module (release 2.3.0): evacuation to the owner's cold wallet
 /// @notice Deployed by the EPKVault implementation's constructor and only ever run through the vault's own
-///         `evacuate` / `setColdWallet` / `setEvacuator` (delegatecall), on the vault's storage. Called
-///         directly it has no admin, no cold wallet and no assets, so every call fails. docs/EVACUATION_v2.md.
+///         `evacuate` / `setColdWallet` / `setEvacuator` / `setSpender` / `isSpender` (delegatecall), on the vault's
+///         storage. Called directly it has no admin, no cold wallet and no assets, so every call that would change
+///         something fails. docs/EVACUATION_v2.md.
 contract EPKVaultEmergency is EPKVaultLayout, IEPKVaultEmergency {
     address internal constant NATIVE = address(0);
     bytes4 private constant _SEL_TRANSFER = 0xa9059cbb; // transfer(address,uint256)
@@ -195,9 +196,10 @@ contract EPKVaultEmergency is EPKVaultLayout, IEPKVaultEmergency {
         paused = true;
         emit Paused(msg.sender);
         uint64 e = epoch + 1;
-        // Like `panic` it ends every pending change, except one: if the recovery key itself evacuates, its own replacement
-        // (the one scheduled last) goes on. Otherwise a stolen recovery key could keep ending it and freeze the vault.
-        // (A stolen evacuator is removed at once, see setEvacuator.)
+        // It ends the same pending changes as `panic`: all but the removal or replacement of a guardian and `recoverAdmin`,
+        // which need a `cancel` each. One more goes on: if the recovery key itself evacuates, its own replacement (the one
+        // scheduled last). Otherwise a stolen recovery key could keep ending it and freeze the vault. (A stolen evacuator
+        // is removed at once, see setEvacuator.)
         if (msg.sender == recovery) {
             Operation storage replacement = operations[exemptOperation[msg.sender]];
             if (replacement.shielded == msg.sender && replacement.epoch == epoch) replacement.epoch = e;
@@ -223,7 +225,7 @@ contract EPKVaultEmergency is EPKVaultLayout, IEPKVaultEmergency {
                 (ok,) = to.call{value: amount}("");
             } else {
                 (ok, ret) = token.call(abi.encodeWithSelector(_SEL_TRANSFER, to, amount));
-                ok = ok && (ret.length == 0 || abi.decode(ret, (bool)));
+                ok = ok && (ret.length != 32 || abi.decode(ret, (uint256)) != 0); // the same rule as for payments
             }
             if (!ok) revert TokenCallFailed(token);
             emit Evacuated(token, amount, to, msg.sender);
@@ -285,17 +287,18 @@ contract EPKVaultEmergency is EPKVaultLayout, IEPKVaultEmergency {
 ///           so nobody else's policy can ever reach these funds (no shared executor);
 ///         - role separation: operator signer / admin / guardians (stop only) / recovery key;
 ///         - outflow limits per asset, measured on real balance changes (token bucket);
-///         - destination allowlist for transfers, approvals and native value;
+///         - allowlists: destinations receive transfers, spenders take approvals and native value with a call;
 ///         - token allowances never outlive the signed batch that created them;
 ///         - optional independent co-signer for large outflows;
 ///         - asymmetric rule changes: tighten instantly, loosen only through a timelock that
 ///           guardians can veto;
-///         - one-call kill switch (`panic`) that pauses and invalidates every policy and pending change;
+///         - one-call kill switch (`panic`) that pauses and invalidates every policy and every pending change except the
+///           removal or replacement of a guardian and the recovery key's new admin (`cancel` those);
 ///         - opt-in upgrades: the vault keeps its address and funds; only its own admin can move it to
 ///           a newer registry-approved implementation, through a 2x-delay timelock guardians can veto.
 /// @dev Threat model: the operator signer, the agent and the co-signer may all be compromised at the
-///      same time. Damage is then bounded by `maxPerWindow` per tracked asset and by the destination
-///      allowlist. See docs/SPEC_v2.md, docs/SECURITY_REVIEW_v2.md, docs/EPK_V2_UPGRADE_ARCHITECTURE.md.
+///      same time. Damage is then bounded by `maxPerWindow` per tracked asset and by the allowlists of
+///      destinations and spenders. See docs/SPEC_v2.md, docs/SECURITY_REVIEW_v2.md, docs/EPK_V2_UPGRADE_ARCHITECTURE.md.
 ///      Deployed behind an ERC-1967 proxy. STORAGE LAYOUT IS APPEND-ONLY across versions
 ///      (snapshots of every release: docs/storage-layout/, compared by scripts/v2/check_storage_layout.py).
 contract EPKVault is EPKVaultLayout, Initializable, UUPSUpgradeable, IVersionedVault {
@@ -576,7 +579,9 @@ contract EPKVault is EPKVaultLayout, Initializable, UUPSUpgradeable, IVersionedV
     ///      recovery key is shielded from the recovery key (so a stolen one cannot freeze the vault, neither with
     ///      `cancel` nor with `evacuate`) and takes 3 × delay — longer than `recoverAdmin`. So an honest recovery key
     ///      wins against a compromised admin if it starts `recoverAdmin` within one delay and, until that is done, ends
-    ///      within every delay what the thief schedules (one `evacuate` does it); guardians and a panic can stop both.
+    ///      within every delay what the thief schedules: one `evacuate` for the ordinary changes, and a `cancel` for each
+    ///      guardian that is being removed or replaced. A guardian can cancel all of it except its own removal; a panic
+    ///      stops the replacement of the recovery key, but not `recoverAdmin`.
     function schedule(bytes calldata data, bytes32 salt) external onlyAdmin returns (bytes32 id) {
         if (data.length < 4) revert BadOperation();
         bytes4 sel = bytes4(data[:4]);
@@ -700,7 +705,8 @@ contract EPKVault is EPKVaultLayout, Initializable, UUPSUpgradeable, IVersionedV
         emit Paused(msg.sender);
     }
 
-    /// @notice Invalidates every policy and every pending (non-shielded) operation at once.
+    /// @notice Invalidates every policy and every pending operation at once, except the removal or replacement of a
+    ///         guardian and the recovery key's new admin.
     function revokeAll() external onlyAdminOrGuardian {
         _bumpEpoch();
     }
@@ -1164,8 +1170,8 @@ contract EPKVault is EPKVaultLayout, Initializable, UUPSUpgradeable, IVersionedV
         Policy memory p = _loadExecutablePolicy(policyId, calls.length, deadline);
         // 2) static rules for every call; remember allowances that must be zero at the end
         Approvals memory approvals = _checkCalls(policyId, p, calls);
-        // 3) operator signature (bound to policy, agent, calls, nonce, deadline, vault, chain),
-        //    optional validator, nonce increment
+        // 3) operator signature (bound to policy, agent, calls, nonce, deadline, vault, chain), nonce increment,
+        //    then the optional validator (it already sees the next nonce)
         bytes32 digest = _authorize(policyId, p, calls, deadline, signature);
         // 4) run the batch, measuring real balance changes
         uint256[] memory balancesBefore = _snapshotBalances();
@@ -1275,7 +1281,7 @@ contract EPKVault is EPKVaultLayout, Initializable, UUPSUpgradeable, IVersionedV
     // slither-disable-start arbitrary-send-eth,low-level-calls,calls-loop
     // arbitrary-send-eth (reviewed, tested): sending value to the batch targets IS the vault's job.
     // Before this point `_checkCall` has required, for every call: target allowlisted for the policy,
-    // value <= maxValuePerCall, native asset tracked and target an allowlisted destination; the batch
+    // value <= maxValuePerCall, native asset tracked and target an allowlisted destination or spender; the batch
     // is signed by the policy signer and submitted by an allowed agent; afterwards the real outflow is
     // charged against the per-window limit. Proof: test/v2/EPKVault.reentrancy.t.sol and the
     // invariants in test/v2/EPKVault.invariant.t.sol.

@@ -149,6 +149,41 @@ contract DeployMainnetTest is Test {
         script.check(owner, council);
     }
 
+    /// A guard is asked before every transaction and can refuse them all, for good.
+    function test_multisigsWithAGuardAreRefused() public {
+        address guard = makeAddr("guard");
+        vm.store(owner, keccak256("guard_manager.guard.address"), bytes32(uint256(uint160(guard))));
+        vm.expectRevert(abi.encodeWithSelector(DeployMainnet.HasGuard.selector, "registry owner", guard));
+        script.check(owner, council);
+    }
+
+    /// An ordinary account may borrow a Safe's code (EIP-7702); its own key still acts alone.
+    function test_anAccountWithBorrowedCodeIsNoMultisig() public {
+        address person = makeAddr("person");
+        vm.etch(person, abi.encodePacked(hex"ef0100", council));
+        vm.expectRevert(abi.encodeWithSelector(DeployMainnet.NotAMultisig.selector, "security council", person));
+        script.check(owner, person);
+    }
+
+    /// The addresses follow from the deployer and its nonce, so no other contract can be written down.
+    function test_theAddressesFollowFromTheDeployer() public {
+        uint256 nonce = vm.getNonce(address(script));
+        DeployMainnet.Deployed memory d = script.deploy(owner, council);
+        DeployMainnet.Deployed memory e = script.at(address(script), nonce);
+        assertEq(address(e.implementation), address(d.implementation));
+        assertEq(address(e.registry), address(d.registry));
+        assertEq(address(e.factory), address(d.factory));
+    }
+
+    function test_aRegistryWithAnotherReleaseIsNotRecorded() public {
+        DeployMainnet.Deployed memory d = script.deploy(owner, council);
+        address other = address(new SaysItIsTheRelease(d.implementation.vaultVersion() + 1));
+        vm.prank(owner);
+        d.registry.proposeRelease(other);
+        vm.expectRevert("more than one release");
+        script.verify(d, owner, council);
+    }
+
     function test_theSamePeopleCannotActForBoth() public {
         vm.expectRevert(abi.encodeWithSelector(DeployMainnet.SameAddress.selector, owner));
         script.check(owner, owner);

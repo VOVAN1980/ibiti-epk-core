@@ -454,8 +454,8 @@ async function verify() {
     const tx = await rpc("eth_getTransactionByHash", t.tx), rc = await rpc("eth_getTransactionReceipt", t.tx), found = fromNode("from ");
     log("info", `step ${t.step}  ${t.what}`);
     if (!tx || !rc) {
-      log("old", "  no node asked still returns this transaction (public nodes drop old ones) — open it on the explorer, or put an archive node first");
-      set("x-" + t.tx, pill("warn", "not kept by nodes")); set("a-" + t.tx, pill("warn", "not kept by nodes")); continue;
+      log("old", "  NOT CHECKED: no node asked knows this transaction (dropped, or it never existed) — open it on the explorer, or put an archive node first");
+      set("x-" + t.tx, pill("warn", "no node knows it")); set("a-" + t.tx, pill("warn", "no node knows it")); continue;
     }
     receipts.push(rc);
     const block = parseInt(rc.blockNumber, 16), status = parseInt(rc.status, 16);

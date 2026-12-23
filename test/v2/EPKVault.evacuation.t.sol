@@ -27,6 +27,21 @@ contract ReenteringColdWallet {
     }
 }
 
+/// A token that answers `transfer` with a number instead of `true`.
+contract AmountToken {
+    mapping(address => uint256) public balanceOf;
+
+    function mint(address to, uint256 amount) external {
+        balanceOf[to] += amount;
+    }
+
+    function transfer(address to, uint256 amount) external returns (uint256) {
+        balanceOf[msg.sender] -= amount;
+        balanceOf[to] += amount;
+        return amount;
+    }
+}
+
 /// A vault whose roles already overlap, as a vault configured before 2.4.1 could be (test only: writes the
 /// roles straight into storage).
 contract EPKVaultOverlap is EPKVault {
@@ -603,8 +618,9 @@ contract EPKVaultEvacuationTest is Test {
     }
 
     /// The admin key is stolen, the guardians are silent, and the thief pauses first. The recovery key alone still
-    /// holds out: an evacuation before every deadline, and after 2 x delay the new admin takes over. Whatever would
-    /// win the race for the thief (a shorter delay, a guardian of their own, a role for the new admin) dies with it.
+    /// holds out: before every deadline an evacuation, which ends the ordinary changes (a shorter delay, a guardian of
+    /// the thief's own, a role for the new admin), and a cancel for each guardian that is being replaced, which no
+    /// evacuation ends. After 2 x delay the new admin takes over.
     function test_recoveryKeyAloneHoldsOutUntilTheNewAdmin() public {
         address newAdmin = makeAddr("newAdmin");
         vm.prank(recoveryKey);
@@ -620,15 +636,24 @@ contract EPKVaultEvacuationTest is Test {
         vault.pause();
         vault.schedule(key, 0);
         vm.stopPrank();
+        bytes[2] memory swaps = [
+            abi.encodeCall(EPKVault.replaceGuardian, (guardian, attacker)),
+            abi.encodeCall(EPKVault.replaceGuardian, (guardian2, newAdmin))
+        ];
         for (uint256 i = 0; i < 2; i++) {
             vm.startPrank(admin);
             for (uint256 k = 0; k < 4; k++) {
                 vault.schedule(tricks[k], bytes32(i));
             }
+            vault.schedule(swaps[0], bytes32(i));
+            vault.schedule(swaps[1], bytes32(i));
             vm.stopPrank();
             vm.warp(_now() + DELAY - 1);
-            vm.prank(recoveryKey);
+            vm.startPrank(recoveryKey);
             IEPKVaultEmergency(address(vault)).evacuate(_all());
+            vault.cancel(vault.hashOperation(swaps[0], bytes32(i)));
+            vault.cancel(vault.hashOperation(swaps[1], bytes32(i)));
+            vm.stopPrank();
             vm.warp(_now() + 1);
             for (uint256 k = 0; k < 4; k++) {
                 vm.prank(admin);
@@ -647,6 +672,64 @@ contract EPKVaultEvacuationTest is Test {
         vm.expectRevert(EPKVault.UnknownOperation.selector);
         vault.executeScheduled(key, 0);
         assertEq(vault.recovery(), recoveryKey);
+    }
+
+    /// The reason for those cancels: an evacuation alone leaves a guardian's replacement alive, and with it the thief wins.
+    function test_anEvacuationDoesNotEndAGuardiansReplacement() public {
+        address newAdmin = makeAddr("newAdmin");
+        vm.prank(recoveryKey);
+        bytes32 rescue = vault.recoverAdmin(newAdmin, 0);
+        bytes memory swap = abi.encodeCall(EPKVault.replaceGuardian, (guardian, attacker));
+        vm.prank(admin);
+        vault.schedule(swap, 0);
+        vm.prank(recoveryKey);
+        IEPKVaultEmergency(address(vault)).evacuate(_all());
+        vm.warp(_now() + DELAY);
+        vm.prank(admin);
+        vault.executeScheduled(swap, 0);
+        vm.prank(attacker);
+        vault.cancel(rescue);
+    }
+
+    /// Nothing but `cancel` stops the recovery key's new admin: a panic does not.
+    function test_aPanicDoesNotStopRecoverAdmin() public {
+        vm.prank(recoveryKey);
+        vault.recoverAdmin(attacker, 0);
+        vm.prank(guardian);
+        vault.panic();
+        vm.warp(_now() + 2 * DELAY);
+        vm.prank(recoveryKey);
+        vault.executeScheduled(abi.encodeCall(EPKVault.setAdmin, (attacker)), 0);
+        assertEq(vault.admin(), attacker);
+    }
+
+    /// A token that answers `transfer` with the amount instead of `true` can be paid with, so it can be evacuated too.
+    function test_E9_tokenThatAnswersWithTheAmount() public {
+        AmountToken odd = new AmountToken();
+        _timelocked(vault, abi.encodeCall(EPKVault.setAsset, (address(odd), 100e18, 1 days, type(uint128).max)), bytes32("odd"), DELAY);
+        odd.mint(address(vault), 5e18);
+        vm.prank(admin);
+        IEPKVaultEmergency(address(vault)).evacuate(_all());
+        assertEq(odd.balanceOf(cold), 5e18);
+        assertEq(token.balanceOf(cold), 1_000e18);
+    }
+
+    /// Native coin is an asset like any other: untracked, it stays behind.
+    function test_untrackedNativeCoinStaysBehind() public {
+        EPKVault v = _newVault(DELAY, bytes32("native"));
+        vm.startPrank(admin);
+        v.setAsset(address(token), 100e18, 1 days, type(uint128).max);
+        IEPKVaultEmergency(address(v)).setColdWallet(cold);
+        v.finalizeSetup();
+        vm.stopPrank();
+        vm.deal(address(v), 3 ether);
+        vm.prank(admin);
+        IEPKVaultEmergency(address(v)).evacuate(_all());
+        assertEq(address(v).balance, 3 ether);
+        address[] memory native = new address[](1);
+        vm.prank(admin);
+        vm.expectRevert(abi.encodeWithSelector(EPKVault.UntrackedAsset.selector, address(0)));
+        IEPKVaultEmergency(address(v)).evacuate(native);
     }
 
     /// SPEC: no funds move during setup.

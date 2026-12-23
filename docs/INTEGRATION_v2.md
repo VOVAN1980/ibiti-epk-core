@@ -2,8 +2,8 @@
 
 For teams that run trading bots, AI agents or payment automation and want their funds in a vault where a
 hacked server, a stolen bot key or a misbehaving agent cannot take more than your limits, nor pay addresses you
-did not approve. Everything below runs today on **BSC
-Testnet** with `@ibiti/epk-sdk/v2` (`sdk/` in this repository). EPK is **not audited and not on mainnet**;
+did not approve. Everything below runs on **BSC Testnet** and **opBNB
+Testnet** with `@ibiti/epk-sdk/v2` (`sdk/` in this repository); what needs a vault newer than release 2.4.1 says so. EPK is **not audited and not on mainnet**;
 the SDK and the contracts are under the IBITI Labs EPK License: free to read, test on test networks and help
 develop; hackathons, grants, real assets and commercial use need written permission (see [`LICENSING.md`](../LICENSING.md)).
 
@@ -44,7 +44,8 @@ fine for a demo, never for a real vault.
 | **Guardians (≥ 2)** | Independent keys or services (e.g. the EPK Watchtower). They can only **stop** — pause, cancel a scheduled change, tighten — never move funds. |
 | **Recovery** | A cold key that can replace a lost admin through the timelock. |
 | **Limits** | Per asset, per window, measured on real balance changes. Everything that leaves the vault counts. |
-| **Destinations** | The only addresses that may receive funds, approvals or native value. |
+| **Destinations** | The payees: the only addresses that may receive a transfer. |
+| **Spenders** | Contracts that may take tokens through an approval, or native value with a call, within a batch (a DEX router); never a plain transfer. |
 | **Policy** | A bot / operator key: which calls it may make (`target + function`), value per call, optional **guard**. |
 | **Session** | An AI agent's short-lived key with its own budget, opened instantly inside an **envelope** the owner approved. |
 | **Guard** | Extra rules per policy / envelope: **DexGuard** (safe swaps against Chainlink prices), **ThreatFeed V2** (blocklist), **CompositeGuard** (both). |
@@ -151,15 +152,28 @@ const dex = await deployDexGuard(adminWallet, publicClient, {
   routers: [{ router: networks.bscTestnet.dex.pancakeV2Router, kind: "V2" }],
   tokens: [{ token: WBNB, feed: networks.bscTestnet.chainlink["BNB/USD"], maxAge: 3_600, maxAmountIn: parseEther("1"), minPrice: 10n ** 8n, maxPrice: 10n ** 13n }, /* … */],
 });
-// the router takes tokens through approvals: a spender, never a destination
-await admin.apply([vaultActions.addSpender(networks.bscTestnet.dex.pancakeV2Router)]);
+const router = networks.bscTestnet.dex.pancakeV2Router;
+// during setup, as here; after finalizeSetup each of these waits in the timelock
+const { policyIds: [trading] } = await admin.apply([
+  vaultActions.addSpender(router),                                      // it takes tokens through approvals: never a destination
+  vaultActions.setAsset(NATIVE, parseEther("1"), 86_400),               // every traded asset is tracked and limited,
+  vaultActions.setAsset(USDT, parseUnits("1000", 18), 86_400),          // native coin too
+  vaultActions.createPolicy(BOT, 0, parseEther("0.1"), dex),            // native coin per call: 0.1; the guard checks every swap
+]);
+await admin.apply([
+  vaultActions.setAgent(trading, BOT),
+  vaultActions.setCall(trading, router, selector("swapExactETHForTokens(uint256,address[],address,uint256)")),
+  // selling tokens also needs swapExactTokensForETH / swapExactTokensForTokens on the router, and approve(address,uint256) on the token
+]);
 const plan = await planGuardedSwap({ publicClient, guard: dex, router, vault, path: [WBNB, USDT], amountIn, native: true });
 // plan.calls → signBatch / execute as in §4. planGuardedSwap throws if the pool is off the Chainlink price.
 ```
 
 **Never put a router on the list of destinations.** Anything that lies in a router can be taken by anyone, so a key that may
 only pay could send tokens there for a thief to collect. `addSpender` lets the router take tokens through an approval, or
-native coin with a call, and never a plain transfer. `getVaultHealth` warns about a known router among the destinations.
+native coin with a call, and never a plain transfer. It needs a vault newer than release 2.4.1: up to that release there is one list, a
+router has to be a destination, and only the guard keeps transfers away from it. `getVaultHealth` compares the payees with the routers it knows:
+those of the presets and of the vault's DexGuards, and the ones you pass.
 
 **A vault that comes from an older release** keeps its lists and its guards; upgrading the code changes neither. Afterwards:
 
@@ -179,20 +193,25 @@ import { EPKEmergency, getVaultHealth, getPendingOperations, formatVaultHealth }
 
 const guardian = new EPKEmergency(vault, publicClient, guardianWallet);
 await guardian.pause();                          // no payments; everything else stays
-await guardian.panic();                          // pause, and end every policy, session and pending change
+await guardian.panic();                          // pause, and end every policy, session and pending change (but see below)
 await guardian.cancel(operationId);              // veto one scheduled change
-await guardian.removeEvacuator();                // the evacuator's key was stolen: gone at once
+await guardian.removeEvacuator();                // the evacuator's key was stolen: gone at once (vaults newer than 2.4.1)
 
 const rescue = new EPKEmergency(vault, publicClient, recoveryWallet);
 await rescue.recoverAdmin(newAdmin, salt);       // the admin key is lost or stolen; takes 2 × the delay
 await rescue.executeRecovery(newAdmin, salt);
 
-await rescue.evacuate();                         // everything to the cold wallet registered in advance, and pause
+await rescue.evacuate();                         // every tracked asset to the cold wallet registered in advance, and pause
 
 // is this vault set up well? reads only; `fromBlock` = the block the vault was created in
 console.log(formatVaultHealth(await getVaultHealth(publicClient, vault, fromBlock)));
 await getPendingOperations(publicClient, vault, fromBlock);   // what is waiting in the timelock, decoded
 ```
+
+**After a panic or an evacuation, look at what is still waiting.** Both end every pending change except two kinds: the removal or
+replacement of a guardian, and the recovery key's new admin. If the admin key is stolen, the thief may be waiting for exactly
+those. So call `getPendingOperations` and `cancel` each one that is not yours; there is at most one per guardian. If only the recovery key is
+awake, start `recoverAdmin` within one delay and repeat both steps within every delay until it is through.
 
 Register the cold wallet (`vaultActions.setColdWallet`) and, if you want one, an evacuator (`setEvacuator`) during
 setup. Who may press which button is in the comment of `EPKEmergency`. After a panic the owner creates the policies
@@ -220,6 +239,7 @@ Watchtower is running or whether two addresses belong to one person.
 - [ ] Limits sized to **half** of what you can afford to lose in the first window (§3); per-session budgets smaller still.
 - [ ] `getVaultHealth` reports nothing in `danger` or `warning` that you cannot explain.
 - [ ] A cold wallet is registered, and you have tried its key.
+- [ ] Every asset the vault holds is tracked, native coin included (`setAsset(NATIVE, …)`): an evacuation leaves the others behind.
 - [ ] Only your own addresses as destinations, routers as spenders; every trading policy / envelope has a guard.
 - [ ] The Watchtower (or your own monitor) runs as a guardian on a server that is always on, and alerts a human.
 - [ ] You rehearsed `pause` / `panic`, recovery and an evacuation (`npm run example:v2-lifecycle`, then on testnet).

@@ -368,7 +368,7 @@ contract DeployGuardDemo is GuardDemoPool {
         vm.serializeUint(o, "envelopeGuarded", GUARDED);
         vm.serializeUint(o, "envelopeUnguarded", UNGUARDED);
         string memory out = vm.serializeUint(o, "createdAtBlock", block.number);
-        vm.writeJson(out, EPKDemoNetwork.file("epk-guards.json"));
+        EPKDemoNetwork.save(out, EPKDemoNetwork.file("epk-guards.json"));
 
         console2.log("guard demo vault:", address(vault), "version", vault.vaultVersion());
         console2.log("DexGuard:", address(dex));

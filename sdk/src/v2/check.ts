@@ -1,7 +1,5 @@
-import {
-  type Address, type Hex, AbiDecodingDataSizeTooSmallError, AbiDecodingZeroDataError, BaseError, ContractFunctionRevertedError,
-  ContractFunctionZeroDataError, encodeAbiParameters, getAddress, keccak256, maxUint128, zeroAddress,
-} from "viem";
+import { type Address, type Hex, getAddress, maxUint128, zeroAddress } from "viem";
+import { GRACE_PERIOD, inBatches, patiently, readOperation, readOrAbsent } from "./chain.js";
 import type { AnyPublicClient } from "./client.js";
 
 import { epkRegistryAbi } from "./abi/epkRegistryAbi.js";
@@ -55,11 +53,11 @@ export type VaultHealth = {
 };
 
 const IMPLEMENTATION_SLOT = "0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc";
-const OPERATIONS_SLOT = 16n; // docs/storage-layout: mapping(bytes32 => Operation) operations
 const TEST_CHAINS = [97, 5611, 11155111];
-const GRACE_PERIOD = 14n * 86_400n;
-const MAX_POLICIES_READ = 50n;
-const MAX_ENVELOPES_READ = 10n;
+const MAX_POLICIES_READ = 300n;
+const MAX_SESSIONS_READ = 25n;
+const FIRST_ENVELOPES = 10;
+const SESSION_ID_BASE = 1n << 128n;
 const MAX_RELEASES_READ = 300;
 /** `RULES()` of the current DexGuard and CompositeGuard; older ones have none. */
 const GUARD_RULES = 2n;
@@ -72,21 +70,17 @@ const guardAbi = [
   { type: "function", name: "RULES", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] },
   { type: "function", name: "maxSlippageBps", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] },
   { type: "function", name: "children", stateMutability: "view", inputs: [], outputs: [{ type: "address[]" }, { type: "bool[]" }] },
+  { type: "function", name: "routers", stateMutability: "view", inputs: [], outputs: [{ type: "address[]" }] },
 ] as const;
 
-/** The DexGuards and CompositeGuards among `guards` (and inside the composites) that still have the older rules. */
-async function oldGuards(client: AnyPublicClient, guards: Address[]): Promise<Address[]> {
-  // undefined = the contract has no such function; anything else that goes wrong (a rate limit) stays an error
-  const absent = [ContractFunctionRevertedError, ContractFunctionZeroDataError, AbiDecodingZeroDataError, AbiDecodingDataSizeTooSmallError];
-  const ask = async <T>(address: Address, functionName: string): Promise<T | undefined> => {
-    try {
-      return (await client.readContract({ address, abi: guardAbi, functionName: functionName as never })) as T;
-    } catch (e) {
-      if (e instanceof BaseError && e.walk((x) => absent.some((c) => x instanceof c)) !== null) return undefined;
-      throw e;
-    }
-  };
-  const out = new Set<Address>();
+/**
+ * Looks at the guards in use, also inside composites: which DexGuards and CompositeGuards still have the older rules, and which
+ * routers the DexGuards trade with.
+ */
+async function lookAtGuards(client: AnyPublicClient, guards: Address[]): Promise<{ old: Address[]; routers: Address[] }> {
+  const ask = <T>(address: Address, functionName: string) => readOrAbsent<T>(() => client.readContract({ address, abi: guardAbi, functionName: functionName as never }));
+  const old = new Set<Address>();
+  const routers = new Set<Address>();
   const seen = new Set<string>();
   for (const queue = [...guards]; queue.length; ) {
     const g = queue.shift()!;
@@ -94,16 +88,19 @@ async function oldGuards(client: AnyPublicClient, guards: Address[]): Promise<Ad
     seen.add(g.toLowerCase());
     const [children, slippage] = await Promise.all([ask<readonly [readonly Address[], readonly boolean[]]>(g, "children"), ask<bigint>(g, "maxSlippageBps")]);
     if (children === undefined && slippage === undefined) continue; // some other validator
-    if (((await ask<bigint>(g, "RULES")) ?? 0n) < GUARD_RULES) out.add(g);
+    if (((await ask<bigint>(g, "RULES")) ?? 0n) < GUARD_RULES) old.add(g);
+    if (slippage !== undefined) for (const r of (await ask<readonly Address[]>(g, "routers")) ?? []) routers.add(r);
     queue.push(...(children?.[0] ?? []));
   }
-  return [...out];
+  return { old: [...old], routers: [...routers] };
 }
 
 const read = <T>(client: AnyPublicClient, address: Address, functionName: string, args: readonly unknown[] = []) =>
-  client.readContract({ address, abi: epkVaultAbi, functionName: functionName as never, args: args as never }) as Promise<T>;
+  patiently(() => client.readContract({ address, abi: epkVaultAbi, functionName: functionName as never, args: args as never })) as Promise<T>;
 
 type Log = { eventName: string; args: Record<string, unknown> };
+
+const HISTORY = ["GuardianSet", "OperationScheduled", "EnvelopeSet", "EnvelopeGuardSet"];
 
 /**
  * The vault's own history of guardians and scheduled changes, in block ranges a public node accepts. Some nodes drop
@@ -112,7 +109,7 @@ type Log = { eventName: string; args: Record<string, unknown> };
  * scheduled a moment ago is exactly the one that must not be missed.
  */
 async function historyOf(client: AnyPublicClient, vault: Address, fromBlock: bigint, toBlock: bigint) {
-  const events = epkVaultAbi.filter((x) => x.type === "event" && (x.name === "GuardianSet" || x.name === "OperationScheduled"));
+  const events = epkVaultAbi.filter((x) => x.type === "event" && HISTORY.includes(x.name));
   const out: Log[] = [];
   let step = 5_000n;
   for (let from = fromBlock; from <= toBlock; ) {
@@ -132,7 +129,8 @@ async function historyOf(client: AnyPublicClient, vault: Address, fromBlock: big
   if (BigInt(guardians.length) !== count) {
     throw new Error(`found ${guardians.length} of ${count} guardians: fromBlock is after the vault's creation, or this node has dropped old events; use another node`);
   }
-  return { guardians, scheduled: out.filter((l) => l.eventName === "OperationScheduled") };
+  const envelopes = [...new Set(out.filter((l) => l.eventName.startsWith("Envelope")).map((l) => l.args.envelopeId as bigint))];
+  return { guardians, envelopes, scheduled: out.filter((l) => l.eventName === "OperationScheduled") };
 }
 
 /** Who holds which role. Guardians are listed only when `fromBlock` (the vault's creation block or earlier) is given. */
@@ -177,16 +175,10 @@ async function pendingOf(client: AnyPublicClient, vault: Address, scheduled: Log
   for (const l of scheduled) byId.set(l.args.id as Hex, l);
   const out: PendingOperation[] = [];
   for (const [id, l] of byId) {
-    const slot = BigInt(keccak256(encodeAbiParameters([{ type: "bytes32" }, { type: "uint256" }], [id, OPERATIONS_SLOT])));
-    const [w0, w1] = await Promise.all(
-      [slot, slot + 1n].map(async (s) => BigInt((await client.getStorageAt({ address: vault, slot: `0x${s.toString(16).padStart(64, "0")}` })) ?? "0x0")),
-    );
-    const field = (w: bigint, byte: number, bytes: number) => (w >> BigInt(byte * 8)) & ((1n << BigInt(bytes * 8)) - 1n);
-    const readyAt = field(w0!, 0, 8);
-    const opVersion = field(w1!, 20, 8);
-    if (opVersion === 0n) continue; // executed or cancelled
-    const exempt = field(w0!, 16, 1) === 1n; // survives a panic and an upgrade
-    if (!exempt && (field(w0!, 8, 8) !== epoch || opVersion !== version)) continue;
+    const op = await readOperation(client, vault, id);
+    if (!op) continue; // executed or cancelled
+    if (!op.exempt && (op.epoch !== epoch || op.version !== version)) continue; // ended by a panic or an upgrade
+    const readyAt = op.readyAt;
     if (block.timestamp > readyAt + GRACE_PERIOD) continue;
     const data = l.args.data as Hex;
     const call = describeScheduledCall(data);
@@ -212,9 +204,15 @@ async function pendingOf(client: AnyPublicClient, vault: Address, scheduled: Log
  * addresses belong to one person, or whether a key is kept safely: those stay the owner's job.
  *
  * @param fromBlock the vault's creation block (or earlier): also lists the guardians and the pending changes.
- * @param routers routers and pools your vault uses, besides those in `networks`: none of them may be a payee.
+ * @param more `routers`: routers and pools your vault uses, besides those in `networks` and in its DexGuards (none of them may
+ * be a payee). `envelopes`: ids of session envelopes above 9; with `fromBlock` they are found by themselves.
  */
-export async function getVaultHealth(client: AnyPublicClient, vault: Address, fromBlock?: bigint, routers: readonly Address[] = []): Promise<VaultHealth> {
+export async function getVaultHealth(
+  client: AnyPublicClient,
+  vault: Address,
+  fromBlock?: bigint,
+  more: { routers?: readonly Address[]; envelopes?: readonly bigint[] } = {},
+): Promise<VaultHealth> {
   const findings: CheckFinding[] = [];
   const add = (id: string, level: CheckLevel, text: string) => findings.push({ id, level, text });
 
@@ -226,7 +224,7 @@ export async function getVaultHealth(client: AnyPublicClient, vault: Address, fr
     read<bigint>(client, vault, "delay"),
     read<Address>(client, vault, "registry"),
     read<readonly Address[]>(client, vault, "trackedAssets"),
-    client.getStorageAt({ address: vault, slot: IMPLEMENTATION_SLOT }),
+    patiently(() => client.getStorageAt({ address: vault, slot: IMPLEMENTATION_SLOT })),
     rolesOf(client, vault, version),
     read<bigint>(client, vault, "nextPolicyId"),
     read<bigint>(client, vault, "epoch"),
@@ -235,6 +233,7 @@ export async function getVaultHealth(client: AnyPublicClient, vault: Address, fr
   if (history) roles.guardians = history.guardians;
   const implementation = getAddress(`0x${(implWord ?? "0x").slice(2).padStart(64, "0").slice(24)}`);
   const testChain = TEST_CHAINS.includes(chainId);
+  const now = (await patiently(() => client.getBlock())).timestamp;
   const v = (n: number) => `${Math.floor(n / 10_000)}.${Math.floor(n / 100) % 100}.${n % 100}`;
 
   // ---- state
@@ -243,43 +242,39 @@ export async function getVaultHealth(client: AnyPublicClient, vault: Address, fr
   if (paused) add("paused", "warning", "The vault is paused: no payment can run until the owner unpauses it through the timelock.");
 
   // ---- release
+  // undefined = this registry has no such function (each generation knows more than the one before); a node that fails is an error
   const ask = <T>(functionName: string, args: readonly unknown[] = []) =>
-    (client.readContract({ address: registry, abi: epkRegistryAbi, functionName: functionName as never, args: args as never }) as Promise<T>).catch(() => undefined);
-  const [usable, listed, latest, newest] = await Promise.all([
+    readOrAbsent<T>(() => client.readContract({ address: registry, abi: epkRegistryAbi, functionName: functionName as never, args: args as never }));
+  const [usable, listed, latest, all] = await Promise.all([
     ask<boolean>("isApproved", [implementation]),
     ask<bigint>("versionOf", [implementation]),
     ask<bigint>("latestVersion").then((x) => (x === undefined ? undefined : Number(x))),
-    ask<Address>("latestRelease"), // registries from before 2.4.1 cannot say
+    ask<readonly Address[]>("allReleases"),
   ]);
-  const newestUsable = newest === undefined ? undefined : await ask<boolean>("isApproved", [newest]);
-  // `latestRelease` may name junk that was revoked long ago: then look for the newest usable release in the whole list
-  let usableVersion = newestUsable ? latest : undefined;
-  if (newestUsable === false) {
-    const all = (await ask<readonly Address[]>("allReleases"))?.slice(-MAX_RELEASES_READ) ?? [];
-    for (let k = 0; k < all.length; k += 25) {
-      const found = await Promise.all(
-        all.slice(k, k + 25).map(async (r) => ((await ask<boolean>("isApproved", [r])) ? Number((await ask<bigint>("versionOf", [r])) ?? 0n) : 0)),
-      );
-      usableVersion = Math.max(usableVersion ?? 0, ...found) || undefined;
-    }
-  }
-  // a patch of the vault's own version may be usable while a newer feature release still waits (registries that list by number)
-  const patches = await Promise.all(
-    Array.from({ length: Math.min(10, 99 - (version % 100)) }, async (_, i) => {
-      const at = await ask<Address>("releaseOf", [BigInt(version + 1 + i)]);
-      if (at === undefined || at === zeroAddress || !(await ask<boolean>("isApproved", [at]))) return undefined;
-      return { version: version + 1 + i, urgent: (await ask<boolean>("isUrgent", [at])) === true };
-    }),
-  );
-  const patch = patches.filter((p) => p !== undefined).at(-1);
-  if (usable === undefined || listed === undefined || latest === undefined) add("release", "warning", "The vault's release registry did not answer.");
+  // older registries cannot list everything: the latest one (if they can name it) and the releases this SDK knows
+  const presets = Object.values(networks).flatMap((n) => (n.chainId === chainId ? [n.epk.implementation as Address] : []));
+  const latestRelease = all ? undefined : await ask<Address>("latestRelease");
+  const candidates = all ? all.slice(-MAX_RELEASES_READ) : [...new Set([...(latestRelease ? [latestRelease] : []), ...presets])];
+  const newer = (
+    await inBatches(candidates, 10, async (r) => {
+      const n = Number((await ask<bigint>("versionOf", [r])) ?? 0n);
+      if (n <= version || !(await ask<boolean>("isApproved", [r]))) return undefined;
+      return { version: n, urgent: (await ask<boolean>("isUrgent", [r])) === true };
+    })
+  ).filter((x) => x !== undefined);
+  const best = newer.sort((a, b) => a.version - b.version).at(-1);
+  const urgent = newer.some((x) => x.urgent);
+  if (usable === undefined || listed === undefined || latest === undefined) add("release", "warning", "The vault's release registry did not answer as one.");
   else if (listed === 0n) add("release", "danger", "The code this vault runs is not listed in its registry at all.");
   else if (!usable) add("release", "danger", `The registry no longer approves the code this vault runs (${v(version)}): it was revoked. Read the release notes and upgrade.`);
-  else if (patch) add("release", patch.urgent ? "danger" : "warning", `The vault runs ${v(version)}; ${v(patch.version)} is ready to install${patch.urgent ? " and is an URGENT security fix" : ""}.`);
-  else if (newestUsable === false && usableVersion !== undefined && usableVersion > version) add("release", "warning", `The vault runs ${v(version)}; ${v(usableVersion)} is ready to install.`);
-  else if (latest > version && newestUsable === false) add("release", "info", `The vault runs ${v(version)}. The registry also lists ${v(latest)}, which is not usable: still in its public window, or revoked.`);
-  else if (latest > version) add("release", "warning", `The vault runs ${v(version)}; the registry lists ${v(latest)}.`);
-  else add("release", "ok", `The vault runs ${v(version)}, the newest release its registry lists.`);
+  else if (best) {
+    const how = best.urgent ? " and is an URGENT security fix" : urgent ? ", and one of the releases before it is an URGENT security fix" : "";
+    add("release", urgent ? "danger" : "warning", `The vault runs ${v(version)}; ${v(best.version)} is ready to install${how}.`);
+  } else if (latest > version && (all || latestRelease)) {
+    add("release", "info", `The vault runs ${v(version)}. The registry also lists ${v(latest)}, which is not usable: still in its public window, or revoked.`);
+  } else if (latest > version) {
+    add("release", "warning", `The vault runs ${v(version)}; the registry lists ${v(latest)}. This registry cannot say whether it is ready or an urgent security fix: read the release notes.`);
+  } else add("release", "ok", `The vault runs ${v(version)}, the newest release its registry lists.`);
 
   // ---- roles
   if (roles.guardianCount < 2) add("guardians", "danger", `Only ${roles.guardianCount} guardian(s): at least two independent ones are needed.`);
@@ -305,31 +300,88 @@ export async function getVaultHealth(client: AnyPublicClient, vault: Address, fr
     if (areGuardians[i]) overlaps.push(`${name} = a guardian (${a})`);
     for (const [other, b] of held.slice(i + 1)) if (a.toLowerCase() === b.toLowerCase()) overlaps.push(`${name} = ${other} (${a})`);
   });
-  if (overlaps.length) add("separate-keys", "danger", `One key holds two roles: ${overlaps.join("; ")}. Give each role its own key.`);
-  else add("separate-keys", "ok", "Every role has its own address.");
+  // ---- policies, sessions and envelopes that are in use
+  const isLive = (p: readonly unknown[]) => Boolean(p[1]) && p[3] === epoch && (Number(p[2]) === 0 || BigInt(p[2] as number) > now);
+  const count = nextPolicyId < MAX_POLICIES_READ ? nextPolicyId : MAX_POLICIES_READ;
+  const readPolicy = async (id: bigint) => ({ id, p: await read<readonly unknown[]>(client, vault, "policies", [id]) });
+  const allPolicies = await inBatches(Array.from({ length: Number(count) }, (_, i) => BigInt(i)), 25, readPolicy);
+  const policies = allPolicies.filter((x) => isLive(x.p));
+  const nextSession = (await readOrAbsent<bigint>(() => client.readContract({ address: vault, abi: epkVaultAbi, functionName: "nextSessionId" }))) ?? 0n;
+  const firstSession = nextSession - MAX_SESSIONS_READ > SESSION_ID_BASE ? nextSession - MAX_SESSIONS_READ : SESSION_ID_BASE;
+  const sessionIds = nextSession > firstSession ? Array.from({ length: Number(nextSession - firstSession) }, (_, i) => firstSession + BigInt(i)) : [];
+  const sessions = (await inBatches(sessionIds, 25, readPolicy)).filter((x) => isLive(x.p));
 
-  // ---- routers as payees: what lies in a router can be taken by anyone
-  const known = [...Object.values(networks).flatMap((n) => (n.chainId === chainId && "dex" in n ? [n.dex.pancakeV2Router as Address] : [])), ...routers];
-  const payees = (await Promise.all(known.map(async (r) => ((await read<boolean>(client, vault, "isDestination", [r])) ? [r] : [])))).flat();
-  if (payees.length) {
-    add("router-destination", "danger", `A router is on the list of payees (${payees.join(", ")}): a key that may pay can send tokens there, and anyone can take them. Allow it with addSpender, then removeDestination.`);
-  }
+  const envelopeIds = [...new Set([...Array.from({ length: FIRST_ENVELOPES }, (_, i) => BigInt(i)), ...(more.envelopes ?? []), ...(history?.envelopes ?? [])])];
+  const envelopeGuards =
+    version < 20_100
+      ? []
+      : await inBatches(envelopeIds, 10, async (id) => {
+          const [guard, envelope] = await Promise.all([
+            read<Address>(client, vault, "envelopeGuard", [id]),
+            read<readonly unknown[]>(client, vault, "envelopes", [id]),
+          ]);
+          return { guard, open: Boolean(envelope[0]) }; // a closed envelope opens no session
+        });
 
   // ---- guards are immutable: an upgraded vault keeps the ones it was given
-  const count = nextPolicyId < MAX_POLICIES_READ ? nextPolicyId : MAX_POLICIES_READ;
-  const policies = await Promise.all(Array.from({ length: Number(count) }, (_, i) => read<readonly unknown[]>(client, vault, "policies", [BigInt(i)])));
-  const envelopeGuards =
-    version < 20_100 ? [] : await Promise.all(Array.from({ length: Number(MAX_ENVELOPES_READ) }, (_, i) => read<Address>(client, vault, "envelopeGuard", [BigInt(i)])));
-  const outdated = await oldGuards(client, [...policies.flatMap((p) => (p[1] && p[3] === epoch ? [p[5] as Address] : [])), ...envelopeGuards]);
-  if (outdated.length) {
-    add("old-guard", "danger", `A guard with older rules is in use (${outdated.join(", ")}): a stolen trading key can swap there and back until the daily limit is gone. Upgrading the vault does not replace guards: deploy new ones and switch the policies and envelopes to them.`);
+  const guards = await lookAtGuards(client, [...policies.map((x) => x.p[5] as Address), ...envelopeGuards.filter((e) => e.open).map((e) => e.guard)]);
+  const asleep = await lookAtGuards(client, [
+    ...allPolicies.filter((x) => x.p[3] === epoch && !isLive(x.p)).map((x) => x.p[5] as Address),
+    ...envelopeGuards.filter((e) => !e.open).map((e) => e.guard),
+  ]);
+  const waiting = asleep.old.filter((g) => !guards.old.includes(g));
+  if (guards.old.length) {
+    add("old-guard", "danger", `A guard with older rules is in use (${guards.old.join(", ")}): a stolen trading key can swap there and back until the daily limit is gone. Upgrading the vault does not replace guards: deploy new ones and switch the policies and envelopes to them.`);
   }
+  if (waiting.length) {
+    add("old-guard-asleep", "info", `A guard with older rules (${waiting.join(", ")}) is still set in a closed envelope or in a policy that is switched off or expired: replace it before you switch that on again.`);
+  }
+  if (nextPolicyId > MAX_POLICIES_READ) add("policies-partial", "info", `Only the first ${MAX_POLICIES_READ} policies were looked at (guards, signing keys).`);
+  if (!history && version >= 20_100) {
+    add("envelopes-partial", "info", `Guards of session envelopes were checked for the ids 0-${FIRST_ENVELOPES - 1}${more.envelopes?.length ? ` and ${more.envelopes.join(", ")}` : ""} only: pass fromBlock to find all envelopes.`);
+  }
+
+  // ---- routers as payees: what lies in a router can be taken by anyone
+  const dex = Object.values(networks).find((n) => n.chainId === chainId)?.dex;
+  const preset: Address[] = dex ? [dex.pancakeV2Router] : [];
+  const known = [...new Map([...preset, ...guards.routers, ...(more.routers ?? [])].map((r) => [r.toLowerCase(), r])).values()];
+  const payees = (await inBatches(known, 10, async (r) => ((await read<boolean>(client, vault, "isDestination", [r])) ? [r] : []))).flat();
+  const wrapper = dex && (await read<boolean>(client, vault, "isDestination", [dex.wbnb])) ? dex.wbnb : undefined;
+  const spenders =
+    (payees.length || wrapper) &&
+    (await readOrAbsent<boolean>(() => client.readContract({ address: vault, abi: epkVaultAbi, functionName: "isSpender", args: [payees[0] ?? wrapper!] }))) !== undefined;
+  const how = spenders
+    ? "Allow it with addSpender, then removeDestination."
+    : "This release has no list of spenders yet: upgrade the vault first, then allow it with addSpender, then removeDestination.";
+  if (wrapper) add("wrapped-destination", "warning", `The wrapped coin's own contract is on the list of payees (${wrapper}): tokens sent to it are lost. ${how}`);
+  if (payees.length) {
+    add("router-destination", "danger", `A router is on the list of payees (${payees.join(", ")}): a key that may pay can send tokens there, and anyone can take them. ${how}`);
+  }
+  if (!known.length) {
+    add("router-check", "info", "No router of this vault is known, so none was looked for among the payees: pass the routers you use.");
+  }
+
+  // ---- the keys that sign payments: hot keys, so they must hold no other role
+  const signers = [...new Map(policies.map((x) => [(x.p[0] as string).toLowerCase(), x])).values()];
+  for (const { id, p } of signers) {
+    const signer = p[0] as Address;
+    const roles = held.filter(([name, a]) => name !== "co-signer" && a.toLowerCase() === signer.toLowerCase()).map(([name]) => name);
+    if (await read<boolean>(client, vault, "isGuardian", [signer])) roles.push("a guardian");
+    if (roles.length) overlaps.push(`the key that signs payments (policy ${id}) = ${roles.join(", ")} (${signer})`);
+  }
+  if (overlaps.length) add("separate-keys", "danger", `One key holds two roles: ${overlaps.join("; ")}. Give each role its own key.`);
+  else add("separate-keys", "ok", "Every role has its own address, and no policy is signed with one of them.");
 
   // ---- co-signer: independent of the keys that sign payments?
   if (roles.coSigner !== zeroAddress) {
-    const same = policies.flatMap((p, i) => ((p[0] as string).toLowerCase() === roles.coSigner.toLowerCase() && p[1] && p[3] === epoch ? [i] : []));
-    if (same.length) add("co-signer", "danger", `The co-signer also signs payments (policy ${same.join(", ")}), so it adds no second approval. Use a separate key on a separate machine.`);
-    if (nextPolicyId > MAX_POLICIES_READ) add("co-signer-partial", "info", `Only the first ${MAX_POLICIES_READ} policies were compared with the co-signer.`);
+    const own = (x: { p: readonly unknown[] }) => (x.p[0] as string).toLowerCase() === roles.coSigner.toLowerCase();
+    const ownSessions: string[] = [];
+    for (const x of sessions.filter(own)) {
+      const envelope = await read<readonly unknown[]>(client, vault, "envelopes", [(x.p[6] as bigint) - 1n]);
+      if (envelope[0] && Number(envelope[3]) === Number(x.p[7])) ownSessions.push(`session ${x.id - SESSION_ID_BASE}`); // switching an envelope off ends its sessions
+    }
+    const same = [...policies.filter(own).map((x) => `policy ${x.id}`), ...ownSessions];
+    if (same.length) add("co-signer", "danger", `The co-signer also signs payments (${same.join(", ")}), so it adds no second approval. Use a separate key on a separate machine.`);
   }
 
   // ---- limits
@@ -338,16 +390,22 @@ export async function getVaultHealth(client: AnyPublicClient, vault: Address, fr
       const [a, available, balance] = await Promise.all([
         read<readonly [boolean, number, bigint, bigint, bigint, bigint]>(client, vault, "assets", [token]),
         read<bigint>(client, vault, "availableToSpend", [token]),
-        token === zeroAddress ? client.getBalance({ address: vault }) : (client.readContract({ address: token, abi: balanceAbi, functionName: "balanceOf", args: [vault] }) as Promise<bigint>),
+        token === zeroAddress ? patiently(() => client.getBalance({ address: vault })) : (patiently(() => client.readContract({ address: token, abi: balanceAbi, functionName: "balanceOf", args: [vault] })) as Promise<bigint>),
       ]);
       return { token, balance, window: Number(a[1]), maxPerWindow: a[3], coSignAbove: a[5], available };
     }),
   );
   if (!assets.length) add("limits", "warning", "No asset is tracked, so the vault cannot pay anything.");
+  if (!tokens.includes(zeroAddress) && (await patiently(() => client.getBalance({ address: vault }))) > 0n) {
+    add("untracked-native", "warning", "The vault holds native coin that is not tracked: it can neither be paid out nor evacuated. Track it with setAsset(NATIVE, ...).");
+  }
   for (const a of assets) {
     const name = a.token === zeroAddress ? "the native coin" : a.token;
+    const inADay = a.maxPerWindow + (a.window ? (a.maxPerWindow * 86_400n) / BigInt(a.window) : 0n); // the bucket refills all the time
     if (a.balance > 0n && a.maxPerWindow * 2n >= a.balance) {
       add(`limit:${a.token}`, "warning", `The limit of ${name} does not protect the balance: up to twice the limit (${a.maxPerWindow * 2n}) can leave within the first window, and the vault holds ${a.balance}.`);
+    } else if (a.balance > 0n && inADay >= a.balance) {
+      add(`limit:${a.token}`, "warning", `The limit of ${name} does not protect the balance for a day: it refills every ${a.window} seconds, so up to ${inADay} can leave within a day, and the vault holds ${a.balance}.`);
     } else {
       add(`limit:${a.token}`, "ok", `${name}: at most ${a.maxPerWindow} at once and ${a.maxPerWindow * 2n} within the first ${a.window} seconds.`);
     }

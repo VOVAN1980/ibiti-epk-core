@@ -1,6 +1,6 @@
 # EPK v2 — Upgrade Architecture
 
-Status: **implemented (EPK 2.0 and 2.1), internally reviewed (3 rounds), not audited; live on BSC Testnet only, not on any mainnet.**
+Status: **implemented (since EPK 2.0), internally reviewed, not audited; live on BSC Testnet and opBNB Testnet only, not on any mainnet.**
 Contracts: `contracts/v2/EPKVault.sol`, `contracts/v2/EPKRegistry.sol`, `contracts/v2/EPKVaultFactory.sol` (incl. `EPKVaultProxy`).
 Tests: `test/v2/EPKVault.upgrade.t.sol`. Storage snapshots of every release: `docs/storage-layout/`.
 
@@ -62,12 +62,12 @@ Tests: `test/v2/EPKVault.upgrade.t.sol`. Storage snapshots of every release: `do
 | `EPKRegistry` | lists reviewed implementations; version read from the code; 7-day approval delay; instant revocation; codehash pinned; rejects EIP-7702 delegated code; **fixed per vault, cannot be swapped** | no — cannot upgrade, pause or call vaults |
 | Validators / modules | per-policy extra rules, swapped through the vault timelock | no |
 | Guardians (≥ 2, recommended ≥ 3) | veto pending changes, `panic` | no |
-| Recovery key (optional, recommended) | replace a lost/compromised admin; veto pending changes | no |
+| Recovery key (optional, recommended) | replace a lost/compromised admin; veto pending changes; evacuate | only to the registered cold wallet |
 
 ## 5. Upgrade flow
 
 1. IBITI deploys the new implementation (e.g. `EPKVault 2.4.2`), publishes source, audit report and storage-layout diff.
-2. IBITI calls `registry.proposeRelease(impl)`. The registry reads the version from `impl.vaultVersion()` (not taken by another release that is still valid, higher than the first release, at most one major step above the highest) and pins the codehash. The release is **usable only after 7 days** (public review window).
+2. IBITI calls `registry.proposeRelease(impl)`. The registry reads the version from `impl.vaultVersion()` (higher than the first release, at most one major step above the highest, and free: never listed, or listed only by a release revoked inside its public window) and pins the codehash. The release is **usable only after 7 days** (public review window).
 3. A customer who wants it: admin calls `vault.scheduleUpgrade(impl, salt)` — this may happen **during** the release window: both clocks run in parallel, so a new release reaches a vault in 7 days, not 7 + 2.
    - Rejected immediately if the release is not listed or not newer than the current version.
    - Waits **max(2 × vault delay, 2 days)** — the floor holds even if the delay was lowered first. Visible as `OperationScheduled`.
@@ -85,7 +85,7 @@ Every other chain — every mainnet, unknown chains and local test chains (31337
 (7 days, 2-day floor, 1-hour minimum timelock), so the test suite always exercises the real rules. Existing
 vaults keep the rules of the code they run; nothing here can shorten them.
 
-Things that are **impossible**: calling `upgradeToAndCall` directly (any caller), scheduling it or `migrate()` through the generic `schedule`, attaching any code other than the release's own migration, calling `migrate()` from outside, swapping the vault's registry, downgrading, installing an unlisted / revoked / not-yet-active implementation, re-initializing a proxy or the implementation, the recovery key executing the admin's operations, a pending operation from one release running under another.
+Things that are **impossible**: calling `upgradeToAndCall` directly (any caller), scheduling it or `migrate()` through the generic `schedule`, attaching any code other than the release's own migration, calling `migrate()` from outside, swapping the vault's registry, downgrading, installing an unlisted / revoked / not-yet-active implementation, re-initializing a proxy or the implementation, the recovery key executing the admin's operations, an ordinary pending operation from one release running under another.
 
 ## 6. What can change without migration
 
@@ -104,15 +104,15 @@ Things that are **impossible**: calling `upgradeToAndCall` directly (any caller)
 | Vault admin | can schedule loosening changes / an upgrade to an *approved* release; they are visible for ≥ delay (≥ 2 days for upgrades) and any other guardian or the recovery key can veto. **Cannot install unapproved code, cannot swap the registry, cannot squat the recovery.** |
 | Guardian | denial of service (pause, veto). Cannot move funds; cannot block its own removal. |
 | Recovery key | can schedule an admin change (2× delay, guardians can veto) and veto pending changes — a denial of service for at most 3× delay, because it can end its own replacement neither with a veto nor with an evacuation. Can evacuate, but only to the cold wallet the owner registered. Cannot execute admin operations. |
-| Operator signer / agent / co-signer | bounded by outflow limits and destination allowlist. |
+| Operator signer / agent / co-signer | bounded by outflow limits and the allowlists of destinations and spenders. |
 
-**Takeover threshold.** Because removing a guardian is shielded from that guardian (so one rogue guardian cannot freeze the vault), a compromised admin can replace an honest guardian **unless another honest, online guardian or the recovery key vetoes it** within the delay. The recovery key cannot veto its own replacement either, but that replacement waits 3× delay, so an honest recovery key still wins if it answers with `recoverAdmin` (2× delay) within one delay and ends within every delay what the thief schedules meanwhile (one evacuation does it, or a `cancel` for each). With 2 guardians and no recovery key, a compromised admin plus **one** absent guardian is enough. Therefore: use **≥ 3 independent guardians and a recovery key**, and a monitoring bot as one of the guardians. After such a takeover, everything (including an upgrade to an approved release) still takes ≥ the delays above.
+**Takeover threshold.** Because removing a guardian is shielded from that guardian (so one rogue guardian cannot freeze the vault), a compromised admin can replace an honest guardian **unless another honest, online guardian or the recovery key vetoes it** within the delay. The recovery key cannot veto its own replacement either, but that replacement waits 3× delay, so an honest recovery key still wins if it answers with `recoverAdmin` (2× delay) within one delay and ends within every delay what the thief schedules meanwhile: an evacuation (it needs a registered cold wallet) ends the ordinary changes, and every pending removal or replacement of a guardian needs its own `cancel`. With 2 guardians and no recovery key, a compromised admin plus **one** absent or rogue guardian is enough ([SECURITY_REVIEW_v2.md](SECURITY_REVIEW_v2.md#3-residual-risks-and-design-limitations) §3.5–3.6 lists every pair). Therefore: use **≥ 3 independent guardians and a recovery key**, and a monitoring bot as one of the guardians. After such a takeover, everything (including an upgrade to an approved release) still takes ≥ the delays above.
 
 ## 8. Threats and mitigations
 
 | Threat | Mitigation |
 |---|---|
-| Storage collision between versions | append-only layout in one contract (no inherited state; OZ 5 uses ERC-7201 namespaced storage; slots 0–26, no overlap with ERC-1967 / `Initializable`); snapshots of every release in `docs/storage-layout/`; CI compares the build with them (struct members too) |
+| Storage collision between versions | append-only layout in one contract that the vault and its emergency module share (`EPKVaultLayout`; OZ 5 uses ERC-7201 namespaced storage; slots 0–27, no overlap with ERC-1967 / `Initializable`); snapshots of every release in `docs/storage-layout/`; CI compares the build with them (struct members too) |
 | Initializer takeover | implementation runs `_disableInitializers()`; proxies are initialized in the same transaction they are created; `initialize` rejects the vault itself as admin / guardian / recovery |
 | Migration called by an outsider | base `migrate()` is not overridable and requires the vault itself as caller; only attachable via `scheduleUpgrade` |
 | Migration step lost when a vault skips a release | `_migrate(from)` receives the version captured **before** `reinitializer(n)` runs and must run every missing step |
@@ -122,7 +122,7 @@ Things that are **impossible**: calling `upgradeToAndCall` directly (any caller)
 | Admin poisons the recovery target (e.g. makes it a guardian first) | that change is itself timelocked; any guardian or the recovery key can veto it |
 | Registry swapped for a fake one | not possible: the registry is fixed per vault |
 | Release whose code lies about its version | the registry reads the version from the code itself |
-| Numbers used up, or the urgent path closed, by junk releases (stolen owner key) | releases are listed by number, a revoked one gives its number back, and an urgent patch names its own base ([`FAST_TRACK_v2.md`](FAST_TRACK_v2.md)) |
+| Numbers used up, or the urgent path closed, by junk releases (stolen owner key) | releases are listed by number, one revoked inside its public window gives its number back, and an urgent patch names its own base ([`FAST_TRACK_v2.md`](FAST_TRACK_v2.md)) |
 | Version space exhausted by one proposal | at most one major step (`MAX_VERSION_STEP = 10_000`) per release |
 | Bricking via a non-UUPS release | OZ `upgradeToAndCall` requires the new implementation's `proxiableUUID`; every release must keep `UUPSUpgradeable` |
 | Malicious or buggy approved release | audit before listing, 7-day public window, instant revocation, per-vault opt-in with ≥ 2 days and veto, `panic`; an urgent patch skips the window only with the security council's flag and still needs the per-vault opt-in, the vault's own delay (≥ 1 hour) and veto |
@@ -140,7 +140,7 @@ Things that are **impossible**: calling `upgradeToAndCall` directly (any caller)
 1. Storage: **append only** — state variables and struct members (`Policy`, `Asset`, `Operation`, …); diff `forge inspect EPKVault storageLayout` against the latest snapshot; commit a new snapshot.
 2. Override `vaultVersion()` (`major*10000 + minor*100 + patch`), strictly higher, at most one major step.
 3. Migration: override `function _migrate(uint64 from) internal override reinitializer(n)` and run every step `from` has not reached yet (`if (from < 2) {…} if (from < 3) {…}`). Do **not** read `_getInitializedVersion()` inside `_migrate` (it already equals `n`). `migrate()` runs with the reentrancy lock held: it cannot call `execute` / `executeScheduled`.
-4. Must keep: `UUPSUpgradeable`, `_authorizeUpgrade` rules, the upgrade delay floor, version-bound operations, timelock + veto, `panic`, recovery, outflow limits, destination allowlist. No `selfdestruct`, no `delegatecall` outside the upgrade path.
+4. Must keep: `UUPSUpgradeable`, `_authorizeUpgrade` rules, the upgrade delay floor, version-bound operations, timelock + veto, `panic`, recovery, outflow limits, destination allowlist. No `selfdestruct`; no `delegatecall` except to the release's own emergency module and in the upgrade.
 5. If the meaning of the signed `Execute` data changes, bump `EIP712_VERSION`.
 6. Tests: full suite + an upgrade test from **every** previous release (including skipping releases) + invariants after upgrade.
 7. Independent audit → `proposeRelease` → 7 days → announce.
@@ -159,7 +159,7 @@ Things that are **impossible**: calling `upgradeToAndCall` directly (any caller)
 - unapproved / not-yet-active / revoked releases rejected; no downgrade; guardian veto and `panic` stop upgrades;
 - recovery key vetoes a guardian replacement the guarded guardian itself cannot cancel; recovery replaces a squatted operation and cannot be squatted back; recovery cannot execute admin operations; registry owner cannot upgrade vaults;
 - implementation and proxies cannot be re-initialized; the vault cannot be its own signer / validator / co-signer; factory refuses a revoked implementation; vault accepts 2300-gas `transfer` payments;
-- registry: owner-only, version read from code, no lower/equal versions, max one major step, code required, must be a vault, no duplicates, rejects EIP-7702 delegated code, 2-step ownership;
+- registry: owner-only, version read from code, nothing at or below the first release, no number that is taken, max one major step, code required, must be a vault, no duplicates, rejects EIP-7702 delegated code, 2-step ownership;
 - fuzz: `testFuzz_directUpgradeAlwaysFails` — any caller, any implementation;
 - invariants (compromised admin keeps trying, incl. lowering the delay and generic scheduling; 64 runs × depth 40): `invariant_implementationIsAlwaysAnApprovedRelease`, `invariant_upgradeNeverFasterThanTheFloor`.
 

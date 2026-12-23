@@ -43,7 +43,7 @@ Each line is a test that sends the attack through a real `EPKVault` and expects 
 | 14 | Trade through a token or pay an address that turned out to be malicious | `BlockedAddress` (ThreatFeed) | `test_blockedTokenStopsSwaps`, `test_blockedRecipientStopsPayments` |
 | 15 | V3 single-pool swap with a price limit: the router stops early, charges the maximum and delivers dust (found in the 2026-11-08 audit) | `PriceLimitNotAllowed` | `test_v3PriceLimitPartialFillIsRefused` |
 | 16 | Hide a short swap by wrapping the vault's own BNB into the output token in the same batch | `BalanceCheckFailed` (wraps are booked) | `test_wrapCannotHideAShortSwap` |
-| 17 | Send tokens straight to a router (an allowlisted destination) and sweep them out (`sweepToken`, `removeLiquidity…SupportingFeeOnTransferTokens`) | `RecipientNotAllowed` | `test_transferToRouterIsRefused`, `test_transferFromToRouterIsRefused` |
+| 17 | Send tokens straight to a router (where a vault lists it as a destination) and sweep them out (`sweepToken`, `removeLiquidity…SupportingFeeOnTransferTokens`) | `RecipientNotAllowed` | `test_transferToRouterIsRefused`, `test_transferFromToRouterIsRefused` |
 
 The vault's own limits still bound everything a guard allows (`test_vaultLimitsStillApply`,
 `test_session_budgetStillApplies`).
@@ -135,14 +135,18 @@ vault.setAsset(USDT, maxPerDay, 1 days, coSignAbove);    // every traded token i
 
 // an ordinary trading policy
 uint256 pid = vault.createPolicy(botSigner, 0, maxNativePerCall, address(guard));
+vault.setAgent(pid, bot, true, 0);                       // who may submit the signed batches (0 = no expiry)
 vault.setCall(pid, PANCAKE_V2_ROUTER, IRouter.swapExactTokensForTokens.selector, true);
 vault.setCall(pid, USDT, IERC20.approve.selector, true);
 
 // or: AI-agent sessions
 vault.setEnvelope(envId, true, maxTtl, maxNativePerCall);
 vault.setEnvelopeCall(envId, PANCAKE_V2_ROUTER, IRouter.swapExactTokensForTokens.selector, true);
+vault.setEnvelopeCall(envId, USDT, IERC20.approve.selector, true);
 vault.setEnvelopeBudgetCap(envId, USDT, perSessionBudget);
 vault.setEnvelopeGuard(envId, address(guard));           // every guard change is timelocked after setup
+vault.setSessionManager(backend);                        // only this key opens sessions, after finalizeSetup:
+// vault.openSession(envId, agentKey, agentKey, validUntil);
 ```
 
 ### 3.3 What the bot signs

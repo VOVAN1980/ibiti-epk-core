@@ -99,6 +99,13 @@ test("network presets are valid addresses", () => {
 test("explainEpkError never pushes the owner to loosen rules on an error alone", () => {
   const data = encodeErrorResult({ abi: epkVaultAbi, errorName: "DestinationNotAllowed", args: ["0x000000000000000000000000000000000000bad1"] });
   assert.match(explainEpkError(data), /confirm on the vault before loosening/);
+  const others = [
+    encodeErrorResult({ abi: parseAbi(["error AddressEmptyCode(address target)"]), errorName: "AddressEmptyCode", args: ["0x000000000000000000000000000000000000bad1"] }),
+    encodeErrorResult({ abi: dexGuardAbi, errorName: "TokenNotAllowed", args: ["0x000000000000000000000000000000000000bad1"] }),
+    encodeErrorResult({ abi: dexGuardAbi, errorName: "AmountTooLarge", args: ["0x000000000000000000000000000000000000bad1", 2n, 1n] }),
+    encodeErrorResult({ abi: epkVaultAbi, errorName: "NotTimelocked" }),
+  ];
+  for (const x of others) assert.match(explainEpkError(x), /confirm on the vault before loosening/);
   const guardErr = encodeErrorResult({ abi: dexGuardAbi, errorName: "RecipientNotAllowed", args: ["0x000000000000000000000000000000000000beef"] });
   assert.match(explainEpkError(guardErr), /never transfer to it/);
   const limit = encodeErrorResult({ abi: dexGuardAbi, errorName: "PriceLimitNotAllowed" });

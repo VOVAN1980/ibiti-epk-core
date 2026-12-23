@@ -1,4 +1,5 @@
 import { type Account, type Address, type Chain, type Hex, type Transport, type WalletClient, encodeFunctionData, zeroAddress } from "viem";
+import { requireSameChain } from "./chain.js";
 import type { AnyPublicClient } from "./client.js";
 
 import { epkVaultAbi } from "./abi/epkVaultAbi.js";
@@ -20,6 +21,7 @@ import { hashOperation } from "./vault.js";
  * | `recoverAdmin`                                        | –     | –        | yes          | –         | –               |
  *
  * Two exceptions: a guardian or recovery key cannot cancel its own removal, and the admin cannot cancel a recovery.
+ * `removeSpender` and the instant `removeEvacuator` need a vault newer than release 2.4.1.
  *
  * Every method simulates the call first, so a wrong key or a wrong state fails with the vault's own error
  * (`explainEpkError`) before any gas is spent, then waits for the receipt.
@@ -33,6 +35,7 @@ export class EPKEmergency {
 
   private async send(functionName: string, args: readonly unknown[] = []): Promise<Hex> {
     const w = this.walletClient;
+    await requireSameChain(this.publicClient, w);
     const call = {
       address: this.vault,
       abi: epkVaultAbi,
@@ -56,14 +59,14 @@ export class EPKEmergency {
 
   /**
    * The big red button: pause, and end every policy, every session and every pending change for good (only the
-   * removal or replacement of a guardian and the recovery key's new admin survive). Afterwards the owner creates the policies again and unpauses, both
-   * through the timelock.
+   * removal or replacement of a guardian and the recovery key's new admin survive: look for them with `getPendingOperations` and
+   * `cancel` each one that is not yours). Afterwards the owner creates the policies again and unpauses, both through the timelock.
    */
   panic(): Promise<Hex> {
     return this.send("panic");
   }
 
-  /** End every policy, session and pending change without pausing the vault. */
+  /** End every policy, session and pending change (with the same exceptions as `panic`) without pausing the vault. */
   revokeAll(): Promise<Hex> {
     return this.send("revokeAll");
   }
@@ -93,12 +96,12 @@ export class EPKEmergency {
     return this.send("removeDestination", [destination]);
   }
 
-  /** Stop a contract (a router) from taking tokens within batches. */
+  /** Stop a contract (a router) from taking tokens within batches. Vaults newer than release 2.4.1. */
   removeSpender(spender: Address): Promise<Hex> {
     return this.send("setSpender", [spender, false]);
   }
 
-  /** Take the evacuator's right away: it is a hot key on a server and may be stolen. */
+  /** Take the evacuator's right away: it is a hot key on a server and may be stolen. At once on vaults newer than release 2.4.1. */
   removeEvacuator(): Promise<Hex> {
     return this.send("setEvacuator", [zeroAddress]);
   }

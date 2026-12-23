@@ -16,7 +16,7 @@ Each vault then opts in through its own upgrade wait, which runs at the same tim
 
 So a release normally reaches a vault after **about 7 days** on mainnet, and after **about 5 minutes** on a test network.
 
-For an urgent security fix, 7 days on mainnet is far too long. Funds are not exposed in the meantime: the owner or a guardian can pause the vault at once (`panic`), and the owner or recovery key can evacuate everything to the cold wallet registered in advance. But the vault cannot do its normal work until the fix arrives.
+For an urgent security fix, 7 days on mainnet is far too long. Funds are not exposed in the meantime: the owner or a guardian can pause the vault at once (`panic`), and the owner or recovery key can evacuate every tracked asset to the cold wallet registered in advance. But the vault cannot do its normal work until the fix arrives.
 
 ## The rule
 
@@ -40,7 +40,7 @@ The council names the release the patch builds on, its **base**. A **patch** has
 
 **Before a fix is flagged**, revoke every waiting release with a higher number that lacks the fix. A vault only ever moves to a higher number, so after the urgent 2.4.x it could otherwise move on to a 2.5.0 that was built before the flaw was known. The registry cannot see this; it is a step of every urgent release.
 
-These rules live in the registry, and a vault keeps the registry it was created with. Registries deployed on the test networks with releases 2.4.0 and 2.4.1 have older rules: there the base is always the release listed just before, and it must not be revoked, so a waiting or revoked release does close the urgent path.
+These rules live in the registry, and a vault keeps the registry it was created with. Registries deployed on the test networks with releases 2.4.0 and 2.4.1 have older rules: there the base is always the release listed just before. Those of 2.4.0 do not check whether that release is usable (the gap R6-1 stays open there). Those of 2.4.1 require it to be usable, so there a waiting or revoked release closes the urgent path.
 
 A vault asks the registry whether a release is flagged urgent (`isUrgent`). For an urgent fix it waits only its **own timelock**, the one it uses for every other change, if that is shorter than the normal upgrade wait:
 

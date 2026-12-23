@@ -18,8 +18,13 @@ So the registry owner and the council must be right on the first day. The script
 - each needs **at least two signatures** and has at least one signer more than it needs, so one stolen key does
   nothing and one lost key stops nothing (for example 2 of 3);
 - the people who sit in both cannot reach both thresholds on their own;
-- neither Safe has a module: a module acts without the owners' signatures. (Owners that are Safes themselves are not looked
-  into: use people's own addresses.)
+- neither has a module (a module acts without the owners' signatures) or a transaction guard (a guard can block every
+  transaction for good, also the one that would remove it), and neither is an ordinary account that borrows a Safe's code
+  (EIP-7702: its own key still acts alone).
+
+**What the script cannot prove**, so a person checks it before (see "Before"): that each address is a genuine Safe. Any contract
+can give the right answers, and whoever creates a Safe can hide a module in it that no list shows. Owners that are Safes
+themselves are not looked into either: use people's own addresses.
 
 People change inside the multisigs (a Safe swaps its own signers), so neither address ever has to.
 
@@ -28,17 +33,21 @@ People change inside the multisigs (a Safe swaps its own signers), so neither ad
 1. The audit is finished, its findings are fixed, and the auditor has checked the fixes.
 2. `python scripts/v2/release_manifest.py` on a clean checkout of the audited commit: every contract is `OK`.
 3. `python scripts/v2/check_storage_layout.py`, the whole test suite and the scanners pass on that commit.
-4. Both Safes exist on the target network. Every signer has signed one harmless test transaction from their own device.
+4. Both Safes exist on the target network. IBITI Labs has created them itself in the official Safe app, never taken over from
+   somebody else. For each, the creation transaction on the explorer goes to the official Safe factory, and its setup names only
+   the owners, the threshold and the official fallback handler: no other contract is called (`to` is zero or an official Safe
+   contract). Every signer has signed one harmless test transaction from their own device.
 5. Two Watchtowers are ready on two hosts.
 6. The bug bounty and the contact for security reports are public.
 
 ## Rehearse
 
-On a fork of the live network, with the real addresses of both Safes. Sends nothing, records nothing:
+On a fork of the live network, with the real addresses of both Safes. Every signer compares the two addresses once; then they
+stay set, unchanged, for all three commands of this page. Sends nothing, records nothing:
 
 ```bash
-EPK_OWNER=0x… EPK_COUNCIL=0x… \
-  forge script scripts/v2/DeployMainnet.s.sol:DeployMainnet --rpc-url $MAINNET_RPC
+export EPK_OWNER=0x… EPK_COUNCIL=0x…
+forge script scripts/v2/DeployMainnet.s.sol:DeployMainnet --rpc-url $MAINNET_RPC
 ```
 
 ## Deploy
@@ -47,16 +56,22 @@ With a hardware wallet that holds only gas. The deployer gets no rights in anyth
 the exact confirmation phrase in `EPK_MAINNET_CONFIRM` (constant `CONFIRMATION`), and never for a private key.
 
 ```bash
-forge script scripts/v2/DeployMainnet.s.sol:DeployMainnet --rpc-url $MAINNET_RPC --ledger --broadcast --slow --verify
+EPK_MAINNET_CONFIRM="<the phrase>" \
+  forge script scripts/v2/DeployMainnet.s.sol:DeployMainnet --rpc-url $MAINNET_RPC --ledger --sender <deployer> --broadcast --slow --verify
 ```
 
 It deploys the vault implementation (its constructor deploys the emergency module), the registry with that
 implementation as its first release, and the public factory; then it checks versions, roles and the 7-day release
-window. When every transaction is mined, write the record. It reads the contracts from the chain, compares the code of all four with this build, and sends nothing:
+window. When every transaction is mined, write the record. The deployer's address and its nonce before the first contract (the
+script prints both) give the addresses of all three, so no other contract can be written down by mistake. The code of all four
+contracts is compared with this build; nothing is sent:
 
 ```bash
-forge script scripts/v2/DeployMainnet.s.sol:DeployMainnet --sig "record(address,address,address)" <implementation> <registry> <factory> --rpc-url $MAINNET_RPC
+forge script scripts/v2/DeployMainnet.s.sol:DeployMainnet --sig "record(address,uint256)" <deployer> <nonce> --rpc-url $MAINNET_RPC
 ```
+
+If the broadcast stops half way, nothing has been recorded and nothing depends on what was sent: start again. The set that counts
+is the one that is recorded.
 
 ## After
 

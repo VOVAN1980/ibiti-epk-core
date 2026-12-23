@@ -125,19 +125,19 @@ audited; nothing goes to mainnet before an audit.</div>
   <p>DexGuard compares every swap with the Chainlink price and refuses a worse one: in step <b>A2</b> the operator key
   signs a swap that accepts any price and the vault refuses with <code>PriceTooLow</code>. It refuses bad prices,
   not pools: in step <b>A3</b> the operator key swaps on the real third-party WBNB/BUSD pool at that pool's own quote,
-  which during this run paid 6.8 % more than Chainlink — a fair trade, so it went through. Fair trades on the
+  which during this run paid 4.1 % more than Chainlink — a fair trade, so it went through. Fair trades on the
   demo pool (steps S1, S2, S6) receive more than 99 % of the Chainlink value. Every one of these transactions is
   checked in the tables on this page.</p>
 </section>
 
 <section id="s-oracle" data-net="opbnb" hidden>
   <h2>The official opBNB oracle is frozen (since 2026-10-22)</h2>
-  <p>opBNB has no Chainlink price feeds, so on opBNB the guard reads a fixed BNB test price ($440.05), copied from
+  <p>opBNB has no Chainlink price feeds, so on opBNB the guard reads a fixed BNB test price ($450.89), copied from
   Chainlink BNB / USD on BSC Testnet when the demo was deployed; this page asks a BSC Testnet node for that round and
   compares. The official opBNB oracle, Binance Oracle, last updated its BNB / USD testnet feed on 2026-10-22, at
-  $732.37 — 66 % above that price. In step <b>A14</b> the operator key asks for a fair trade through a second policy
+  $732.37 — 62 % above that price. In step <b>A14</b> the operator key asks for a fair trade through a second policy
   whose DexGuard reads that frozen feed, and the vault refuses with <code>StalePrice</code>: a guard stops trading
-  on a dead oracle instead of trading at a price 66 % off. Fair trades at the test price (steps S1, S2, S6) go
+  on a dead oracle instead of trading at a price 62 % off. Fair trades at the test price (steps S1, S2, S6) go
   through. opBNB Testnet has no official stablecoin on PancakeSwap, so the BSC step A3 (a swap on a real third-party
   pool) has no counterpart here.</p>
 </section>

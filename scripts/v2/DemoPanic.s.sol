@@ -75,7 +75,7 @@ contract DemoPanic is Script {
         vm.serializeUint(o, "newSessionId", sid);
         vm.serializeBytes(o, "f_oldSessionAfterPanic", abi.encodeCall(EPKVault.execute, (oldSid, pay, deadline, oldSig, "")));
         string memory json = vm.serializeString(o, "f_oldSessionAfterPanic_from", "agent");
-        vm.writeJson(json, OUT());
+        EPKDemoNetwork.save(json, OUT());
     }
 
     function _transfer(address to, uint256 amount) internal view returns (EPKVault.Call[] memory c) {
