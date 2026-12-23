@@ -348,13 +348,19 @@ class History:
         return int(ev[-1]["data"][66:130], 16) if ev else None  # Outflow.availableAfter, only at a payment block
 
 
-def check_immutables(rep, chain, contracts, c, values):
+def check_immutables(rep, chain, contracts, roles, c, values):
     """The addresses a constructor wrote into the code decide what a contract trusts: a vault delegatecalls the module named
-    there, a factory creates the implementation named there. Each one must be a contract of the evidence file, the first
-    contract this one has created itself (a release's emergency module), or the router's own wrapped native coin."""
-    known = {int(x["address"], 16): x["label"] for x in contracts.values()}
-    child = keccak(b"\xd6\x94" + bytes.fromhex(c["address"][2:]) + b"\x01")[12:]
-    known[int.from_bytes(child, "big")] = "the first contract it created itself"
+    there, a factory creates the implementation named there. In a vault they must be its own address and the first contract it
+    has created itself, its emergency module. In any other contract: a contract or a role of the evidence file, or the
+    router's own wrapped native coin."""
+    own = int(c["address"], 16)
+    child = int.from_bytes(keccak(b"\xd6\x94" + bytes.fromhex(c["address"][2:]) + b"\x01")[12:], "big")
+    if c["artifact"].endswith("/EPKVault.json"):
+        rep.line(sorted(values, key=str) == sorted([own, child], key=str),
+                 f"immutables are its own address and its own emergency module {'0x' + format(child, '040x')}")
+        return
+    known = {int(a, 16): f"the {name} of this demo" for name, a in roles.items()}
+    known.update({int(x["address"], 16): x["label"] for x in contracts.values()})
     if "router" in contracts:
         known[int(chain.call(contracts["router"]["address"], selector("WETH()")), 16)] = "the router's wrapped native coin"
     for v in values:
@@ -365,7 +371,7 @@ def check_immutables(rep, chain, contracts, c, values):
         elif v < 2 ** 64:
             print(f"         immutable {v}")
         else:
-            rep.line(False, f"immutable {'0x' + format(v, '040x')} is none of the contracts of the evidence file")
+            rep.line(False, f"immutable {'0x' + format(v, '040x')} is no contract and no role of the evidence file")
 
 
 class Report:
@@ -511,7 +517,7 @@ def main():
                         buf[ref["start"]:ref["start"] + ref["length"]] = bytes(ref["length"])
                 values.append(places.pop() if len(places) == 1 else None)
             rep.line(local == onchain, f"bytecode equals this repository's build ({c['artifact']}), apart from its immutables")
-            check_immutables(rep, chain, ev["contracts"], c, values)
+            check_immutables(rep, chain, ev["contracts"], roles, c, values)
 
     # ---- transactions ----------------------------------------------------------------------------
     print("\nTransactions")
