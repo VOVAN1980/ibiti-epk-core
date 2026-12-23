@@ -1244,7 +1244,7 @@ class Reader:
         self.found, self.present = queue.Queue(), threading.Event()  # `present`: the newest blocks have been read, or that failed
         self.present.set()
         self.busy, self.next, self.ok_at, self.top, self.error = False, 0.0, None, 0, None
-        self.back_busy, self.back_next = False, 0.0
+        self.back_busy, self.back_next, self.gently = False, 0.0, False
 
 
 class BadAnswer(ValueError):
@@ -1320,7 +1320,7 @@ class Watchtower:
         for u in self.nodes.urls:  # two addresses of one host are two readers, but one witness
             names[host_of(u)] = names.get(host_of(u), 0) + 1
             self.readers.append(Reader(u, host_of(u) + (f"#{names[host_of(u)]}" if names[host_of(u)] > 1 else "")))
-        self.beat = time.monotonic()
+        self.beat = self.started = time.monotonic()
         self.key = guardian_key(cfg)
         self.guardian = address_of(self.key) if self.key else None
         self.reset_from = None
@@ -1970,6 +1970,8 @@ class Watchtower:
                 self.range_of[url] = min(2 * step, limit if time.monotonic() < until else most)
             except Exception as e:  # noqa: BLE001 - too much for this node, or it does not serve events at all
                 if getattr(e, "code", None) == 429:  # too many requests: smaller ones would only be more of them
+                    if kinds:
+                        raise  # the past can wait, and must not use up what this node allows for the present
                     if waits:
                         self.stop.wait(waits.pop(0))
                         continue
@@ -2061,7 +2063,7 @@ class Watchtower:
         """After the first start every node is also read into the past, a little with every poll, beside the present."""
         back = self.state["lookBack"]
         by, latest = back["by"].get(r.name), self.latest
-        if r.back_busy or time.monotonic() < r.back_next or (by and by["next"] < by["until"]):
+        if r.back_busy or time.monotonic() < r.back_next or not self.fine(r) or (by and by["next"] < by["until"]):
             return
         r.back_busy = True
 
@@ -2079,7 +2081,11 @@ class Watchtower:
                             r.found.put((what, a, b, []))
                     r.found.put(("past", first, last, logs))
                     last = first - 1
+                    if r.gently:
+                        r.back_next = time.monotonic() + 10
+                        break
             except Exception as e:  # noqa: BLE001 - the present matters more; go on in a minute
+                r.gently = r.gently or getattr(e, "code", None) == 429  # a node with a small limit: one request at a time
                 r.back_next = time.monotonic() + 60
                 say(f"  (looking back through {r.host} stopped: {self.nodes.why(e)}; again in a minute)")
             finally:
@@ -2154,9 +2160,8 @@ class Watchtower:
             return next((r.error for r in [current] + others if r.error), OSError("node error: no answer in time"))
         reached = max(self.state["read"].get(r.name, 0) for r in good)
         self.state["lastBlock"] = max(self.state["lastBlock"] or 0, min(reached, self.latest))
-        patience = 60 * self.cfg.get("recheckMinutes", 3)
-        if deep and len(self.nodes.urls) > 1 and not any(
-                r is not good[0] and r.error is None and r.ok_at is not None and time.monotonic() - r.ok_at <= max(patience, 1) for r in self.readers):
+        since = time.monotonic() - self.cfg.get("crossCheckSeconds", 300)  # a short pause of a node is no reason for an alert
+        if deep and len(self.nodes.urls) > 1 and not any(r is not good[0] and max(r.ok_at or 0, self.started) > since for r in self.readers):
             self.alert_seldom("cross-check", 6 * 3600, "warning", Msg("no_cross_check", node=good[0].host))
         return None
 

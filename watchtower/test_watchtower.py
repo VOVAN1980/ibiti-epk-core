@@ -1638,6 +1638,10 @@ class RoundTheClock(unittest.TestCase):
         chain.broken[chain.urls[2]] = chain.broken[chain.urls[1]]
         t.next_recheck = 0
         t.poll()
+        self.assertNotIn("no_cross_check", t.said)  # a short pause is no reason for an alert
+        t.cfg["crossCheckSeconds"] = 0
+        t.next_recheck = 0
+        t.poll()
         self.assertIn("no_cross_check", t.said)
 
     def test_one_node_that_refuses_everything_cannot_block_a_response(self):
