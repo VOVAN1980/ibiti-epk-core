@@ -94,7 +94,7 @@ class TwoWatchtowersOnALocalChain(unittest.TestCase):
         cfg = os.path.join(folder, "config.json")
         with open(cfg, "w") as f:
             json.dump({"rpcs": ["http://127.0.0.1:9", self.url], "chainId": 97, "vault": self.vault, "guardianKeyEnv": "GUARDIAN",
-                       "envFile": os.path.join(folder, "none"), "stateFile": os.path.join(folder, "state.json"), "pollSeconds": 0.2,
+                       "envFile": os.path.join(folder, "none"), "stateFile": os.path.join(folder, "state.json"), "pollSeconds": 0.2, "deadNodeSeconds": 1,
                        "alerts": {"logFile": os.path.join(folder, "alerts.log")}}, f)
         env = dict(os.environ, GUARDIAN=f"{KEYS[n]:#066x}")
         return self.start([sys.executable, os.path.join(HERE, "epk_watchtower.py"), "--config", cfg], env=env), cfg

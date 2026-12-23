@@ -22,13 +22,13 @@ that is always on ([below](#run-it-around-the-clock)).
 | **Any other change is scheduled** | **cancels it at once** with its guardian key, sends an alert |
 | Another guardian or the owner cancelled it first | says so; no panic |
 | A cancel fails while the change is still in the vault | presses `panic()` (pause + revoke all sessions, policies and pending changes), and tries every minute until it goes through or the change is gone |
-| 3 unexpected changes within an hour | presses `panic()`: one transaction ends all of them. The next 3 get the next one, so flooding the vault with changes does not wear the Watchtower out |
+| 3 unexpected changes within an hour | presses `panic()` if one of them is still waiting: one transaction ends all of them. The next 3 get the next one. The vault is asked about up to 50 changes in one request, so thousands of dead changes do not hide a living one |
 | A change that was not approved gets executed | presses `panic()` (found only later, on a vault that is already paused: an alert) |
 | Pause, evacuation, admin change, epoch bump, upgrade, change of a guardian, the recovery key, the cold wallet, the evacuator, the co-signer, the session manager, the delay or a destination | sends an alert |
 | A change would remove another guardian | raises a **GUARDIAN REMOVAL** alarm and cancels it (a panic does not end such a change) |
 | A change would remove this very guardian | raises the alarm and presses `panic()` once. The vault does not let a guardian cancel its own removal, so another guardian or the owner must |
-| A node fails, lags behind or answers for another chain | moves to the next node in the config, sends an alert |
-| Thousands of small events in a few blocks, too many for a node to list (one stolen key can do that for a few dollars, to hide a change) | asks for the changes alone, down to single blocks, cancels them as usual, and sends an alert: a key may be stolen |
+| A node fails, lags behind or answers for another chain | goes on with the others, sends an alert |
+| Thousands of small events in a few blocks, too many for a node to list (one stolen key can do that for a few dollars, to hide a change) | asks for the changes alone, down to single blocks and their receipts, cancels them as usual, and sends an alert: a key may be stolen. If no node can list one block at all, it says which one and reads on |
 | No node can be read 5 times in a row | sends an alert (the vault is not being watched); what it knows already is still cancelled |
 | The guardian key is almost out of gas, or is no longer a guardian of the vault | sends an alert (checked every hour) |
 
@@ -65,7 +65,8 @@ python -m unittest discover -s watchtower -p "test_*.py" -v                     
   (next section).
 - Progress is kept in `watchtower/state.json`, so a restart continues where it stopped, also in the middle of a
   cancel. On the very first start it also looks for older changes that are still waiting: the last 3,000 blocks at
-  once, then further back with every poll, as far as a change can still be executed (or to the block in `startBlock`).
+  once, then further back beside the daily work, through every node, as far as a change can still be executed (or to the
+  block in `startBlock`).
 
 **Before you start it again after it was off:** if you executed a change yourself meanwhile, list it in `expected` first.
 An executed change that nobody approved makes it press `panic()`, because it cannot know that it was you.
@@ -78,12 +79,12 @@ are in those files. The Docker files have not been tried on a live server yet.
 
 | What can go wrong | What it does |
 |---|---|
-| A node goes down, lags, limits requests or answers nonsense | List **three** or more in `rpcs`, from different providers, and at least two that serve events (`eth_getLogs`): many free addresses do not, or only a few requests a minute, and then you get the alert "no other node could confirm". A free API key of a provider usually solves it. Reads move to the next one, all of them are compared every half minute, and a signed response goes out through all of them at once |
-| **One node lies**: invents events, hides events, or says "mined" when nothing was mined | What two nodes report comes first, then one report of each node in turn, so inventions cannot delay a cancel; after five nobody else confirms, a node is not believed alone for an hour. "STOPPED" is said only when two nodes have the transaction (one, if the others do not answer at all). A wrong transaction number heals within a minute |
+| A node goes down, lags, limits requests or answers nonsense | List **three** or more in `rpcs`, from different providers, and at least two that serve events (`eth_getLogs`): many free addresses do not, or only a few requests a minute, and then you get the alert "no other node could confirm". A free API key of a provider usually solves it. Every node is read for itself, so one that is slow or fails holds up nobody, and a signed response goes out through all of them at once |
+| **One node lies**: invents events, hides events, or says "mined" when nothing was mined | Nothing counts as a fact before **two** nodes say it: that a change is gone, that a cancel was mined, that something was executed, where the chain is. (A node that has not answered for ten minutes, `deadNodeSeconds`, no longer counts; if then only one is left, that one is believed.) What two nodes report comes first, then one report of each node in turn; an invented change costs no gas, and after five executions nobody else confirms a node is not believed alone for an hour. If a node names a wrong transaction number, the numbers the others name are tried too. With only two nodes a lie is a draw: it goes on trying, but cannot tell you for sure. Use three |
 | A node shows an old state of the vault | Whether a change is still waiting is asked at one exact block; a node that does not have it does not count. The majority counts, and an event that would lead to a panic must be confirmed by a second node. If the nodes disagree, it looks again instead of pressing panic |
-| A node leaves out an event, or the chain reorganises | The last 200 blocks are read again on every poll, the last 3,000 every 3 minutes from the other nodes (`overlapBlocks`, `recheckBlocks`, `recheckMinutes`). Nothing is handled twice. If no other node can confirm, you get an alert |
+| A node leaves out an event, or the chain reorganises | Each node is read from where it was itself: the current one on every poll, the others every half minute (`otherNodesSeconds`), and at once when one node alone reports something new. The last 200 blocks are read again each time, the last 3,000 every 3 minutes (`overlapBlocks`, `recheckBlocks`, `recheckMinutes`). Nothing is handled twice. If no other node can confirm, you get an alert |
 | A response is not mined | Sent again with a higher fee, up to `maxGasPriceGwei`; a panic outbids a cancel that is stuck. Every unexpected change stays on a list, checked in the vault's own storage, until it is really gone. A panic is checked too: is the vault paused? |
-| A node reports an absurd gas price | The middle of all nodes' answers is used, never above the cap; too low a price is raised until the nodes take it |
+| A node reports an absurd gas price | The middle of all nodes' answers is used (of two the lower one), never above the cap; too low a price is raised until the nodes take it. The gas limit never exceeds 300,000 |
 | The program hangs | It ends itself after 5 minutes without progress (`stuckSeconds`), and Docker or systemd starts a fresh one |
 | Power cut in the middle | The state file is replaced in one step, and a response that was due is sent after the restart |
 | The server itself dies | A dead process cannot alert anyone. Create a check at an outside monitor (for example healthchecks.io) and put its address in `WATCHTOWER_PING_URL`: it is called once a minute, only while **every** vault is really being watched, and the monitor alerts you when the calls stop |
@@ -94,6 +95,9 @@ keys, nodes and alert channels. They do not disturb each other: the slower one s
 **Several vaults.** `vaults` in the config lists them; each is watched in its own thread and keeps its own state and
 log. Do not use one guardian key for vaults of different customers: whoever steals it could pause them all.
 
+**Requests.** In a quiet hour the current node gets about 2,200 requests and every other one about 1,200 (measured with the
+default settings). Free addresses with a small hourly limit are not enough for that; raise `pollSeconds` or use an API key.
+
 **Gas.** Keep some native coin on the guardian key; below `minGasBalance` (0.005) you get an alert. A cancel costs about
 35,000 gas, a panic about 39,000.
 
@@ -101,7 +105,8 @@ log. Do not use one guardian key for vaults of different customers: whoever stea
 
 Alerts are delivered by a background thread with three tries per channel. A slow or unreachable
 channel never delays a `cancel` or a `panic`: the Watchtower acts first, the message follows (a unit
-test holds a channel stuck and checks that the cancel still goes out at once).
+test holds a channel stuck and checks that the cancel still goes out at once). Alarms a person must act on overtake
+everything that is still waiting in a channel.
 
 | Channel | Gets | Set in `.env` (never in the config or git) |
 |---|---|---|

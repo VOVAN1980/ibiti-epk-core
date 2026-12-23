@@ -169,7 +169,7 @@ take money beyond the limits; no vault held real funds.
 | R7-17 | Medium (operations) | Watchtower: the second look at older blocks left out the node in use, which may be the only one that serves events | **Fixed** | `test_the_only_node_with_events_is_read_again_too` |
 | R7-18 | Low (operations) | Watchtower: a node that answers drop by drop left a thread and a connection behind every time | **Fixed** | `test_a_dripping_node_leaves_nothing_behind` |
 
-**The fixes were attacked again the same day**, by reviewers who had not written them. None of this was ever released:
+**The fixes were attacked again the same day**, by reviewers who had not written them. R7-19 to R7-25 were never released; most of R7-26 to R7-30 is older than this round:
 
 | ID | Severity | Finding in the first version of the fixes | Status | Regression test |
 |---|---|---|---|---|
@@ -180,6 +180,11 @@ take money beyond the limits; no vault held real funds.
 | R7-23 | Low | `latestRelease` keeps naming junk that was listed once | **Fixed** for readers: `allReleases`, used by the SDK | `test_everyListedReleaseCanBeRead` |
 | R7-24 | Low | The mainnet script recorded contracts without comparing their code | **Fixed** | `test_onlyThisCodeIsRecorded` |
 | R7-25 | Info | Wrapping under DexGuard needed the wrapped token as a destination | **Fixed**: `deposit()` on a spender | `test_wrapWithDepositNeedsNoPayee` |
+| R7-26 | High (operations) | Watchtower: the node in use still decided too much alone. By claiming to be ahead or behind, naming a wrong transaction number, or answering slowly it could keep a change alive past a one-hour timelock, or make the Watchtower say "STOPPED" and forget it | **Rebuilt**: every node is read for itself, and nothing is a fact before two nodes say it | `test_a_node_that_is_ahead_cannot_block_with_a_wrong_number`, `test_a_number_that_is_too_low_blocks_nothing`, `test_a_node_that_takes_its_time_holds_nobody_up`, `test_stopped_is_said_only_when_two_nodes_know` |
+| R7-27 | High (operations) | Watchtower: with the admin key alone, hundreds of changes scheduled and ended at once delayed the answer to a real one by about a second each | **Fixed**: the vault is asked about up to 50 changes in one request | `test_dead_changes_do_not_hide_the_living_one` |
+| R7-28 | Medium (operations) | Watchtower: changes were lost when one node's part of the list was full, and one block with more changes than a node lists stopped all reading | **Fixed**: each node is read on from where it was, and a block that cannot be listed is named and passed | `test_looking_back_waits_for_a_node_whose_list_is_full`, `test_what_did_not_fit_is_read_again_after_a_failure`, `test_a_block_full_of_changes_does_not_stop_the_reading` |
+| R7-29 | Medium (operations) | Watchtower: one node could make the guardian pay for invented changes, or raise the gas limit until it could not pay at all | **Fixed** | `test_one_node_neither_empties_nor_starves_the_guardian` |
+| R7-30 | Medium (operations) | Watchtower: an execution the other nodes could not know yet was dropped; one wrong time stamp ended the look into the past; a flood delayed the alarms a person must act on; a redirect or a late connection left threads behind; a wrong clock stopped the retries | **Fixed** | `test_an_execution_the_other_nodes_cannot_know_yet`, `test_each_node_is_asked_how_far_to_look_back`, `test_what_matters_most_is_delivered_first`, `test_a_node_that_sends_us_elsewhere`, `test_a_clock_that_was_wrong` |
 
 ## 2. Verified as sound by the review
 
