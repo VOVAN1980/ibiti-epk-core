@@ -787,6 +787,33 @@ class RoundTheClock(unittest.TestCase):
             t.logs(0, 5000)
         self.assertEqual(t.range_of[chain.urls[0]], 5000)
 
+    def test_a_slow_second_node_never_delays_the_answer(self):
+        chain = FakeChain()
+        t = self.tower(chain, besideSeconds=0.05)
+        gate = threading.Event()
+
+        def silent(m, p):
+            if m == "eth_getLogs":
+                gate.wait(20)
+        for u in chain.urls[1:]:
+            chain.broken[u] = silent
+        t.next_recheck = 0
+        t.state["lookBack"] = {"next": 5000, "until": 1}
+        chain.schedule()
+        begin = time.time()
+        t.poll()
+        t.poll()
+        self.assertLess(time.time() - begin, 5)
+        self.assertEqual((chain.waiting(), panics(chain)), ([], 0))
+        gate.set()
+        for _ in range(100):  # and what the slow node had to say still arrives
+            t.poll()
+            if not t.beside and not t.state["lookBack"]:
+                break
+            time.sleep(0.02)
+        self.assertIsNone(t.state["lookBack"])
+        self.assertGreater(t.next_recheck, time.time())
+
     def test_a_public_node_with_limits_is_treated_gently(self):
         import urllib.error
         chain = FakeChain()

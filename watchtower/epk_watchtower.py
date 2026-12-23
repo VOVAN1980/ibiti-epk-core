@@ -1100,6 +1100,7 @@ class Watchtower:
         self.quiet_until = {}       # alerts that must not repeat on every poll
         self.gas_low, self.role_lost = 0, False
         self.latest, self.mined_at, self.why_not, self.facts = 0, 0, None, {}
+        self.beside = {}            # slow reads running beside the main loop: name -> [result or None]
         self.beat = time.monotonic()
         self.key = guardian_key(cfg)
         self.guardian = address_of(self.key) if self.key else None
@@ -1507,7 +1508,8 @@ class Watchtower:
         while start <= end:
             step = self.range_of.get(url, most)
             stop = min(start + step - 1, end)
-            self.beat = time.monotonic()
+            if not patient:  # `patient` reads run beside the main loop: they must not make it look alive
+                self.beat = time.monotonic()
             try:
                 part = self.nodes.ask(url, "eth_getLogs", {"address": self.vault, "fromBlock": hex(start), "toBlock": hex(stop),
                                                            "topics": [topics]})
@@ -1625,8 +1627,7 @@ class Watchtower:
             self.state["lastBlock"] = end
             start = end + 1
         self.sweep()
-        if time.time() >= self.next_recheck or self.nodes.split:
-            self.next_recheck = time.time() + 60 * self.cfg.get("recheckMinutes", 3)
+        if time.time() >= self.next_recheck or self.nodes.split or "cross-check" in self.beside:
             self.second_opinion(latest)
         self.look_back()
         self.sweep()
@@ -1635,23 +1636,57 @@ class Watchtower:
         self.state["aliveAt"] = time.time()
         self.save()
 
+    def beside_the_loop(self, name, read):
+        """Run read() in a thread of its own and return its result, or None while it is still busy (then ask again on the
+        next poll). A slow or silent node therefore never delays the answer to an attack. read() only reads."""
+        box, started = self.beside.get(name, (None, 0))
+        if box is None:
+            box = []
+
+            def run():
+                try:
+                    box.append(read())
+                except Exception as e:  # noqa: BLE001 - never leave the loop waiting for an answer that cannot come
+                    say(f"  ({name} failed: {failure_reason(e)})")
+                    self.beside.pop(name, None)
+            self.beside[name] = box, time.monotonic()
+            thread = threading.Thread(target=run, daemon=True)
+            thread.start()
+            thread.join(self.cfg.get("besideSeconds", 0.3))  # a healthy node is done within this time
+        elif not box and time.monotonic() - started > 600:
+            self.beside.pop(name, None)  # given up; the next poll starts it afresh
+        if not box:
+            return None
+        self.beside.pop(name, None)
+        return box[0]
+
     def second_opinion(self, latest):
         """Read the recent blocks again from every other node, each up to its own newest block: an event the first one
         left out is still found, also when the nodes do not agree where the chain is."""
-        confirmed = len(self.nodes.urls) == 1
-        for url in [u for u in self.log_nodes() if u != self.nodes.current] or [self.nodes.current]:
-            if confirmed and len(self.nodes.urls) > 1 and time.monotonic() < self.resting.get(url, 0):
-                continue
-            try:
-                top = self.nodes.newest(url)[0]
-                if self.ceiling() is not None and top > self.ceiling():
+        current, ceiling = self.nodes.current, self.ceiling()
+        others = [u for u in self.log_nodes() if u != current] or [current]
+
+        def read():
+            found = []
+            for url in others:
+                if found and time.monotonic() < self.resting.get(url, 0):
                     continue
-                self.handle(self.logs_from(url, max(0, min(top, latest) - self.recheck), top, patient=True))
-                confirmed |= abs(top - latest) <= self.nodes.max_lag
-            except Exception as e:  # noqa: BLE001 - only a cross-check
-                say(f"  (cross-check through {host_of(url)} failed: {self.nodes.why(e)})")
-        if not confirmed:
-            self.alert_seldom("cross-check", 6 * 3600, "warning", Msg("no_cross_check", node=host_of(self.nodes.current)))
+                try:
+                    top = self.nodes.newest(url)[0]
+                    if ceiling is None or top <= ceiling:
+                        found.append((top, self.logs_from(url, max(0, min(top, latest) - self.recheck), top, patient=True)))
+                except Exception as e:  # noqa: BLE001 - only a cross-check
+                    say(f"  (cross-check through {host_of(url)} failed: {self.nodes.why(e)})")
+            return latest, found
+        done = self.beside_the_loop("cross-check", read)
+        if done is None:
+            return
+        self.next_recheck = time.time() + 60 * self.cfg.get("recheckMinutes", 3)
+        asked_at, found = done
+        for _, logs in found:
+            self.handle(logs)
+        if len(self.nodes.urls) > 1 and not any(abs(top - asked_at) <= 2 * self.nodes.max_lag for top, _ in found):
+            self.alert_seldom("cross-check", 6 * 3600, "warning", Msg("no_cross_check", node=host_of(current)))
 
     def look_back_to(self, latest):
         """The oldest block that can hold a change still waiting: the longest wait is 3 x the delay, and it stays
@@ -1669,37 +1704,40 @@ class Watchtower:
             say(f"  (how far to look back is unknown: {self.nodes.why(e)})")
             return max(0, latest - 1_000_000)
 
-    def look_back(self, budget=2.0):
+    def look_back(self, budget=1.0):
         """After the first start: a little further into the past with every poll, while the present is being watched."""
         todo, end = self.state["lookBack"], time.monotonic() + budget
         if not todo or time.time() < self.next_look_back:
             return
-        try:
-            while todo["next"] >= todo["until"] and time.monotonic() < end:
-                first = max(todo["until"], todo["next"] - 4999)
+        while todo["next"] >= todo["until"] and time.monotonic() < end:
+            last, first = todo["next"], max(todo["until"], todo["next"] - 4999)
+
+            def read():
                 # from two nodes: some public ones drop old events without saying so
-                read, last, n = 0, None, len(self.nodes.urls)
+                found, problem = [], None
                 for url in self.log_nodes():
-                    if read and time.monotonic() < self.resting.get(url, 0):
-                        break  # the others do not serve events right now; the alert below says so
-                    try:
-                        self.handle(self.logs_from(url, first, todo["next"], ["OperationScheduled"], patient=True))
-                        read += 1
-                    except Exception as e:  # noqa: BLE001
-                        last = e
-                    if read == 2:
+                    if len(found) == 2 or (found and time.monotonic() < self.resting.get(url, 0)):
                         break
-                if not read:
-                    raise last
-                if read < 2 and n > 1:
-                    self.alert_seldom("cross-check", 6 * 3600, "warning", Msg("no_cross_check", node=host_of(self.nodes.current)))
-                todo["next"] = first - 1
-            if todo["next"] < todo["until"]:
-                self.state["lookBack"] = None
-                self.alert("info", Msg("looked_back", block=todo["until"]))
-        except Exception as e:  # noqa: BLE001 - the present matters more; go on in a minute
-            self.next_look_back = time.time() + 60
-            say(f"  (looking back stopped at block {todo['next']}: {self.nodes.why(e)}; again in a minute)")
+                    try:
+                        found.append(self.logs_from(url, first, last, ["OperationScheduled"], patient=True))
+                    except Exception as e:  # noqa: BLE001
+                        problem = e
+                return first, found, problem
+            done = self.beside_the_loop("look back", read)
+            if done is None:
+                return
+            first, found, problem = done
+            if not found:  # the present matters more; go on in a minute
+                self.next_look_back = time.time() + 60
+                return say(f"  (looking back stopped at block {last}: {self.nodes.why(problem)}; again in a minute)")
+            for logs in found:
+                self.handle(logs)
+            if len(found) < 2 and len(self.nodes.urls) > 1:
+                self.alert_seldom("cross-check", 6 * 3600, "warning", Msg("no_cross_check", node=host_of(self.nodes.current)))
+            todo["next"] = first - 1
+        if todo["next"] < todo["until"]:
+            self.state["lookBack"] = None
+            self.alert("info", Msg("looked_back", block=todo["until"]))
 
     def has_role(self):
         return self.nodes.call("eth_call", {"to": self.vault, "data": selector("isGuardian(address)") + word(self.guardian)}, "latest",
