@@ -373,6 +373,7 @@ class FakeChain:
         self.events, self.ops, self.sent, self.mempool, self.receipts, self.nonces = [], {}, [], {}, {}, {}
         self.epoch_at, self.paused_at = [(0, 0)], [(0, False)]
         self.behind, self.broken = {}, {}      # url -> blocks behind; url -> misbehaviour
+        self.mempool_lock = threading.RLock()  # the same transaction through three nodes is one transaction
         self.balance, self.guardian, self.mining, self.min_price, self.version = 10 ** 18, True, True, 0, 20_401
 
     # ---- what happens on the chain
@@ -387,6 +388,7 @@ class FakeChain:
         self.log("OperationScheduled", *lg["topics"][1:], data=lg["data"])
         op = lg["topics"][1]
         self.ops[op] = {"from": self.block, "to": None, "epoch": self.epoch_at[-1][1], "exempt": exempt, "version": self.version,
+                        "shielded": int(wt.removed_guardian(data) or "0", 16) if exempt else 0,
                         "readyAt": self.now + 3600}
         return op
 
@@ -459,6 +461,24 @@ class FakeChain:
                 self.nonces["next"] = n + 1
                 self.mine(tx, data)
 
+    def take(self, raw):
+        nonce, price, data = self.decode(raw)
+        tx = "0x" + wt.keccak(bytes.fromhex(raw[2:])).hex()
+        if tx in self.receipts or any(t == tx for _, t, _ in self.mempool.values()):
+            raise OSError("node error: already known")
+        if self.balance < price * 75_000:
+            raise OSError("node error: insufficient funds for gas * price + value")
+        if nonce < self.nonces.get("next", 0):
+            raise OSError("node error: nonce too low")
+        if price < self.min_price:
+            raise OSError("node error: transaction underpriced")
+        if nonce in self.mempool and price < self.mempool[nonce][0] * 11 // 10:
+            raise OSError("node error: replacement transaction underpriced")
+        self.mempool[nonce] = (price, tx, data)
+        if self.mining:
+            self.mine_waiting()
+        return tx
+
     # ---- a node
     def many(self, url, calls):
         return [self(url, m, *p) for m, p in calls]
@@ -497,7 +517,7 @@ class FakeChain:
                 slot = wt.operation_slot(op)
                 if int(p[1], 16) in (slot, slot + 1) and self.exists(op, n):
                     first = o["readyAt"] | o["epoch"] << 64 | int(o["exempt"]) << 128
-                    return "0x" + wt.word(first if int(p[1], 16) == slot else o["version"] << 160)
+                    return "0x" + wt.word(first if int(p[1], 16) == slot else o["version"] << 160 | o["shielded"])
             return "0x" + wt.word(0)
         if method == "eth_call":
             n, sel = block(p[1]), p[0]["data"][:10]
@@ -516,22 +536,8 @@ class FakeChain:
                 raise wt.NodeRefused("execution reverted: UnknownOperation()")
             return hex(50_000)
         if method == "eth_sendRawTransaction":
-            nonce, price, data = self.decode(p[0])
-            tx = "0x" + wt.keccak(bytes.fromhex(p[0][2:])).hex()
-            if tx in self.receipts or any(t == tx for _, t, _ in self.mempool.values()):
-                raise OSError("node error: already known")
-            if self.balance < price * 75_000:
-                raise OSError("node error: insufficient funds for gas * price + value")
-            if nonce < self.nonces.get("next", 0):
-                raise OSError("node error: nonce too low")
-            if price < self.min_price:
-                raise OSError("node error: transaction underpriced")
-            if nonce in self.mempool and price < self.mempool[nonce][0] * 11 // 10:
-                raise OSError("node error: replacement transaction underpriced")
-            self.mempool[nonce] = (price, tx, data)
-            if self.mining:
-                self.mine_waiting()
-            return tx
+            with self.mempool_lock:
+                return self.take(p[0])
         if method == "eth_getTransactionReceipt":
             logs = [e for e in self.events if e["transactionHash"] == p[0] and int(e["blockNumber"], 16) <= top]
             rc = self.receipts.get(p[0]) or (logs and {"status": "0x1", "blockNumber": logs[0]["blockNumber"]})
@@ -1813,9 +1819,271 @@ class RoundTheClock(unittest.TestCase):
         t.poll()
         op = chain.schedule(takeover, salt=salt, exempt=True)
         self.assertEqual(op, real_id)
+        for r in t.readers:  # the node in use keeps quiet about it; the others are read every half minute
+            r.next = 0
         t.poll()
         self.assertEqual((chain.waiting(), panics(chain)), ([], 0))
         self.assertNotIn("own_removal", t.said)
+
+    # ---- sixth round: one node for one moment, junk to hash, a panic that is not needed again
+    def test_one_moment_alone_does_not_give_a_node_the_time(self):
+        for nodes in (2, 3):  # a time far ahead would make every change look expired
+            with self.subTest(nodes):
+                wt.SENDERS.clear()
+                chain = FakeChain(nodes=[f"https://n{k}.test" for k in range(nodes)])
+                t = self.tower(chain, f"time{nodes}")
+                self.liar(chain, 0, eth_getBlockByNumber=lambda p, chain=chain: {"number": hex(chain.block), "timestamp": hex(chain.now + 30 * 86_400)} if p[0] == "latest" else None)
+                for k in range(1, nodes):
+                    chain.broken[chain.urls[k]] = OSError("busy")
+                t.nodes.next_compare = 0
+                t.poll()
+                chain.broken.clear()  # from now on all of them are honest
+                chain.schedule()
+                t.nodes.next_compare = 0
+                for r in t.readers:
+                    r.next = 0
+                t.poll()
+                self.later(t)
+                self.assertEqual(chain.waiting(), [])
+                self.assertEqual(cancels(chain) + panics(chain), 1)
+
+    def test_junk_behind_a_call_is_not_hashed(self):
+        chain = FakeChain()
+        t = self.tower(chain)
+        junk = "00" * 3_000
+        for _ in range(20):
+            chain.schedule(STOLEN_DATA + junk, blocks=0)
+        chain.epoch_at.append((chain.block, 1))  # one revokeAll ends them all
+        hidden = chain.schedule(STOLEN_DATA + junk)
+        hashed, real = [], wt._operation_id
+        wt._IDS.clear()
+        try:
+            wt._operation_id = lambda data, salt: (hashed.append(len(data)), real(data, salt))[1]
+            t.poll()
+        finally:
+            wt._operation_id = real
+        self.assertNotIn(hidden, chain.waiting())
+        self.assertEqual([n for n in hashed if n > 2 * wt.LONG + 2], [])  # our Keccak needs about seven seconds for a megabyte
+        self.assertLess(max(len(o["log"]["data"]) for o in t.state["open"].values()), 2000)
+
+    def test_junk_does_not_hide_the_removal_of_this_guardian(self):
+        chain = FakeChain()
+        t = self.tower(chain)
+        chain.schedule(self.removal(GUARDIAN) + "00" * 1000, exempt=True)
+        t.poll()
+        self.later(t, steps=3)
+        self.assertEqual((cancels(chain), panics(chain)), (0, 1))
+        self.assertIn("own_removal", t.said)
+
+    def test_a_crowd_of_changes_is_a_reason_for_a_panic(self):
+        """Dead or alive: somebody pays for them to hide one behind them, and looking at each takes time."""
+        chain = FakeChain()
+        t = self.tower(chain, crowdOfChanges=300)
+        for k in range(320):
+            chain.schedule(blocks=int(k % 50 == 0))
+        chain.epoch_at.append((chain.block, 1))
+        hidden, order = chain.schedule(), []
+        look, send = t.look_up, t.send
+        t.look_up = lambda *a, **k: (order.append("look"), look(*a, **k))[1]
+        t.send = lambda *a: (order.append(a[0]), send(*a))[1]
+        t.poll()
+        self.assertNotIn(hidden, chain.waiting())
+        self.assertEqual((panics(chain), cancels(chain), order[0]), (1, 0, "panic()"))  # before it looks at each of them
+        self.later(t, steps=2)
+        self.assertEqual(panics(chain), 1)
+
+    def test_a_removal_of_this_guardian_after_an_earlier_panic(self):
+        chain = FakeChain()
+        t = self.tower(chain)
+        for _ in range(3):
+            chain.schedule()
+        t.poll()
+        self.assertEqual(panics(chain), 1)
+        for n in (1, 2):
+            op = chain.schedule(self.removal(GUARDIAN), exempt=True)
+            t.poll()
+            for _ in range(2):  # said again every five minutes
+                t.quiet_until.clear()
+                self.later(t)
+            self.assertGreaterEqual(t.said.count("own_removal"), 3 * n)
+            chain.end(op)
+        self.assertEqual((panics(chain), cancels(chain)), (1, 0))
+        self.assertNotIn("cancel_failed", t.said)
+
+    def test_a_panic_that_one_node_denies_is_not_pressed_again(self):
+        chain = FakeChain()
+        t = self.tower(chain, confirmSeconds=2, receiptPollSeconds=0.05)
+        self.liar(chain, 0, eth_getTransactionReceipt=lambda p: {"status": "0x0", "blockNumber": hex(chain.block), "logs": []} if p[0] in chain.receipts else None)
+
+        def slow(m, p):
+            if m == "eth_getTransactionReceipt":
+                time.sleep(0.45)  # more than the grace after the first answer
+        chain.broken[chain.urls[1]] = slow
+        op = chain.schedule()
+        chain.end(op, "OperationExecuted")
+        for _ in range(4):
+            chain.block += 1
+            t.poll()
+            self.later(t)
+        self.assertEqual(panics(chain), 1)
+        self.assertNotIn("panic_failed", str([a for a in t.state["actions"] if not a["ok"]]))
+
+    def test_two_slow_nodes_do_not_hold_up_the_answer(self):
+        chain = FakeChain()
+        t = self.tower(chain, confirmSeconds=8, receiptPollSeconds=0.05)
+
+        def slow(m, p):
+            if m == "eth_getTransactionReceipt":
+                time.sleep(0.45)
+        chain.broken[chain.urls[1]] = chain.broken[chain.urls[2]] = slow
+        chain.schedule()
+        began = time.time()
+        t.poll()
+        self.assertEqual((chain.waiting(), cancels(chain)), ([], 1))
+        self.assertLess(time.time() - began, 6)
+
+    def test_the_first_block_is_not_one_nodes_word(self):
+        for number in (2 ** 40, 1_000):
+            with self.subTest(number):
+                wt.SENDERS.clear()
+                chain = FakeChain()
+                chain.block = 100_000
+                old = chain.schedule()  # before the start, and still waiting
+                done = chain.schedule()
+                chain.end(done, "OperationExecuted")  # before the start: none of its business
+                chain.block += 5_000
+                self.liar(chain, 0, eth_getBlockByNumber=lambda p, number=number: {"number": hex(number), "timestamp": hex(chain.now)} if p[0] == "latest" else None)
+                chain.broken[chain.urls[1]] = chain.broken[chain.urls[2]] = OSError("busy")
+                t = self.tower(chain, f"first{number}")
+                chain.broken.clear()
+                for _ in range(25):
+                    chain.block += 1
+                    t.nodes.next_compare = 0
+                    for r in t.readers:
+                        r.next = r.back_next = 0
+                    t.poll()
+                    time.sleep(0.02)
+                self.later(t, steps=2)
+                self.assertNotIn(old, chain.waiting())
+                self.assertLess(abs(t.state["floor"] - chain.block), 100)
+                self.assertEqual(panics(chain), 0)
+                chain.end(chain.schedule(), "OperationExecuted")
+                t.poll()
+                self.later(t)
+                self.assertEqual(panics(chain), 1)  # and what happens after the start still counts
+
+    def test_a_block_that_could_be_listed_later_is_forgotten(self):
+        chain = FakeChain()
+        t = self.tower(chain, unreadSeconds=0.2)
+        bad = chain.block + 1
+        for k in range(3):
+            self.liar(chain, k, eth_getLogs=lambda p: OSError("node error: header not found") if int(p[0]["fromBlock"], 16) <= bad <= int(p[0]["toBlock"], 16) else None,
+                      eth_getBlockReceipts=OSError("node error: header not found"))
+        t.strikes = {(bad, r.host): (1, time.monotonic() - 0.3) for r in t.readers}
+        chain.broken.clear()
+        chain.block += 5
+        for r in t.readers:
+            r.next = 0
+        t.poll()
+        self.assertEqual(t.strikes, {})
+        t.strikes = {(bad, r.host): (1, time.monotonic() - 1000) for r in t.readers}  # long ago: not asked for any more
+        asked = []
+        for k in range(3):
+            self.liar(chain, k, eth_getLogs=lambda p: asked.append(int(p[0]["fromBlock"], 16)))
+        for r in t.readers:
+            r.next = 0
+        t.poll()
+        self.assertNotIn(bad, asked)
+
+    def test_an_execution_is_answered_once(self):
+        chain = FakeChain()
+        t = self.tower(chain)
+        chain.end(chain.schedule(), "OperationExecuted")
+        t.poll()
+        self.later(t)
+        self.assertEqual(panics(chain), 1)
+        chain.paused_at.append((chain.block, False))  # the owner has looked at it and goes on
+        t.state["handled"].clear()  # a node that comes back after days reports it all again
+        t.state.update(panicked=False, panicCheck=None)
+        for r in t.readers:
+            r.next = 0
+        t.poll()
+        self.later(t)
+        self.assertEqual(panics(chain), 1)
+
+    def test_an_approval_is_for_one_time(self):
+        """Data and salt of an approved change are public: with the admin key anybody can schedule exactly the same again."""
+        chain = FakeChain()
+        lift = wt.selector("unpause()")
+        op = wt.operation_id(lift, STOLEN_SALT)
+        approved = [{"id": op, "label": "resume"}]
+        t = self.tower(chain, "once", expected=approved)
+        self.assertEqual(chain.schedule(lift, salt=STOLEN_SALT), op)
+        t.poll()
+        self.later(t)
+        self.assertEqual(chain.waiting(), [op])
+        chain.end(op, "OperationExecuted")
+        t.poll()
+        self.later(t)
+        self.assertEqual((panics(chain), cancels(chain)), (0, 0))
+        for again in range(2):  # also after a restart
+            chain.schedule(lift, salt=STOLEN_SALT)
+            t.poll()
+            self.assertEqual((chain.waiting(), panics(chain), cancels(chain)), ([], 0, again + 1))
+            self.assertIn("expected_again", t.said)
+            self.later(t, steps=2)
+            t.save()
+            t = self.tower(chain, "once", expected=approved)
+
+    def test_one_voice_does_not_raise_the_price(self):
+        chain, n = FakeChain(), [0]
+        t = self.tower(chain)
+
+        def busy(p):
+            n[0] += 1
+            return OSError("node error: too many requests") if n[0] <= 4 else None
+        self.liar(chain, 0, eth_sendRawTransaction=OSError("node error: transaction underpriced"))
+        for k in (1, 2):
+            self.liar(chain, k, eth_sendRawTransaction=busy)
+        prices = []
+        real = wt.signed_transaction
+        try:
+            wt.signed_transaction = lambda key, chain_id, nonce, price, *a: (prices.append(price), real(key, chain_id, nonce, price, *a))[1]
+            chain.schedule()
+            t.poll()
+        finally:
+            wt.signed_transaction = real
+        self.assertEqual(chain.waiting(), [])
+        self.assertLessEqual(max(prices), 2 * 10 ** 9)
+
+    def test_a_panic_that_only_one_node_has_seen_is_pressed_again(self):
+        chain = FakeChain()
+        t = self.tower(chain)
+        chain.paused_at.append((chain.block, True))  # paused before, so `paused` says nothing about our panic
+        real = {}
+        self.liar(chain, 0, eth_sendRawTransaction=lambda p: real.setdefault("tx", "0x" + wt.keccak(bytes.fromhex(p[0][2:])).hex()),
+                  eth_getTransactionReceipt=lambda p: {"status": "0x1", "blockNumber": hex(chain.block + 3), "logs": []} if p[0] == real.get("tx") else None)
+        for k in (1, 2):
+            self.liar(chain, k, eth_sendRawTransaction=OSError("node error: too many requests"))
+        chain.end(chain.schedule(), "OperationExecuted")
+        t.poll()
+        self.assertEqual(panics(chain), 0)
+        chain.broken.clear()
+        chain.block += 5
+        self.later(t, steps=2)
+        self.assertEqual(panics(chain), 1)
+        self.assertIn("panic_once", t.said)
+
+    def test_a_node_that_is_gone_is_named(self):
+        chain = FakeChain()
+        t = self.tower(chain, deadNodeSeconds=0.3)
+        chain.broken[chain.urls[2]] = OSError("connection refused")
+        end = time.time() + 1
+        while time.time() < end:
+            chain.block += 1
+            t.nodes.next_compare = 0
+            t.poll()
+        self.assertEqual(t.said.count("node_dead"), 1)
 
     def test_a_made_up_execution_does_not_hide_the_real_one(self):
         for ahead in (0, 4000):
