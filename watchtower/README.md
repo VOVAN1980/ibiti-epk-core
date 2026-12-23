@@ -25,7 +25,8 @@ that is always on ([below](#run-it-around-the-clock)).
 | 3 unexpected changes within an hour | presses `panic()`: one transaction ends all of them. The next 3 get the next one, so flooding the vault with changes does not wear the Watchtower out |
 | A change that was not approved gets executed | presses `panic()` (found only later, on a vault that is already paused: an alert) |
 | Pause, evacuation, admin change, epoch bump, upgrade, change of a guardian, the recovery key, the cold wallet, the evacuator, the co-signer, the session manager, the delay or a destination | sends an alert |
-| A change would remove a guardian | cancels it if it can and raises a **GUARDIAN REMOVAL** alarm: the removed guardian cannot veto its own removal, so another guardian or the owner must |
+| A change would remove another guardian | raises a **GUARDIAN REMOVAL** alarm and cancels it (a panic does not end such a change) |
+| A change would remove this very guardian | raises the alarm and presses `panic()` once. The vault does not let a guardian cancel its own removal, so another guardian or the owner must |
 | A node fails, lags behind or answers for another chain | moves to the next node in the config, sends an alert |
 | No node can be read 5 times in a row | sends an alert (the vault is not being watched) |
 | The guardian key is almost out of gas, or is no longer a guardian of the vault | sends an alert (checked every hour) |
@@ -65,6 +66,9 @@ python -m unittest discover -s watchtower -p "test_*.py" -v                     
   cancel. On the very first start it also looks for older changes that are still waiting: the last 3,000 blocks at
   once, then further back with every poll, as far as a change can still be executed (or to the block in `startBlock`).
 
+**Before you start it again after it was off:** if you executed a change yourself meanwhile, list it in `expected` first.
+An executed change that nobody approved makes it press `panic()`, because it cannot know that it was you.
+
 ## Run it around the clock
 
 `config.example.json` is a starting point for a server; `Dockerfile` + `docker-compose.yml` (Docker) or
@@ -74,7 +78,7 @@ are in those files. The Docker files have not been tried on a live server yet.
 | What can go wrong | What it does |
 |---|---|
 | A node goes down, lags, limits requests or answers nonsense | List **three** or more in `rpcs`, from different providers. Reads move to the next one, all of them are compared every half minute, and a signed response goes out through all of them at once |
-| A node shows an old state of the vault | Whether a change is still waiting is asked at one exact block; a node that does not have it does not count. If the nodes disagree, it looks again instead of pressing panic |
+| A node shows an old state of the vault | Whether a change is still waiting is asked at one exact block; a node that does not have it does not count. The majority counts, and an event that would lead to a panic must be confirmed by a second node. If the nodes disagree, it looks again instead of pressing panic |
 | A node leaves out an event, or the chain reorganises | The last 200 blocks are read again on every poll, the last 3,000 every 10 minutes from the other nodes (`overlapBlocks`, `recheckBlocks`, `recheckMinutes`). Nothing is handled twice. If no other node can confirm, you get an alert |
 | A response is not mined | Sent again with a higher fee, up to `maxGasPriceGwei`; a panic outbids a cancel that is stuck. Every unexpected change stays on a list, checked in the vault's own storage, until it is really gone. A panic is checked too: is the vault paused? |
 | A node reports an absurd gas price | The middle of all nodes' answers is used, never above the cap; too low a price is raised until the nodes take it |

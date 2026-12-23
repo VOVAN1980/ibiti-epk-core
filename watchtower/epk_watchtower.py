@@ -294,6 +294,9 @@ MESSAGES = {
     "cancel_failed": {"en": "cancel of {id} FAILED — pressing panic", "ru": "отменить {id} НЕ УДАЛОСЬ — нажимаю панику"},
     "reason_burst": {"en": "{n} unexpected changes within an hour", "ru": "{n} неожиданных изменения(й) за час"},
     "reason_unapproved": {"en": "an unapproved change was executed", "ru": "выполнено неодобренное изменение"},
+    "reason_own_removal": {"en": "somebody is removing this guardian", "ru": "кто-то удаляет этого хранителя"},
+    "unconfirmed": {"en": "only one node reports that change {id} was executed; no other one confirms it — no panic, please look",
+                    "ru": "только один узел сообщает, что изменение {id} выполнено, остальные не подтверждают — паники нет, проверьте"},
     "reason_retry": {"en": "the earlier panic did not go through", "ru": "прошлая паника не прошла"},
     "reason_cancel_failed": {"en": "could not cancel {id}", "ru": "не удалось отменить {id}"},
     "dry_run": {"en": "dry run: would send {call}", "ru": "пробный режим: отправил бы {call}"},
@@ -401,12 +404,13 @@ def decode_scheduled(log):
             "salt": "0x" + d[64:128], "readyAt": int(d[128:192], 16)}
 
 
-def decide(log, expected, state, now, policy):
+def decide(log, expected, state, now, policy, me=None):
     """Return a list of actions for one vault event.
 
     actions: ("alert", level, text) | ("cancel", op_id) | ("panic", reason, ops); `ops`: the changes the panic is
     about (it is dropped when all of them are gone), None = about something that has already happened
     state:   {"unexpected": [unix times], "panicked": bool, "seen": {op_id: "expected"|"unexpected"}}
+    now:     when the change was scheduled (unix time); me: this Watchtower's own guardian address
     """
     kind = EV_NAME.get(log["topics"][0])
     acts = []
@@ -419,7 +423,6 @@ def decide(log, expected, state, now, policy):
             acts.append(("alert", "info", Msg("expected_scheduled", label=expected[op["id"]], what=what, when=when)))
             return acts
         state["seen"][op["id"]] = "unexpected"
-        state["unexpected"] = [t for t in state["unexpected"] if now - t < 3600] + [now]
         acts.append(("alert", "critical", Msg("unexpected_scheduled", by=op["by"], what=what, when=when, id=op["id"])))
         removed = removed_guardian(op["data"])
         if removed:
@@ -428,10 +431,18 @@ def decide(log, expected, state, now, policy):
             acts.append(("alert", "critical", Msg("cold_wallet_change", id=op["id"], when=when)))
         if op["data"][:10].lower() == selector("setRecovery(address)"):
             acts.append(("alert", "critical", Msg("recovery_replacement", id=op["id"], when=when)))
+        if removed and me and int(removed, 16) == int(me, 16):
+            # the vault never lets a guardian cancel its own removal: do not waste time and gas on trying. Stop the
+            # vault once (whoever does this holds the admin key) and call for the others.
+            if not state["panicked"]:
+                acts.append(("panic", Msg("reason_own_removal"), [op["id"]]))
+            return acts
+        state["unexpected"] = state["unexpected"][-50:] + [now]
+        burst = sum(abs(now - t) < 3600 for t in state["unexpected"])
         acts.append(("cancel", op["id"]))
-        if len(state["unexpected"]) >= policy.get("panicAfterUnexpectedPerHour", 3):
+        if burst >= policy.get("panicAfterUnexpectedPerHour", 3):
             # one panic ends the whole wave; the count starts again, so the next wave gets its own
-            acts.append(("panic", Msg("reason_burst", n=len(state["unexpected"])), list(state.get("open", {})) + [op["id"]]))
+            acts.append(("panic", Msg("reason_burst", n=burst), list(state.get("open", {})) + [op["id"]]))
             state["unexpected"] = []
     elif kind == "OperationExecuted":
         op_id = log["topics"][1].lower()
@@ -499,20 +510,36 @@ class NodeRefused(RuntimeError):
     """The node answered with the chain's own "no" (a revert)."""
 
 
+def within(seconds, what):
+    """what(), given up after that many seconds in total (a socket's own timeout starts again with every byte)."""
+    box = []
+
+    def work():
+        try:
+            box.append((what(), None))
+        except Exception as e:  # noqa: BLE001 - handed to the caller
+            box.append((None, e))
+    t = threading.Thread(target=work, daemon=True)
+    t.start()
+    t.join(seconds)
+    if not box:
+        raise OSError("node error: the answer took too long")
+    if box[0][1] is not None:
+        raise box[0][1]
+    return box[0][0]
+
+
 def rpc(url, method, *params, timeout=10):
     body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": list(params)}).encode()
     req = urllib.request.Request(url, body, {"Content-Type": "application/json", "User-Agent": VERSION})
-    end, parts, size = time.monotonic() + timeout, [], 0
-    with urllib.request.urlopen(req, timeout=timeout) as r:  # that timeout is per read; the loop limits the whole answer
-        while True:
-            part = r.read1(65536)
-            if not part:
-                break
-            parts.append(part)
-            size += len(part)
-            if time.monotonic() > end or size > 64 * 1024 * 1024:
-                raise OSError("node error: the answer is too slow or too large")
-    out = json.loads(b"".join(parts))
+
+    def fetch():
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            answer = r.read(64 * 1024 * 1024 + 1)
+        if len(answer) > 64 * 1024 * 1024:
+            raise OSError("node error: the answer is too large")
+        return answer
+    out = json.loads(within(timeout, fetch))
     if out.get("error"):
         e = out["error"] if isinstance(out["error"], dict) else {"message": str(out["error"])}
         text = str(e.get("message", e))
@@ -552,6 +579,9 @@ class Nodes:
         self.max_age, self.max_lag = max_age, max_lag
         self.on_switch = on_switch or (lambda old, new, err: None)
         self.i, self.checked, self.all_stale, self.next_compare = 0, set(), 0, 0.0
+        self.time = 0        # timestamp of the newest block
+        self.bad = set()     # nodes that failed, or were behind, when all of them were compared last
+        self.split = False   # the nodes disagree about where the chain is, and no two of them agree
 
     @property
     def current(self):
@@ -596,29 +626,29 @@ class Nodes:
         raise last
 
     def each(self, what, grace=1.0):
-        """what(url) for every node at once: [(result, error)] in the order of `urls`. Slow nodes get `grace` seconds
-        after the first good answer, so they never hold up a response."""
-        out = [(None, OSError("node error: no answer in time"))] * len(self.urls)
-        done, good = threading.Semaphore(0), threading.Event()
+        """what(url) for every node at once: [(result, error)] in the order of `urls`. After the first good answer the
+        others get `grace` seconds, and nodes that were already bad at the last comparison get none: they never hold up a
+        response."""
+        out, answers = [(None, OSError("node error: no answer in time"))] * len(self.urls), queue.Queue()
 
         def one(k, url):
             try:
-                out[k] = (what(url), None)
-                good.set()
+                answers.put((k, what(url), None))
             except Exception as e:  # noqa: BLE001 - one bad node must not hide the others
-                out[k] = (None, e)
-            finally:
-                done.release()
+                answers.put((k, None, e))
         for k, u in enumerate(self.urls):
             threading.Thread(target=one, args=(k, u), daemon=True).start()
-        end, limited = time.monotonic() + 15, False
-        for _ in self.urls:
-            while not done.acquire(timeout=0.02):
-                if good.is_set() and not limited:
-                    end, limited = min(end, time.monotonic() + grace), True
-                if time.monotonic() >= end:
-                    return list(out)
-        return list(out)
+        waiting, end, good = set(range(len(self.urls))), time.monotonic() + 15, False
+        while waiting and time.monotonic() < end and not (good and waiting <= self.bad):
+            try:
+                k, result, e = answers.get(timeout=max(0.001, end - time.monotonic()))
+            except queue.Empty:
+                break
+            out[k] = (result, e)
+            waiting.discard(k)
+            if e is None and not good:
+                good, end = True, min(end, time.monotonic() + grace)
+        return out
 
     def everywhere(self, method, *params, parse=None, grace=1.0):
         return self.each(lambda url: self.ask(url, method, *params, parse=parse), grace)
@@ -626,7 +656,9 @@ class Nodes:
     def newest(self, url):
         """(number, age in seconds) of a node's newest block."""
         b = self.ask(url, "eth_getBlockByNumber", "latest", False)
-        return num(b["number"]), int(self.clock() - num(b["timestamp"]))
+        when = num(b["timestamp"])
+        self.time = max(self.time, min(when, int(self.clock()) + 60))
+        return num(b["number"]), int(self.clock() - when)
 
     def head(self, ceiling=None):
         """Number of the newest block, from a node that keeps up with the others. `ceiling`: higher numbers are
@@ -640,6 +672,7 @@ class Nodes:
                     return n
             except Exception:  # noqa: BLE001 - compare all of them now
                 pass
+        self.bad = set()
         seen, wrong, last = {}, {}, OSError("node error: no answer")
         for k, (answer, e) in enumerate(self.each(self.newest, grace=3)):
             if e is not None:
@@ -653,11 +686,16 @@ class Nodes:
         fresh = {k: a for k, a in seen.items() if not self.max_age or a[1] <= self.max_age}
         self.all_stale = 0 if fresh else min(age for _, age in seen.values())
         pool = fresh or seen
-        best = max(pool, key=lambda k: (pool[k][0], -pool[k][1]))
+        # the highest block that a second node (nearly) has too; one node alone may be mistaken or lie
+        near = {k: a for k, a in pool.items() if any(j != k and b[0] >= a[0] - self.max_lag for j, b in pool.items())}
+        self.split = len(pool) > 1 and not near
+        best = max(near or pool, key=lambda k: (pool[k][0], -pool[k][1]))
         if self.i not in pool:
             self._use(best, wrong.get(self.i) or f"stale: newest block is {seen[self.i][1]} s old")
-        elif pool[self.i][0] < pool[best][0] - self.max_lag:
-            self._use(best, f"stale: {pool[best][0] - pool[self.i][0]} blocks behind another node")
+        elif abs(pool[self.i][0] - pool[best][0]) > self.max_lag:
+            self._use(best, f"stale: {pool[best][0] - pool[self.i][0]} blocks away from the other nodes")
+        self.bad = {k for k in range(len(self.urls)) if k != self.i and (
+            k not in pool or abs(pool[k][0] - pool[self.i][0]) > self.max_lag)}
         self.next_compare = time.monotonic() + 30
         return pool[self.i][0]
 
@@ -986,6 +1024,18 @@ def event_key(log):
     return f"{log.get('transactionHash', '')}:{hashlib.sha256(json.dumps([log['topics'], log['data']]).encode()).hexdigest()[:16]}"
 
 
+def well_formed(log):
+    """An event as the vault emits it; anything else means that this node cannot be trusted with this answer."""
+    topics, data = log["topics"], log["data"]
+    if topics[0] not in EV_NAME or not all(re.fullmatch("0x[0-9a-fA-F]{64}", t) for t in topics) or not re.fullmatch("0x[0-9a-fA-F]*", data):
+        raise ValueError("node error: a malformed event")
+    if EV_NAME[topics[0]] == "OperationScheduled":
+        op = decode_scheduled(log)
+        if operation_id(op["data"], op["salt"]) != topics[1].lower():
+            raise ValueError("node error: a made-up event")
+    return True
+
+
 def event_id(log):
     return log["topics"][1].lower() if len(log["topics"]) > 1 else ""
 
@@ -1012,6 +1062,10 @@ class NotSent(RuntimeError):
         self.kind = kind  # "reverted": the vault says no | "unsent": no node took it | "unmined": taken, but not mined
 
 
+LOUD = ("guardian_removal", "cold_wallet_change", "recovery_replacement", "admin_changed", "evacuated", "unapproved_executed")
+GRACE_PERIOD = 14 * 86_400  # EPKVault.GRACE_PERIOD: how long a ready change stays executable
+
+
 class Watchtower:
     def __init__(self, cfg, dry_run=False):
         self.cfg, self.dry = cfg, dry_run
@@ -1033,7 +1087,7 @@ class Watchtower:
         self.next_check = self.next_look_back = 0.0
         self.quiet_until = {}       # alerts that must not repeat on every poll
         self.gas_low, self.role_lost = 0, False
-        self.latest, self.mined_at, self.why_not = 0, 0, None
+        self.latest, self.mined_at, self.why_not, self.facts = 0, 0, None, {}
         self.beat = time.monotonic()
         self.key = guardian_key(cfg)
         self.guardian = address_of(self.key) if self.key else None
@@ -1094,34 +1148,63 @@ class Watchtower:
             say(f"  (state not saved: {type(e).__name__})")
 
     # -- what the vault says ------------------------------------------------------------------
+    def steady_block(self):
+        """A block every healthy node has already: a few behind the newest."""
+        return hex(max(self.latest - 3, 0))
+
+    def vote(self, look, at_least=0):
+        """Ask every node look(url, block) at one exact block; the majority counts. A node that does not have that block
+        drops out instead of giving an old answer. First the newest block; if that gives no result (one address with
+        several servers behind it may lag a little), a slightly older one, never older than `at_least`: before that block
+        there was nothing to ask about. Returns (answer or None, was it the newest block)."""
+        newest = max(self.latest, self.mined_at, at_least, 0)
+        for at in dict.fromkeys((newest, max(self.latest - 3, at_least, 0))):
+            votes = [bool(r) for r, e in self.nodes.each(lambda url: look(url, hex(at)), grace=3) if e is None]
+            if votes and 2 * sum(votes) != len(votes):
+                return 2 * sum(votes) > len(votes), at == newest
+        return None, False
+
     def is_live(self, op_id):
-        """Can this change still be executed? Asked at one exact block, so a node that does not have it yet drops out
-        instead of giving an old answer. True / False, or None when the nodes disagree or none could tell."""
-        at = hex(max(self.latest, self.mined_at))
+        """Can this change still be executed? The contract's own rule (_isLive). None: a draw, or nobody could tell."""
         slot = operation_slot(op_id)
 
-        def look(url):
-            scheduled = num(self.nodes.ask(url, "eth_getStorageAt", self.vault, hex(slot + 1), at)) >> 160 & (2 ** 64 - 1)
-            if not scheduled:  # Operation.version: 0 = executed, cancelled or never scheduled
+        def look(url, at):
+            second = num(self.nodes.ask(url, "eth_getStorageAt", self.vault, hex(slot + 1), at))
+            version = second >> 160 & (2 ** 64 - 1)
+            if not version:  # executed, cancelled or never scheduled
                 return False
             first = num(self.nodes.ask(url, "eth_getStorageAt", self.vault, hex(slot), at))
-            if first >> 128 & 0xFF:  # Operation.epochExempt: survives a panic
+            if self.nodes.time > (first & (2 ** 64 - 1)) + GRACE_PERIOD:
+                return False
+            if first >> 128 & 0xFF:  # epochExempt: survives a panic and an upgrade
                 return True
-            epoch = num(self.nodes.ask(url, "eth_call", {"to": self.vault, "data": selector("epoch()")}, at))
-            return first >> 64 & (2 ** 64 - 1) == epoch  # a panic since then has killed it
-        answers = {r for r, e in self.nodes.each(look, grace=3) if e is None}
-        return answers.pop() if len(answers) == 1 else None
+            if (url, at) not in self.facts:
+                ask = lambda sig: num(self.nodes.ask(url, "eth_call", {"to": self.vault, "data": selector(sig)}, at))  # noqa: E731
+                self.facts = {k: v for k, v in self.facts.items() if k[1] == at}
+                self.facts[url, at] = (ask("epoch()"), ask("vaultVersion()"))
+            return (first >> 64 & (2 ** 64 - 1), version) == self.facts[url, at]
+        live, newest = self.vote(look, self.state["open"].get(op_id, {}).get("block", 0))
+        return None if live and not newest else live  # "it was waiting a moment ago" is no answer; "it was gone" is one
 
     def is_paused(self):
-        at = hex(max(self.latest, self.mined_at))
-        answers = {r for r, e in self.nodes.everywhere("eth_call", {"to": self.vault, "data": selector("paused()")}, at, parse=num,
-                                                       grace=3) if e is None}
-        return bool(answers.pop()) if len(answers) == 1 else None
+        return self.vote(lambda url, at: num(self.nodes.ask(url, "eth_call", {"to": self.vault, "data": selector("paused()")}, at)))[0]
+
+    def is_confirmed(self, log):
+        """Did this event really happen? Its transaction's receipt, from more than one node if there is more than one."""
+        def look(url):
+            rc = self.nodes.ask(url, "eth_getTransactionReceipt", log["transactionHash"])
+            return any(lg["topics"] == log["topics"] and lg["data"] == log["data"] for lg in rc["logs"])
+        for k in range(4):
+            seen = [r for r, e in self.nodes.each(look, grace=2) if e is None]
+            if sum(seen) >= min(2, len(self.nodes.urls)):
+                return True
+            time.sleep(self.cfg.get("lagSeconds", 2))
+        return False
 
     # -- guardian responses -------------------------------------------------------------------
-    def send(self, sig, *args, force=False):
+    def send(self, sig, *args):
         """Sign a guardian transaction and broadcast it through every node. Returns (tx hash, ok); `why_not` says why
-        it is not ok. `force`: send it even if the nodes expect it to fail."""
+        it is not ok."""
         self.why_not = None
         if self.dry:
             self.alert("info", Msg("dry_run", call=f"{sig} {' '.join(args)}"))
@@ -1132,42 +1215,46 @@ class Watchtower:
             return None, False
         data = selector(sig) + "".join(word(a) for a in args)
         sender = SENDERS.setdefault((self.cfg["chainId"], self.guardian), Sender())
-        with sender.lock:
-            try:
-                tx, block = self._send(data, sender, force)
-                self.mined_at = min(block, self.latest + 1000)
-                return tx, True
-            except NotSent as e:
-                self.why_not = e.kind
-                self.alert("warning", Msg("not_sent", sig=sig, err=self.nodes.why(OSError(f"node error: {e}"))[12:]))
-            except Exception as e:  # noqa: BLE001 - reported, and the caller escalates
-                self.why_not = "unsent"
-                self.alert("warning", Msg("not_sent", sig=sig, err=self.nodes.why(e)))
-            return None, False
+        while not sender.lock.acquire(timeout=5):  # another vault with the same key is sending
+            self.beat = time.monotonic()
+        try:
+            tx, block = self._send(data, sender)
+            self.mined_at = min(block, self.latest + 1000)
+            return tx, True
+        except NotSent as e:
+            self.why_not = e.kind
+            self.alert_seldom(f"not sent {sig} {e.kind}", 300, "warning", Msg("not_sent", sig=sig, err=self.nodes.why(OSError(f"node error: {e}"))[12:]))
+        except Exception as e:  # noqa: BLE001 - reported, and the caller escalates
+            self.why_not = "unsent"
+            self.alert_seldom(f"not sent {sig}", 300, "warning", Msg("not_sent", sig=sig, err=self.nodes.why(e)))
+        finally:
+            sender.lock.release()
+        return None, False
 
     def gas_price(self):
-        """The upper middle of what the nodes say (one lying node must neither empty the guardian nor starve its
-        transactions), +25 %, within the cap."""
+        """(price, cap, lowest): the upper middle of what the nodes say (one lying node must neither empty the guardian
+        nor starve its transactions), +25 %, within the cap; and the lowest one, for a guardian short of gas."""
         prices = sorted(p for p, e in self.nodes.everywhere("eth_gasPrice", parse=num) if e is None)
         cap = int(self.cfg.get("maxGasPriceGwei", 100) * 10 ** 9)
         if not prices:
-            return min(10 ** 9, cap), cap  # nobody could say: start low, "underpriced" raises it
-        return max(1, min(prices[len(prices) // 2] * 5 // 4, cap)), cap
+            return min(10 ** 9, cap), cap, min(10 ** 9, cap)  # nobody could say: start low, "underpriced" raises it
+        return max(1, min(prices[len(prices) // 2] * 5 // 4, cap)), cap, max(1, min(prices[0] * 5 // 4, cap))
 
-    def _send(self, data, sender, force):
+    def _send(self, data, sender):
         """(tx hash, block) once it is mined and has succeeded; NotSent otherwise."""
         call = {"from": self.guardian, "to": self.vault, "data": data}
         gas = 400_000
         answers = self.nodes.everywhere("eth_estimateGas", call, parse=num)
         estimates = [g for g, e in answers if e is None]
         refusals = [str(e) for _, e in answers if isinstance(e, NodeRefused)]
-        if len(refusals) > len(estimates) and not force:
+        if len(refusals) > len(estimates):
             raise NotSent("reverted", refusals[0])
         if estimates:
             gas = min(max(estimates) * 3 // 2, 2_000_000)
-        price, cap = self.gas_price()
-        # the lower middle: a number too low is put right by "nonce too low" below, one too high would never be mined
-        counts = sorted(n for n, e in self.nodes.everywhere("eth_getTransactionCount", self.guardian, "latest", parse=num) if e is None)
+        price, cap, lowest = self.gas_price()
+        # at an exact block, so that a frozen node drops out; the lower middle: a number too low is put right by "nonce
+        # too low" below, one too high would never be mined
+        counts = sorted(n for n, e in self.nodes.everywhere("eth_getTransactionCount", self.guardian, self.steady_block(), parse=num) if e is None)
         nonce = max(counts[(len(counts) - 1) // 2] if counts else 0, sender.nonce)
         if sender.stuck and sender.stuck[0] == nonce:
             price = min(max(price, sender.stuck[1] * 3 // 2), cap)  # an earlier one still waits there: outbid it
@@ -1179,7 +1266,8 @@ class Watchtower:
             answers = self.nodes.everywhere("eth_sendRawTransaction", raw)
             errors = [str(e).lower() for _, e in answers if e is not None]
             has = lambda *words: any(w in e for e in errors for w in words)  # noqa: E731
-            if len(errors) < len(answers) or has("already known", "already exists", "known transaction", "already imported"):
+            low = has("nonce too low", "nonce is too low", "old nonce")
+            if not low and (len(errors) < len(answers) or has("already known", "already exists", "known transaction", "already imported")):
                 if tx not in hashes:
                     hashes.append(tx)
                 sender.stuck = (nonce, price)
@@ -1193,8 +1281,8 @@ class Watchtower:
                 if time.monotonic() >= end:
                     break
                 higher = price * 3 // 2 + 1  # not mined in time: half as much again
-            elif has("nonce too low", "nonce is too low", "old nonce"):
-                mined = hashes and self.wait_mined(hashes, 2)
+            elif low:  # also when a node that is behind has taken it
+                mined = self.wait_mined(hashes + [tx], min(2, wait))
                 if mined and mined[1]:
                     sender.nonce, sender.stuck = nonce + 1, None
                     return mined[0], mined[2]
@@ -1202,7 +1290,11 @@ class Watchtower:
                 continue
             elif has("underpriced", "fee too low", "price too low", "below", "less than block base fee"):
                 higher = max(price * 3, 10 ** 8)  # far too cheap: climb quickly
+            elif has("insufficient funds") and price > lowest:
+                price, self.next_check = lowest, 0.0  # perhaps the balance is enough for the cheapest price
+                continue
             else:
+                self.next_check = 0.0  # look at the balance soon, and say so if it is too low
                 raise NotSent("unsent", "; ".join(sorted({e[:80] for e in errors})) or "no node answered")
             if price >= cap:
                 break
@@ -1236,17 +1328,32 @@ class Watchtower:
         """Seconds until the next attempt: 15, 30, then every minute. Never longer, a timelock may be running out."""
         return min(15 * 2 ** (tries - 1), 60)
 
+    def owe_panic(self, ops):
+        """A panic is due. `ops`: the changes it is about; None = about something that has already happened. Reasons add
+        up, and None always stays."""
+        due = self.state["panicDue"]
+        if due and (due.get("ops") is None or ops is None):
+            ops = None
+        elif due:
+            ops = list(dict.fromkeys(due["ops"] + ops))
+        self.state["panicDue"] = {"tries": (due or {}).get("tries", 0), "next": (due or {}).get("next", 0), "ops": ops}
+
     def panic(self, reason, ops=None):
-        """Press panic. `ops`: the changes it is about; None = about something that has already happened."""
+        """Press panic now; if it does not go through it stays due."""
         tx, ok = self.send("panic()")
         now = time.time()
         self.state["actions"].append({"action": "panic", "reason": reason, "tx": tx, "ok": ok})
         if ok:
             self.state.update(panicked=True, panicDue=None, panicCheck=None if self.dry else now + 30, unexpected=[])
+            for o in self.state["open"].values():
+                if not o.get("survives") and not o.get("late"):
+                    o.update(gone=now, next=now + 20)  # dead with this panic; sweep makes sure
         else:
-            tries = (self.state["panicDue"] or {}).get("tries", 0) + 1
-            self.state["panicDue"] = {"tries": tries, "next": now + self.pause_after(tries), "ops": ops}
-            if tries > 3 and tries % 10:
+            self.owe_panic(ops)
+            due = self.state["panicDue"]
+            due["tries"] += 1
+            due["next"] = now + self.pause_after(due["tries"])
+            if due["tries"] > 3 and due["tries"] % 10:
                 return self.save()  # tried every minute, reported every ten
         self.alert("critical", Msg("panic", reason=reason, result=Msg("panic_ok", tx=tx) if ok else Msg("panic_failed")))
         self.save()
@@ -1259,7 +1366,7 @@ class Watchtower:
         self.save()
         tx, ok = self.send("cancel(bytes32)", op_id)
         live = True
-        for k in range(3):
+        for _ in range(3):
             if ok or self.why_not != "reverted":
                 break
             # the vault says there is nothing to cancel: somebody was faster, or this node has not seen the change yet
@@ -1268,15 +1375,19 @@ class Watchtower:
             live = self.is_live(op_id)
             if live is False:
                 break
-            tx, ok = self.send("cancel(bytes32)", op_id, force=k == 2 and live is True)
+            tx, ok = self.send("cancel(bytes32)", op_id)
         self.state["actions"].append({"action": "cancel", "id": op_id, "tx": tx, "ok": ok})
+        if not ok and self.key and live is not False:
+            self.look_at_the_chain()  # it may have been mined just after we stopped waiting
+            live = self.is_live(op_id)
         if ok:
             self.alert("critical" if tx else "info", Msg("stopped", id=op_id, tx=f" — tx {tx}" if tx else ""))
-        elif self.key and (live is False or self.is_live(op_id) is False):
+        elif self.key and live is False:
             # a second Watchtower or the owner cancelled it first: nothing is wrong, so no panic (sweep looks again)
             self.alert("info", Msg("already_gone", id=op_id))
-        elif live is None and o["tries"] < 3:
-            self.alert("warning", Msg("unclear", id=op_id))
+        elif self.key and live is None:
+            if o["tries"] in (1, 5) or o["tries"] % 20 == 0:
+                self.alert("warning", Msg("unclear", id=op_id))
         else:
             acts = after_failed_cancel(op_id, self.state)
             o["panicked"] = True
@@ -1290,44 +1401,75 @@ class Watchtower:
         except Exception:  # noqa: BLE001 - keep the last block we know
             pass
 
-    def sweep(self, now=None, budget=5.0):
-        """Every unexpected change stays on the list until the vault itself no longer has it, asked twice. A panic that
-        did not go through is pressed again, as long as its reason stands."""
-        now, end = now if now is not None else time.time(), time.monotonic() + budget
-        due, check = self.state["panicDue"], self.state["panicCheck"]
+    def sweep(self, now=None, budget=None):
+        """Do what is due, the most urgent first, for a limited time: then the next blocks are read, whatever is left.
+        Every unexpected change stays on the list until the vault itself no longer has it, asked twice."""
+        now = now if now is not None else time.time()
+        end = time.monotonic() + (budget or self.cfg.get("respondSeconds", 20))
+        due, check, opened = self.state["panicDue"], self.state["panicCheck"], self.state["open"]
         if due and now >= due["next"]:
-            if due.get("ops") and all(op in self.expected or self.is_live(op) is False for op in due["ops"][:20]):
+            views = [True] if due["ops"] is None else [self.is_live(op) for op in due["ops"][-5:] if op not in self.expected]
+            if any(views) or (None in views and due.get("doubts", 0) >= 3):
+                self.panic(due.get("reason") or Msg("reason_retry"), due["ops"])
+            elif None in views:
+                due.update(doubts=due.get("doubts", 0) + 1, next=now + 5)
+            else:
                 self.state["panicDue"] = None
                 self.alert("info", Msg("panic_dropped"))
-            else:
-                self.panic(Msg("reason_retry"), due.get("ops"))
         elif check and now >= check:
             paused = self.is_paused()
             self.state["panicCheck"] = now + 30 if paused is None else None
             if paused is False:
                 self.alert("critical", Msg("panic_lost"))
                 self.panic(Msg("reason_retry"))
-        for op_id, o in list(self.state["open"].items()):
+        for op_id in sorted(opened, key=lambda k: (bool(opened[k].get("late")), opened[k].get("tries", 0), not opened[k].get("survives"))):
+            o = opened[op_id]
             if op_id in self.expected:  # approved after all
-                del self.state["open"][op_id]
+                del opened[op_id]
+                continue
+            if self.state["panicDue"] and not o.get("survives") and not o.get("late"):
+                o["look"] = True  # a panic is due that ends it anyway: nothing may outbid that panic
                 continue
             if now < o.get("next", 0):
                 continue
             if time.monotonic() > end:
-                break  # a flood: the rest on the next poll
+                break
+            self.beat = time.monotonic()
+            if not o.get("tries") and not o.get("late") and not o.get("look"):
+                self.cancel(op_id)  # new: act at once, look later
+                continue
             live = self.is_live(op_id)
             if live is False:
-                if now - o.setdefault("gone", now) >= 15:
-                    del self.state["open"][op_id]
+                if o.get("late") or now - o.setdefault("gone", now) >= 15:
+                    del opened[op_id]
                 else:
                     o["next"] = now + 15
-            elif live is None or self.dry:
+            elif self.dry:
+                o["next"] = now + 15
+            elif o.get("late"):
+                if live:
+                    self.found_late(op_id)
+                else:
+                    o["next"] = now + 5  # nobody could tell: neither forget it nor raise an alarm yet
+            elif live is None and o.setdefault("doubts", 0) < 3:
+                o["doubts"] += 1
                 o.pop("gone", None)
                 o["next"] = now + 15
-            else:
-                if o.get("tries") and (o["tries"] <= 3 or o["tries"] % 10 == 0):
+            else:  # still waiting; after several unclear answers a try costs nothing, the vault refuses it if it is gone
+                if live and o["tries"] and (o["tries"] <= 3 or o["tries"] % 10 == 0):
                     self.alert("critical", Msg("still_pending", id=op_id))
                 self.cancel(op_id)
+
+    def found_late(self, op_id):
+        """An older change turned out to be waiting still: from here on it is like a new one."""
+        lg = self.state["open"].pop(op_id)["late"]
+        try:
+            when = self.nodes.call("eth_getBlockByNumber", lg["blockNumber"], False, parse=lambda b: num(b["timestamp"]))
+        except Exception:  # noqa: BLE001
+            when = time.time()
+        self.react([(lg, when)])
+        if op_id in self.state["open"]:
+            self.cancel(op_id)
 
     # -- reading the vault -----------------------------------------------------------------------
     def logs_from(self, url, start, end, kinds=None):
@@ -1340,9 +1482,11 @@ class Watchtower:
             try:
                 part = self.nodes.ask(url, "eth_getLogs", {"address": self.vault, "fromBlock": hex(start), "toBlock": hex(stop),
                                                            "topics": [topics]})
-                out += [(num(lg["blockNumber"]), num(lg["logIndex"]), lg) for lg in part]
+                out += [(num(lg["blockNumber"]), num(lg["logIndex"]), lg) for lg in part if well_formed(lg)]
+                self.range_of[url] = min(2 * step, self.cfg.get("logRangeBlocks", 5000))  # a refusal may have been a hiccup
             except Exception:  # noqa: BLE001 - too much for this node, or it does not serve logs at all
                 if stop - start < 50:
+                    self.range_of.pop(url, None)
                     raise
                 self.range_of[url] = (stop - start + 1) // 2
                 continue
@@ -1363,49 +1507,53 @@ class Watchtower:
         raise last
 
     def handle(self, logs):
-        """React to new events, once each. What has to be done is on disk before the first response goes out: a crash
-        in between leaves a change on the list, not forgotten."""
-        todo, stops = [], []
+        """Take note of new events, once each. No node is asked here and nothing is sent: what has to be done is written
+        to disk, and `sweep` does it. An older change (found after a restart, by another node, or by looking back) is
+        first checked: it may have been settled long ago."""
+        fresh = []
         for lg in logs:
-            block, key, kind = num(lg["blockNumber"]), event_key(lg), EV_NAME.get(lg["topics"][0])
+            block, key, kind = num(lg["blockNumber"]), event_key(lg), EV_NAME[lg["topics"][0]]
             if key in self.state["handled"] or lg.get("removed"):
                 continue
-            late = block < self.state["floor"] or block < self.latest - self.overlap
-            if kind == "OperationScheduled" and late and event_id(lg) not in self.expected and self.is_live(event_id(lg)) is False:
-                self.state["handled"][key] = block  # found late (a restart, another node) and settled long ago
-                continue
-            if block < self.state["floor"] and kind != "OperationScheduled":
-                continue  # from before the first start
-            acts = decide(lg, self.expected, self.state, time.time(), self.policy)
-            if kind == "OperationExecuted" and late and self.is_paused():
-                acts = [a for a in acts if a[0] != "panic"]  # somebody has reacted already
-            for a in acts:
-                if a[0] == "cancel":
-                    self.state["open"].setdefault(a[1], {"tries": 0, "next": 0})
-                elif a[0] == "panic":
-                    stops.append(a)
-            todo.append((acts, lg))
             self.state["handled"][key] = block
-        if not todo:
-            return
-        about = None if any(a[2] is None for a in stops) else sorted({op for a in stops for op in a[2]})
-        if stops and not self.state["panicDue"]:
-            self.state["panicDue"] = {"tries": 0, "next": 0, "ops": about}
-        self.save()
-        for acts, _ in todo[:10]:
-            self.act([a for a in acts if a[0] == "alert"])
-        if len(todo) > 10:
-            self.alert("critical", Msg("more_events", n=len(todo) - 10))
-        if stops:  # a wave of changes: one panic ends all of them at once; only what survives it is cancelled one by one
-            self.panic(stops[-1][1], about)
-        for acts, lg in todo:
+            if kind == "OperationScheduled" and event_id(lg) not in self.expected and (
+                    block < self.state["floor"] or block < self.latest - self.overlap):
+                if event_id(lg) not in self.state["open"]:
+                    self.state["open"][event_id(lg)] = {"late": lg, "next": 0, "block": block}
+            elif block >= self.state["floor"]:
+                fresh.append((lg, time.time()))
+        self.react(fresh)
+
+    def react(self, events):
+        """Decide about events, say it, and put what has to be done on the list."""
+        alerts = []
+        for lg, when in events:
+            kind, op_id = EV_NAME[lg["topics"][0]], event_id(lg)
+            acts = decide(lg, self.expected, self.state, when, self.policy, self.guardian)
+            if kind == "Unpaused":
+                self.state["panicCheck"] = None  # the owner has decided; the panic before it is history
+            if kind == "OperationExecuted" and any(a[0] == "panic" for a in acts):
+                late = num(lg["blockNumber"]) < self.latest - self.overlap
+                if not self.is_confirmed(lg):
+                    acts = [("alert", "critical", Msg("unconfirmed", id=op_id))]
+                elif late and self.is_paused():
+                    acts = [a for a in acts if a[0] != "panic"]  # somebody has reacted already
             for a in acts:
-                if a[0] == "cancel" and a[1] in self.state["open"]:
-                    if stops and self.state["panicked"] and not self.state["panicDue"] and not survives_panic(lg):
-                        self.state["open"][a[1]]["next"] = time.time() + 5  # sweep makes sure that it is dead
-                    else:
-                        self.cancel(a[1])
+                if a[0] == "alert":
+                    alerts.append(a)
+                elif a[0] == "cancel":
+                    self.state["open"][op_id] = {"tries": 0, "next": 0, "block": num(lg["blockNumber"]), "survives": survives_panic(lg)}
+                else:
+                    self.owe_panic(a[2])
+                    self.state["panicDue"].update(next=0, reason=a[1])
         self.save()
+        loud = [a for a in alerts if getattr(a[2], "key", "") in LOUD]
+        rest = [a for a in alerts if a not in loud]
+        for a in loud[:20] + rest[:10]:
+            self.alert(a[1], a[2])
+        hidden = max(0, len(loud) - 20) + max(0, len(rest) - 10)
+        if hidden:
+            self.alert("critical", Msg("more_events", n=hidden))
 
     def ceiling(self):
         """No chain grows faster than 20 blocks a second: a higher number is a node's mistake or a lie."""
@@ -1429,32 +1577,31 @@ class Watchtower:
             self.handle(self.logs(start, end))
             self.state["lastBlock"] = end
             start = end + 1
-        now = time.time()
-        if now >= self.next_recheck:
-            self.next_recheck = now + 60 * self.cfg.get("recheckMinutes", 10)
+        self.sweep()
+        if time.time() >= self.next_recheck or self.nodes.split:
+            self.next_recheck = time.time() + 60 * self.cfg.get("recheckMinutes", 10)
             self.second_opinion(latest)
         self.look_back()
-        self.sweep(now)
+        self.sweep()
         keep = self.state["lastBlock"] - 2 * (self.recheck + self.overlap)
         self.state["handled"] = {k: b for k, b in self.state["handled"].items() if b >= keep}
         self.state["aliveAt"] = time.time()
         self.save()
 
     def second_opinion(self, latest):
-        """Read the recent blocks again from the other nodes: an event the first one left out is still found."""
-        others = [u for u in self.nodes.urls if u != self.nodes.current] or [self.nodes.current]
-        confirmed = False
-        for url in others:
+        """Read the recent blocks again from every other node, each up to its own newest block: an event the first one
+        left out is still found, also when the nodes do not agree where the chain is."""
+        confirmed = len(self.nodes.urls) == 1
+        for url in [u for u in self.nodes.urls if u != self.nodes.current] or [self.nodes.current]:
             try:
                 top = self.nodes.newest(url)[0]
-                if top < latest - self.nodes.max_lag or (self.ceiling() is not None and top > self.ceiling()):
+                if self.ceiling() is not None and top > self.ceiling():
                     continue
-                self.latest = max(self.latest, top)
-                self.handle(self.logs_from(url, max(0, latest - self.recheck), top))
-                confirmed = True
+                self.handle(self.logs_from(url, max(0, min(top, latest) - self.recheck), top))
+                confirmed |= abs(top - latest) <= self.nodes.max_lag
             except Exception as e:  # noqa: BLE001 - only a cross-check
                 say(f"  (cross-check through {host_of(url)} failed: {self.nodes.why(e)})")
-        if len(self.nodes.urls) > 1 and not confirmed:
+        if not confirmed:
             self.alert_seldom("cross-check", 6 * 3600, "warning", Msg("no_cross_check", node=host_of(self.nodes.current)))
 
     def look_back_to(self, latest):
@@ -1481,7 +1628,20 @@ class Watchtower:
         try:
             while todo["next"] >= todo["until"] and time.monotonic() < end:
                 first = max(todo["until"], todo["next"] - 4999)
-                self.handle(self.logs(first, todo["next"], ["OperationScheduled"]))
+                # from two nodes: some public ones drop old events without saying so
+                read, last, n = 0, None, len(self.nodes.urls)
+                for k in range(n):
+                    try:
+                        self.handle(self.logs_from(self.nodes.urls[(self.nodes.i + k) % n], first, todo["next"], ["OperationScheduled"]))
+                        read += 1
+                    except Exception as e:  # noqa: BLE001
+                        last = e
+                    if read == 2:
+                        break
+                if not read:
+                    raise last
+                if read < 2 and n > 1:
+                    self.alert_seldom("cross-check", 6 * 3600, "warning", Msg("no_cross_check", node=host_of(self.nodes.current)))
                 todo["next"] = first - 1
             if todo["next"] < todo["until"]:
                 self.state["lookBack"] = None
