@@ -202,6 +202,13 @@
    "slot": 25,
    "offset": 0,
    "bytes": 20
+  },
+  {
+   "name": "exemptOperation",
+   "type": "mapping(address => bytes32)",
+   "slot": 26,
+   "offset": 0,
+   "bytes": 32
   }
  ],
  "structs": {

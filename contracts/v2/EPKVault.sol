@@ -137,6 +137,11 @@ abstract contract EPKVaultLayout {
     //        trigger it (0 = none). Neither shares a key with a role that runs the vault.
     address public coldWallet;
     address public evacuator;
+
+    // 2.4.1: the latest operation that survives a panic, by the guardian it removes (0 = the recovery key's new
+    //        admin). Only one of each may be pending, so a stolen key cannot bury the guardians in changes that a
+    //        panic does not end.
+    mapping(address => bytes32) internal exemptOperation;
 }
 
 /// @title EPKVault emergency module (release 2.3.0): evacuation to the owner's cold wallet
@@ -523,7 +528,8 @@ contract EPKVault is EPKVaultLayout, Initializable, UUPSUpgradeable, IVersionedV
 
     /// @notice Schedules a call to one of this vault's `onlyTimelocked` functions.
     /// @dev Removing or replacing a guardian is shielded: that guardian cannot cancel it and a panic does
-    ///      not invalidate it, so a single rogue guardian cannot freeze the vault forever. Replacing the
+    ///      not invalidate it, so a single rogue guardian cannot freeze the vault forever. Only one such change
+    ///      per guardian may be pending (2.4.1): cancel it before scheduling another. Replacing the
     ///      recovery key is shielded from the recovery key (so a stolen one cannot freeze the vault) and
     ///      takes 3 × delay — longer than `recoverAdmin` — so an honest recovery key still wins against a
     ///      compromised admin; guardians and a panic can stop it.
@@ -536,12 +542,10 @@ contract EPKVault is EPKVaultLayout, Initializable, UUPSUpgradeable, IVersionedV
         }
         address shielded = address(0);
         uint256 wait = delay;
-        if (sel == this.setGuardian.selector) {
-            (address g, bool enabled) = abi.decode(data[4:], (address, bool));
-            if (!enabled) shielded = g;
-        } else if (sel == this.replaceGuardian.selector) {
-            (address g,) = abi.decode(data[4:], (address, address));
-            shielded = g;
+        if (sel == this.setGuardian.selector || sel == this.replaceGuardian.selector) {
+            // setGuardian(g, false) or replaceGuardian(g, new): only a real guardian is ever removed
+            (address g, uint256 second) = abi.decode(data[4:], (address, uint256));
+            if ((second == 0 || sel == this.replaceGuardian.selector) && isGuardian[g]) shielded = g;
         } else if (sel == this.setRecovery.selector) {
             shielded = recovery;
             wait = delay * 3;
@@ -554,7 +558,7 @@ contract EPKVault is EPKVaultLayout, Initializable, UUPSUpgradeable, IVersionedV
     }
 
     /// @notice Recovery key: replace a lost or compromised admin. Takes twice the normal delay,
-    ///         survives panic, cannot be cancelled by the admin; any guardian can still veto it.
+    ///         survives panic, cannot be cancelled by the admin; any guardian can still veto it. One at a time.
     function recoverAdmin(address newAdmin, bytes32 salt) external returns (bytes32 id) {
         if (msg.sender != recovery || recovery == address(0)) revert NotRecovery();
         id = _schedule(abi.encodeCall(this.setAdmin, (newAdmin)), salt, delay * 2, true, true, address(0));
@@ -1051,8 +1055,8 @@ contract EPKVault is EPKVaultLayout, Initializable, UUPSUpgradeable, IVersionedV
 
     /// @dev Data migration of the release a vault upgrades to; it runs every step that `from` has not
     ///      reached yet (vaults may skip releases). 2.4.1 needs none: 2.1 only appended `envelopeGuard`, 2.3
-    ///      only `coldWallet` and `evacuator` (all empty by default), and 2.2, 2.4.0 and 2.4.1 add no storage,
-    ///      so 2.0.x – 2.4.0 vaults upgrade directly. Role keys that overlapped before 2.4.1 are left as they
+    ///      `coldWallet` and `evacuator`, 2.4.1 `exemptOperation` (all empty by default), and 2.2 and 2.4.0 add
+    ///      no storage, so 2.0.x – 2.4.0 vaults upgrade directly. Role keys that overlapped before 2.4.1 are left as they
     ///      are: `evacuate` refuses a cold wallet that triggers itself, whatever was set earlier.
     ///      Every later release overrides this as `internal override reinitializer(n)`; one that forgets
     ///      to (a different `vaultVersion`) refuses here, so it can never be installed.
@@ -1485,6 +1489,12 @@ contract EPKVault is EPKVaultLayout, Initializable, UUPSUpgradeable, IVersionedV
         // non-recovery operation (so a compromised admin cannot squat the recovery's id)
         if (_exists(existing) && _isLive(existing) && !(adminCannotCancel && !existing.adminCannotCancel)) {
             revert OperationExists();
+        }
+        if (epochExempt) {
+            // a panic ends everything else at once; of these there is never more than one per guardian
+            Operation storage previous = operations[exemptOperation[shielded]];
+            if (previous.epochExempt && block.timestamp <= uint256(previous.readyAt) + GRACE_PERIOD) revert OperationExists();
+            exemptOperation[shielded] = id;
         }
         uint64 readyAt = uint64(block.timestamp + wait);
         operations[id] = Operation({

@@ -672,6 +672,88 @@ contract EPKVaultTest is Test {
         assertFalse(vault.paused());
     }
 
+    /// 2.4.1: a stolen admin key could schedule any number of guardian replacements with different salts or new
+    /// addresses. They survive a panic, so every one needed its own cancel. Now one per guardian may be pending.
+    function test_onlyOnePendingChangePerGuardian() public {
+        bytes memory first = abi.encodeCall(EPKVault.replaceGuardian, (guardian, attacker));
+        bytes32 id = _schedule(first);
+        bytes[3] memory more = [
+            first, // another salt
+            abi.encodeCall(EPKVault.replaceGuardian, (guardian, makeAddr("thief 2"))),
+            abi.encodeCall(EPKVault.setGuardian, (guardian, false))
+        ];
+        for (uint256 i = 0; i < more.length; i++) {
+            vm.prank(admin);
+            vm.expectRevert(EPKVault.OperationExists.selector);
+            vault.schedule(more[i], bytes32(i + 1));
+        }
+        // a panic does not open the door either
+        vm.prank(guardian2);
+        vault.panic();
+        vm.prank(admin);
+        vm.expectRevert(EPKVault.OperationExists.selector);
+        vault.schedule(more[1], bytes32(uint256(1)));
+
+        // the other guardian has a place of its own, so at most one per guardian is ever waiting
+        bytes32 other = _schedule(abi.encodeCall(EPKVault.replaceGuardian, (guardian2, attacker)));
+        vm.prank(guardian);
+        vault.cancel(other);
+
+        // cancelled, or left unused until it expires: the next one may come, with a full wait of its own
+        vm.prank(guardian2);
+        vault.cancel(id);
+        id = _schedule(more[1]);
+        _warp(DELAY + vault.GRACE_PERIOD() + 1);
+        vm.prank(admin);
+        vault.schedule(more[2], bytes32(0));
+    }
+
+    /// Only the removal of a real guardian survives a panic; for any other address it is an ordinary change.
+    function test_removingAStrangerDiesWithAPanic() public {
+        bytes[2] memory junk = [
+            abi.encodeCall(EPKVault.replaceGuardian, (attacker, guardian3)), abi.encodeCall(EPKVault.setGuardian, (attacker, false))
+        ];
+        for (uint256 i = 0; i < 40; i++) {
+            vm.prank(admin);
+            vault.schedule(junk[i % 2], bytes32(i));
+        }
+        vm.prank(guardian);
+        vault.panic();
+        _warp(DELAY);
+        for (uint256 i = 0; i < 40; i++) {
+            vm.prank(admin);
+            vm.expectRevert(EPKVault.StaleOperation.selector);
+            vault.executeScheduled(junk[i % 2], bytes32(i));
+        }
+    }
+
+    /// The same for a stolen recovery key: one new admin at a time. And a stolen admin key cannot use the rule to
+    /// block a recovery by scheduling the same change first.
+    function test_onlyOnePendingRecovery() public {
+        vm.startPrank(recoveryKey);
+        bytes32 id = vault.recoverAdmin(attacker, bytes32(0));
+        vm.expectRevert(EPKVault.OperationExists.selector);
+        vault.recoverAdmin(attacker, bytes32(uint256(1)));
+        vm.expectRevert(EPKVault.OperationExists.selector);
+        vault.recoverAdmin(makeAddr("thief 2"), bytes32(0));
+        vm.stopPrank();
+        vm.prank(guardian);
+        vault.cancel(id);
+
+        address newAdmin = makeAddr("newAdmin");
+        vm.prank(recoveryKey);
+        id = vault.recoverAdmin(newAdmin, bytes32(0));
+        vm.prank(guardian);
+        vault.cancel(id);
+        assertEq(_schedule(abi.encodeCall(EPKVault.setAdmin, (newAdmin))), id); // the thief takes the same id
+        vm.prank(recoveryKey);
+        assertEq(vault.recoverAdmin(newAdmin, bytes32(0)), id);
+        _warp(2 * DELAY);
+        vm.prank(recoveryKey);
+        vault.executeScheduled(abi.encodeCall(EPKVault.setAdmin, (newAdmin)), bytes32(0));
+        assertEq(vault.admin(), newAdmin);
+    }
+
     function test_guardianCountCannotDropBelowMinimum() public {
         bytes memory op = abi.encodeCall(EPKVault.setGuardian, (guardian, false));
         _schedule(op);

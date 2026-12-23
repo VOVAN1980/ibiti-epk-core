@@ -165,7 +165,7 @@ contract EPKVaultUpgrade240Test is Test {
 
     function test_real240VaultKeepsEverything() public {
         bytes32 settings = _settings();
-        // the 26 plain slots of the vault (docs/storage-layout/), read raw
+        // the 26 slots of a 2.4.0 vault (docs/storage-layout/), read raw
         bytes32[26] memory slots;
         for (uint256 i = 0; i < slots.length; i++) {
             slots[i] = vm.load(address(vault), bytes32(i));
@@ -237,6 +237,23 @@ contract EPKVaultUpgrade240Test is Test {
         vm.prank(admin); // another key still can
         IEPKVaultEmergency(address(v)).evacuate(new address[](0));
         assertEq(token.balanceOf(cold), 100e18);
+    }
+
+    /// A guardian change scheduled under 2.4.0 survives the upgrade, as before; from then on one per guardian.
+    function test_pendingGuardianChangeFrom240() public {
+        bytes memory change = abi.encodeCall(EPKVault.replaceGuardian, (guardian, makeAddr("guardian3")));
+        vm.startPrank(admin);
+        vault.schedule(change, bytes32("a"));
+        vault.schedule(change, bytes32("b")); // 2.4.0 accepted any number
+        vm.stopPrank();
+        _upgrade(vault);
+        vm.startPrank(admin);
+        vault.schedule(change, bytes32("c"));
+        vm.expectRevert(EPKVault.OperationExists.selector);
+        vault.schedule(change, bytes32("d"));
+        vault.executeScheduled(change, bytes32("a"));
+        vm.stopPrank();
+        assertTrue(vault.isGuardian(makeAddr("guardian3")));
     }
 
     /// 2.4.1 is a patch of 2.4.0, so the council of a registry already in use can fast-track it: the vault

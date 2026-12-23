@@ -11,6 +11,7 @@
  "High | uninitialized-state | EPKVaultLayout.sessionManager": 1,
  "High | uninitialized-state | EPKVaultLayout.setupDone": 1,
  "Informational | cyclomatic-complexity | EPKVaultEmergency.evacuate(address[])": 1,
+ "Informational | unused-state | EPKVaultLayout.exemptOperation": 1,
  "Informational | unused-state | EPKVaultLayout.operations": 1,
  "Low | missing-zero-check | EPKVault.setRecovery(address).newRecovery": 1,
  "Low | missing-zero-check | EPKVault.setSessionManager(address).manager": 1,
