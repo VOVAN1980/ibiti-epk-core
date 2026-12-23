@@ -1,6 +1,6 @@
 # Fast track for urgent security fixes (roadmap 6b)
 
-Status: **built and tested (2026-11-18) in the release registry and in vault release 2.4.0; on BSC Testnet and opBNB Testnet since 2026-11-18 ([`TESTNET_RELEASE.md`](TESTNET_RELEASE.md)); not audited, not on any mainnet.** A whole urgent cycle on-chain waits for the first real patch release; until then it runs in the tests.
+Status: **built, tested and used on BSC Testnet and opBNB Testnet: on 2026-12-23 release 2.4.1, a security patch, went through the whole urgent cycle on both networks — the registry owner alone was refused, the security council flagged it, and a vault took it through its own timelock ([`TESTNET_RELEASE.md`](TESTNET_RELEASE.md)); not audited, not on any mainnet.**
 
 ## The problem
 
@@ -31,7 +31,16 @@ The release registry gets one more role: a **security council**, a multisig. Its
 
 A **patch** has the same major and minor version as the release listed before it. For example, 2.4.1 after 2.4.0 is a patch; 2.5.0 is not and always keeps its full window.
 
-From vault release **2.4.0**, a vault asks the registry whether a release is flagged urgent (`isUrgent`). For an urgent fix it waits only its **own timelock**, the one it uses for every other change, if that is shorter than the normal upgrade wait:
+Two more rules came with 2.4.1:
+
+- **A patch only on a release that is itself usable.** The release listed before the patch must be past its own window (or fast-tracked) and not revoked. Otherwise a new minor release still in its window (2.5.0) could reach vaults at once inside "its" patch (2.5.1).
+- **The council is never the registry owner**, neither at creation nor after a transfer of ownership (`CouncilIsOwner`). One address in both roles could list code and flag it urgent alone.
+
+**A chain of urgent patches.** A fast-tracked patch is a usable release, so a second urgent patch may follow it at once. The check looks at the release before the patch at the moment of the fast track. If that earlier release is revoked *afterwards*, later patches on top of it stay approved: revocation is per release. So when a patch turns out to be bad, revoke **every** release that contains the bad code, one by one.
+
+These rules live in the registry. Registries deployed before 2.4.1 (on the test networks) do not have them, and a vault keeps the registry it was created with.
+
+A vault asks the registry whether a release is flagged urgent (`isUrgent`). For an urgent fix it waits only its **own timelock**, the one it uses for every other change, if that is shorter than the normal upgrade wait:
 
 - at least **1 hour** on mainnets (the shortest timelock a vault may have);
 - **5 minutes** on the test networks.
@@ -49,11 +58,11 @@ On test networks the fast track changes almost nothing in time, because everythi
 
 ## Who holds the council keys
 
-**Not decided yet.** Nothing in the contracts depends on it: the council is one address, and the multisig behind it decides how many signatures it needs and who holds the keys. It has to be settled before a registry with a council is deployed.
+**Not decided yet.** The contracts require only that it is not the registry owner: the council is one address, and the multisig behind it decides how many signatures it needs and who holds the keys. It has to be settled before a registry with a council is deployed.
 
 Two rules apply to whatever is chosen:
 
-- The key that proposes releases (registry owner) and the council keys are held by different people, or at least on different devices, so no single stolen key or device can both propose code and flag it urgent.
+- The key that proposes releases (registry owner) and the council keys are held by different people, or at least on different devices, so no single stolen key or device can both propose code and flag it urgent. The contract can compare addresses, not people; the mainnet script also compares the signers of both multisigs ([`MAINNET_DEPLOYMENT.md`](MAINNET_DEPLOYMENT.md)).
 - The council's address cannot be changed later. A multisig that survives one lost key (for example 2 of 3) keeps the fast track usable; with 2 of 2, one lost key ends it for that registry (the normal path still works).
 
 ## Threat model
@@ -73,7 +82,7 @@ Two rules apply to whatever is chosen:
 
 ## Not covered
 
-- **Vaults keep the registry they were created with.** Registries deployed before this change have no council, so their vaults keep the normal path. On BSC Testnet and opBNB Testnet the vaults created before 2026-11-18, including the demo vaults, stay on those registries; new vaults from the SDK's public factories get a registry with a council.
+- **Vaults keep the registry they were created with.** Registries deployed before this change have no council, so their vaults keep the normal path. On BSC Testnet and opBNB Testnet the vaults created before 2026-11-18 stay on those registries; new vaults from the SDK's public factories get a registry with a council.
 - **Vaults below 2.4.0** still wait their normal 2 days on mainnet for a flagged fix: the shorter wait is part of the vault code.
 
 ## Tests

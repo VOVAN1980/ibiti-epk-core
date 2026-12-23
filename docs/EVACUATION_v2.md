@@ -1,11 +1,11 @@
 # Emergency evacuation to the owner's cold wallet — design and threat model
 
 Status: **design agreed by the owner on 2026-11-08** (option C, §4; both decisions of §8 "yes"); **implemented in
-this repository for vault release 2.3.0** (roadmap item 6a): the `EPKVaultEmergency` module, 22 tests in
+this repository** (roadmap item 6a): the `EPKVaultEmergency` module, 22 tests in
 `test/v2/EPKVault.evacuation.t.sol` (attacks E1–E11, the size guard; E12 is the existing rule that ordinary
 operations die with an upgrade), the Watchtower's COLD WALLET CHANGE alarm and the SDK's vault ABI. **On BSC
-Testnet since 2026-11-08** ([`TESTNET_RELEASE.md`](TESTNET_RELEASE.md)), with the testnet attacks of §7 run
-on the main demo vault — redirect cancelled by the Watchtower, guardian refused, then the evacuation itself
+Testnet and opBNB Testnet** ([`TESTNET_RELEASE.md`](TESTNET_RELEASE.md)), with the testnet attacks of §7 run
+on the main demo vaults — redirect cancelled by the Watchtower, guardian refused, then the evacuation itself
 ([`TESTNET_V2.md`](TESTNET_V2.md) steps E1–E5). Before any mainnet it must pass an independent security review.
 
 Evacuation is an emergency function for a hack or a loss of control. Ordinary withdrawals never need it: they
@@ -108,8 +108,8 @@ limit. So the code lives in a module:
   Called directly, the module has no admin, no cold wallet and no assets, so every call fails.
 - Never by removing protections or the views the SDK and scripts rely on (`getExecuteDigest`, …).
 
-Storage: `coldWallet` is appended after all existing storage (the layout stays append-only, checked against the
-`storageLayout` of 2.2.0). Vaults upgrading from 2.0–2.2 start with no cold wallet: evacuation stays off until
+Storage: `coldWallet` is appended after all existing storage (the layout stays append-only, checked in CI). A
+vault that never registered a cold wallet has none: evacuation stays off until
 the owner registers one through the timelock.
 
 ## 7. Tests before any deployment
@@ -117,14 +117,21 @@ the owner registers one through the timelock.
 - **Unit and attack tests** for E1–E12 and every row of §2 (who, what, where, events, errors, pause and epoch).
 - **Invariant / fuzz test:** in any sequence of calls by any roles, funds only ever leave the vault to allowed
   destinations within limits, or to `coldWallet` through `evacuate` — never anywhere else.
-- **Upgrade test:** a 2.2.0 vault upgrades to 2.3.0 with all settings and funds unchanged and `coldWallet` zero.
+- **Upgrade test:** a vault from before the evacuation upgrades with all settings and funds unchanged and `coldWallet` zero.
 - **Size check** in CI for `EPKVault` (fails above 24,476 bytes, i.e. less than 100 bytes headroom).
 - **BSC Testnet:** register a cold wallet, try the attacks (E1, E2 cancelled by the Watchtower, E5, E11), then
   evacuate — with saved execution traces, re-checkable with `scripts/v2/verify_evidence.py`, like the demos.
 
 Around it: the Watchtower raises a **COLD WALLET CHANGE** alarm and cancels unexpected changes (like any
-unexpected change), and with option C can evacuate on its own when the owner enables it; the SDK gets
-`evacuate`, `setColdWallet` and explanations for the new errors.
+unexpected change). It does not evacuate by itself: option C leaves room for that, but it is not built. The SDK
+has `EPKEmergency.evacuate`, `vaultActions.setColdWallet` / `setEvacuator` and explanations for the new errors.
+
+**2.4.1: the two keys stay two keys.** Up to 2.4.0 the vault checked that the cold wallet and the evacuator share no
+key with another role only when *they* were set. A role set later (admin, recovery key, guardian, session manager,
+co-signer) could take the same key, and then one key could start the evacuation and receive it. From 2.4.1 every role
+setter refuses a key that already is the cold wallet or the evacuator, and `evacuate` refuses a cold wallet that
+triggers itself, so a vault that already had such an overlap is safe as soon as it is upgraded. Proof on the real
+2.4.0 code: `test_overlapFrom240IsHarmlessAfterTheUpgrade`.
 
 ## 8. Decisions of the owner (2026-11-08)
 

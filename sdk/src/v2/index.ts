@@ -4,6 +4,8 @@ export * from "./guards.js";
 export * from "./upgrade.js";
 export * from "./watch.js";
 export * from "./admin.js";
+export * from "./emergency.js";
+export * from "./check.js";
 export * from "./deploy.js";
 export * from "./networks.js";
 export * from "./errors.js";

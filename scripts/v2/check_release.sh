@@ -7,7 +7,7 @@
 net=$1
 if [ "$net" = opbnb ]; then R=https://opbnb-testnet-rpc.bnbchain.org; F=deployments/opbnb-testnet/epk-release.json; else R=https://data-seed-prebsc-1-s1.bnbchain.org:8545; F=deployments/bsc-testnet/epk-release.json; fi
 j() { python -c "import json; print(json.load(open('$F'))['$1'])"; }
-IMPL=$(j implementation); OLD=$(j registry); NEW=$(j councilRegistry); C=$(j council); FAC=$(j factory); V=$(j upgradeVault); TOK=$(j token)
+IMPL=$(j implementation); OLD=$(j registry); PLAIN=$(j registryWithoutCouncil); NEW=$(j councilRegistry); C=$(j council); FAC=$(j factory); V=$(j upgradeVault); TOK=$(j token)
 OWNER=$(cast call $NEW 'owner()(address)' --rpc-url $R)
 STRANGER=0x000000000000000000000000000000000000dEaD
 rev() { # prints the custom error a simulated call reverts with
@@ -29,9 +29,13 @@ echo "fastTrack(release) simulated from a stranger: $(rev $STRANGER)"
 echo "fastTrack(release) simulated from the council: $(rev $C)   (the genesis release is already active: nothing to rush)"
 echo "-- public factory $FAC"
 echo "implementation() = $(cast call $FAC 'implementation()(address)' --rpc-url $R), registry() = $(cast call $FAC 'registry()(address)' --rpc-url $R)"
-echo "-- the registry existing vaults use $OLD"
-echo "isApproved(release) = $(cast call $OLD 'isApproved(address)(bool)' $IMPL --rpc-url $R), versionOf(release) = $(cast call $OLD 'versionOf(address)(uint64)' $IMPL --rpc-url $R)"
-if cast call $OLD 'council()(address)' --rpc-url $R >/dev/null 2>&1; then echo "council(): answers (unexpected)"; else echo "council(): reverts — a registry from before the fast track has no council, so its vaults keep the normal path"; fi
+echo "-- the registry of 2.4.0 vaults $OLD: here the council fast-tracked this release"
+echo "council() = $(cast call $OLD 'council()(address)' --rpc-url $R), isApproved(release) = $(cast call $OLD 'isApproved(address)(bool)' $IMPL --rpc-url $R), versionOf(release) = $(cast call $OLD 'versionOf(address)(uint64)' $IMPL --rpc-url $R), isUrgent(release) = $(cast call $OLD 'isUrgent(address)(bool)' $IMPL --rpc-url $R)"
+echo "-- the registry of older vaults $PLAIN: the normal path"
+echo "isApproved(release) = $(cast call $PLAIN 'isApproved(address)(bool)' $IMPL --rpc-url $R), versionOf(release) = $(cast call $PLAIN 'versionOf(address)(uint64)' $IMPL --rpc-url $R)"
+if cast call $PLAIN 'council()(address)' --rpc-url $R >/dev/null 2>&1; then echo "council(): answers (unexpected)"; else echo "council(): reverts — a registry from before the fast track has no council, so its vaults keep the normal path"; fi
+echo "-- 2.4.1's own rule: the council can never become the owner of the new registry"
+out=$(cast call --from $OWNER $NEW 'transferOwnership(address)' $C --rpc-url $R 2>&1); if printf '%s' "$out" | grep -q "$(cast sig 'CouncilIsOwner(address)' | cut -c3-)"; then echo "transferOwnership(council) simulated from the owner: reverts CouncilIsOwner(address)"; else echo "transferOwnership(council): unexpected: $out" | head -c 300; echo; fi
 echo "-- upgrade-demo vault $V"
 echo "vaultVersion() = $(cast call $V 'vaultVersion()(uint64)' --rpc-url $R), implementation slot = 0x$(cast storage $V 0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc --rpc-url $R | tail -c 41), registry() = $(cast call $V 'registry()(address)' --rpc-url $R)"
 echo "test tokens in the vault = $(cast call $TOK 'balanceOf(address)(uint256)' $V --rpc-url $R)   (recorded before the upgrade: $(j upgradeVaultTokensBefore))"

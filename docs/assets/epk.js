@@ -6,10 +6,10 @@
   // ---------- where the public evidence lives (one fixed Git commit) ----------
   var EPK = window.EPK = window.EPK || {};
   EPK.REPO = "VOVAN1980/ibiti-epk-core";
-  EPK.COMMIT = "e0d634423bc8b7b6e2e0441e125078ff09a92771";
-  EPK.COMMIT_GUARDS = "e0d634423bc8b7b6e2e0441e125078ff09a92771"; // evidence of the guard demo (docs/proof/guards.html)
-  EPK.COMMIT_OPBNB = "e0d634423bc8b7b6e2e0441e125078ff09a92771"; // evidence of the opBNB Testnet demo (docs/proof/?net=opbnb)
-  EPK.COMMIT_GUARDS_OPBNB = "e0d634423bc8b7b6e2e0441e125078ff09a92771"; // evidence of the opBNB guard demo (docs/proof/guards.html?net=opbnb)
+  EPK.COMMIT = "bca396a131b7eedbea5216e857bb6d8e5cc334e5";
+  EPK.COMMIT_GUARDS = "bca396a131b7eedbea5216e857bb6d8e5cc334e5"; // evidence of the guard demo (docs/proof/guards.html)
+  EPK.COMMIT_OPBNB = "bca396a131b7eedbea5216e857bb6d8e5cc334e5"; // evidence of the opBNB Testnet demo (docs/proof/?net=opbnb)
+  EPK.COMMIT_GUARDS_OPBNB = "bca396a131b7eedbea5216e857bb6d8e5cc334e5"; // evidence of the opBNB guard demo (docs/proof/guards.html?net=opbnb)
   // free public BSC Testnet nodes, asked in this order (the next one only when a node has no answer; see docs/TESTNET_V2.md)
   EPK.NODES = ["https://bsc-testnet.bnbchain.org", "https://97.rpc.thirdweb.com", "https://bsc-testnet-rpc.publicnode.com"];
   EPK.EXPLORER = "https://testnet.bscscan.com";
@@ -196,7 +196,7 @@
         // 3) blocks between the thief's change and the Watchtower's cancel
         if (w1 && w2) Promise.all([rpc("eth_getTransactionReceipt", [w1.tx]), rpc("eth_getTransactionReceipt", [w2.tx])])
           .then(function (rs) { EPK.countTo(el("blocks"), parseInt(rs[1].blockNumber, 16) - parseInt(rs[0].blockNumber, 16)); setSrc("blocks", true); })
-          .catch(function () { el("blocks").textContent = "6"; setSrc("blocks", false); });
+          .catch(function () { el("blocks").textContent = "8"; setSrc("blocks", false); });
 
         // 4) what is safe right now: in the vault, plus what this demo's evacuation (E5) moved to the owner's cold
         //    wallet — read from that transaction's Transfer logs, not from the cold wallet's balance, which also

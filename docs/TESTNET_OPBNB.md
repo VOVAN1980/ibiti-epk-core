@@ -7,9 +7,9 @@ admin key is stopped by the Watchtower; and in an emergency the owner moves ever
 in advance, while an attempt to redirect that cold wallet with the stolen key is cancelled.
 Network: opBNB Testnet (chainId 5611). Explorer: https://testnet.opbnbscan.com
 
-Status: **done on 2026-12-10**, on an EPKVault **2.4.0** created through opBNB's **public 2.4.0 factory** (SDK
+Status: **done on 2026-12-23**, on an EPKVault **2.4.1** created through opBNB's **public 2.4.1 factory** (SDK
 `networks.opbnbTestnet.epk.factory`; its registry has a security council — [`TESTNET_RELEASE.md`](TESTNET_RELEASE.md)).
-EPK has run on opBNB since 2026-11-14 with the same code as on BSC Testnet. The only code change for opBNB is one line: opBNB
+The only code change for opBNB is one line: opBNB
 Testnet joins the public test networks in [`contracts/v2/EPKChains.sol`](../contracts/v2/EPKChains.sol), so the
 same minute-scale clocks apply as on BSC Testnet: 5-minute release window, 5-minute upgrade wait, timelock from
 5 minutes (production: 7 days, at least 2 days and at least 1 hour). opBNB mainnet keeps the production rules,
@@ -29,13 +29,13 @@ The same keys and limits as the BSC Testnet demo:
 | AI agent (signs and submits its own batches) | `V2_AGENT_PRIVATE_KEY` |
 | The owner's cold wallet (registered at setup; it only receives) | the address of `V21_INTEGRATOR_PRIVATE_KEY` |
 
-Vault limits: 1,000 eUSD per day for the whole vault, 100 eUSD per day for each agent session, and the owner's
-treasury is the only allowed destination. Timelock delay 5 minutes.
+Vault limits: 1,000 eUSD for the whole vault and 100 eUSD for each agent session, both refilled steadily over a day
+([what that means](SPEC_v2.md)), and the owner's treasury is the only allowed destination. Timelock delay 5 minutes.
 
 ## How it was run
 
-The stack of release 2.4.0 (implementation, emergency module, registry with a security council, public factory) was
-deployed on 2026-11-18 ([`TESTNET_RELEASE.md`](TESTNET_RELEASE.md)); `deployments/opbnb-testnet/epk-v2.json` points the
+The stack of release 2.4.1 (implementation, emergency module, registry with a security council, public factory) was
+deployed on the same day ([`TESTNET_RELEASE.md`](TESTNET_RELEASE.md)); `deployments/opbnb-testnet/epk-v2.json` points the
 demo at it. From the repo root, with `$RPC` = `https://opbnb-testnet-rpc.bnbchain.org` (Foundry loads `.env`); the
 scripts write to `deployments/opbnb-testnet/`:
 
@@ -55,12 +55,12 @@ scripts write to `deployments/opbnb-testnet/`:
 
 | Contract | Address |
 |---|---|
-| EPKVault 2.4.0 implementation | [0xc389da518ee4597417E29d1686cE84d057a85FFD](https://testnet.opbnbscan.com/address/0xc389da518ee4597417E29d1686cE84d057a85FFD) |
-| EPKVaultEmergency — the 2.4.0 release's emergency module, deployed by the implementation | [0x4f9930Ccac8Ad1af8ba317c13013EE57182A8bFb](https://testnet.opbnbscan.com/address/0x4f9930Ccac8Ad1af8ba317c13013EE57182A8bFb) |
-| EPKRegistry with a security council (5-minute test-network release window) | [0x4e7A2d483FBd1f831344ef8472DE0eD680E004E5](https://testnet.opbnbscan.com/address/0x4e7A2d483FBd1f831344ef8472DE0eD680E004E5) |
-| EPKVaultFactory for 2.4.0 — the SDK's public factory | [0xF0e8814072101e942Ab0c399305B406c5DCDF418](https://testnet.opbnbscan.com/address/0xF0e8814072101e942Ab0c399305B406c5DCDF418) |
+| EPKVault 2.4.1 implementation | [0x8b83BABACdC7E477F40Bd11c92CcBb8b692D4566](https://testnet.opbnbscan.com/address/0x8b83BABACdC7E477F40Bd11c92CcBb8b692D4566) |
+| EPKVaultEmergency — the 2.4.1 release's emergency module, deployed by the implementation | [0xeD3e6286eD0cCc0d9852f91fFDffB506b5F40B0e](https://testnet.opbnbscan.com/address/0xeD3e6286eD0cCc0d9852f91fFDffB506b5F40B0e) |
+| EPKRegistry with a security council (5-minute test-network release window) | [0x3Bb2d763d6171b355F8110b7ad695773d9d1de92](https://testnet.opbnbscan.com/address/0x3Bb2d763d6171b355F8110b7ad695773d9d1de92) |
+| EPKVaultFactory for 2.4.1 — the SDK's public factory | [0x54F86671760437E672CA555c6F429D75aBba5611](https://testnet.opbnbscan.com/address/0x54F86671760437E672CA555c6F429D75aBba5611) |
 | EPK Demo USD (eUSD) test token | [0xD0F6C69aD004230b4383B72Dc848701e566BeA7C](https://testnet.opbnbscan.com/address/0xD0F6C69aD004230b4383B72Dc848701e566BeA7C) |
-| Demo vault (customer proxy) | [0x41417Ddc06554EdcFa6c4e5d6B62858DdF65E82A](https://testnet.opbnbscan.com/address/0x41417Ddc06554EdcFa6c4e5d6B62858DdF65E82A) |
+| Demo vault (customer proxy) | [0x8E75C650DD793567F5B6d02332c207216107867C](https://testnet.opbnbscan.com/address/0x8E75C650DD793567F5B6d02332c207216107867C) |
 
 Roles of the vault: admin/treasury `0xA2BD166173925E5b8E640f091b0f3bEcBbBE15f8`, guardians `0xcD3951cDfaB38c628a7396812c78C7F3d7C35f70` and `0xD1e73f683515D4A7a26D06AD6b0c64C62d4C7Fa0`,
 recovery `0x858CD2931f1b4aFd83b4ef4f2b2cC6EA964AB41C`, session manager `0xbb99385fcf813F59d86d53F454755D48D019f862`, agent `0xcC3b10e3FcBFc15a0B7942B6f06A7c5efB3fde16`, the owner's cold
@@ -70,29 +70,29 @@ wallet `0x85d4f59F0466eD56D0E7567B3e4ed100e61b3289`.
 
 | Step | What | Tx | Result |
 |---|---|---|---|
-| 1 | admin creates the demo vault through the public 2.4.0 factory (5-minute timelock, the owner's cold wallet registered) | [0x65621fac…](https://testnet.opbnbscan.com/tx/0x65621face016338869c9b696dee601d7dc499a8a98ceadbccc0e01954db1862c) | success |
-| 2 | setup finalized: 1,000 eUSD/day vault limit, 100 eUSD/day per agent session, only the treasury allowed | [0xc4b30fe2…](https://testnet.opbnbscan.com/tx/0xc4b30fe206abf8d5eb3c98f461f11b444cc13e7aa76d9e16f52e7456e2212080) | success |
-| 3a | session manager opens an AI-agent session (3 days) | [0x4b76bbbb…](https://testnet.opbnbscan.com/tx/0x4b76bbbb0e6cb2c4b491b1b06e4ad8473b604558677cf07f9462bd8c79795f19) | success |
-| 3b | the agent pays 50 eUSD to the treasury on its own | [0xe5b6dbb9…](https://testnet.opbnbscan.com/tx/0xe5b6dbb9b85fd8296d48b9677b56156214dca5fde6be47c68fa4366cb5cf898f) | success |
-| 4a | agent pays 60 eUSD with 50 left in its budget | [0x77ba616e…](https://testnet.opbnbscan.com/tx/0x77ba616e9ebefc0417e5bbe3c22b1272cc8950f892e166450c880f8cd1aa9b20) | **rejected**: `BudgetExceeded` |
-| 4b | agent pays to a non-allowlisted address | [0xee0e588f…](https://testnet.opbnbscan.com/tx/0xee0e588f2318fc362319fdb7187cb1ea1c482a417c293d980599d06614818840) | **rejected**: `DestinationNotAllowed` |
-| 4c | agent calls approve (not in its envelope) | [0x3d018c74…](https://testnet.opbnbscan.com/tx/0x3d018c74f9bc57180c297387908b2bb67cfa72e069e424e539ef466d7f8f531d) | **rejected**: `CallNotAllowed` |
-| 4d | batch signed by a key that is not the session key | [0x1c5582e5…](https://testnet.opbnbscan.com/tx/0x1c5582e5e4c78391da0e8843308888d634f177c0dc605d42ea6ff6a945480139) | **rejected**: `BadSignature` |
-| 4e | a stranger submits the agent's valid signature | [0x3f5345d0…](https://testnet.opbnbscan.com/tx/0x3f5345d0860418d4226dfc2366f43b4ab765739931b308450db7b62f8b0559ae) | **rejected**: `AgentNotAllowed` |
-| 5a | a guardian presses panic: everything stops at once | [0xe6d3ebbb…](https://testnet.opbnbscan.com/tx/0xe6d3ebbbd4bb5fcc8561ffc0f1b4234455d38fa26b35e7c73bb8304677a6b860) | success |
-| 5b | admin schedules unpause through the timelock (5 minutes on test networks) | [0x16b86ce2…](https://testnet.opbnbscan.com/tx/0x16b86ce20db22c8b3acca20ec2555c34a815ebce4256e715542ce32f3e71b249) | success |
-| 6a | admin executes the timelocked unpause (5 minutes after the panic) | [0xd1e9b008…](https://testnet.opbnbscan.com/tx/0xd1e9b008a91b8cf24ba6d06c1278e2ad5badc1f071f81b4ba4cfb80910979b46) | success |
-| 6b | session manager opens a new agent session | [0xa55f65ee…](https://testnet.opbnbscan.com/tx/0xa55f65eeecbf7602ee8f1630ec5228c8b1ca97c0643fc88dba1fbb3cb733c510) | success |
-| 6c | the agent pays 10 eUSD through the new session | [0x8dbb7cad…](https://testnet.opbnbscan.com/tx/0x8dbb7cadfdfa8020341b3e8c86aa9bd06b70395a7a694b28a76d8c9927b391ce) | success |
-| 6f | the agent tries to pay through the old (pre-panic) session | [0x4bf70c13…](https://testnet.opbnbscan.com/tx/0x4bf70c130d2a6ce1200de3132fb810e630316a02a45a48bcc2d205ced785d74d) | **rejected**: `PolicyInactive` |
-| W1 | attacker with the stolen admin key schedules addDestination(0xBAD1) | [0x246be24a…](https://testnet.opbnbscan.com/tx/0x246be24ad1b75fd8c013606727eb6e5d2c080023d1058e41e447024018cca67d) | success |
-| W2 | the Watchtower (guardian2 key) cancels it, 33 blocks later | [0xdf66933c…](https://testnet.opbnbscan.com/tx/0xdf66933cdcb4002cf324c9a01d59755a0333444ce86785f5d565c18508e221bd) | success |
-| W3 | attacker tries to execute the change anyway | [0xafe5bacb…](https://testnet.opbnbscan.com/tx/0xafe5bacb50dd1561f233bdcb23ad7be2c4967525e000e6c14b7cb637fb624455) | **rejected**: `UnknownOperation` |
-| E1 | attacker with the stolen admin key schedules setColdWallet(0xBAD2) — so that an evacuation would pay them | [0xa78038a0…](https://testnet.opbnbscan.com/tx/0xa78038a0d6bbdd0b9e262978e029acf66515ae81eefa83abf2ef491a9ce4b66b) | success |
-| E2 | the Watchtower (guardian2 key) cancels it, 35 blocks later | [0x0ba76027…](https://testnet.opbnbscan.com/tx/0x0ba760271d2d6ea251869193ed4acfbe3eab1e030f8214af46d1cf0c7bb29677) | success |
-| E3 | attacker tries to execute the cold-wallet change anyway | [0x727c5174…](https://testnet.opbnbscan.com/tx/0x727c517413033219f6c18204b8b602e05937cd1821a26d9817ec880f556e9f0a) | **rejected**: `UnknownOperation` |
-| E4 | a guardian tries to evacuate — guardians stop, they never move funds | [0xd196bc97…](https://testnet.opbnbscan.com/tx/0xd196bc97b4621c0a052f51c2af53a158783335915d389930967c481e5dc6b32d) | **rejected**: `NotEvacuator` |
-| E5 | the owner's recovery key evacuates everything to the cold wallet registered at setup (and pauses the vault) | [0x84401d0c…](https://testnet.opbnbscan.com/tx/0x84401d0c7732b9d474d78ccf6129bd3ffc43b9cb0ba3e2f0290f0d3fad1eac9a) | success |
+| 1 | admin creates the demo vault through the public 2.4.1 factory (5-minute timelock, the owner's cold wallet registered) | [0x64ebe8ea…](https://testnet.opbnbscan.com/tx/0x64ebe8ea40cb0a70a8bc5f0ff430b33dd96317bbaab74084e0e4870a6aca7aec) | success |
+| 2 | setup finalized: 1,000 eUSD/day vault limit, 100 eUSD/day per agent session, only the treasury allowed | [0x1c208585…](https://testnet.opbnbscan.com/tx/0x1c208585a69e8a45fb26137933340118e11875d99a08c0a07c3d9c1a615df792) | success |
+| 3a | session manager opens an AI-agent session (3 days) | [0x943f426a…](https://testnet.opbnbscan.com/tx/0x943f426a569bd0b2fa00e436c13a4a850be20a518fa4b3414220362b74563e9b) | success |
+| 3b | the agent pays 50 eUSD to the treasury on its own | [0x0e9db0fd…](https://testnet.opbnbscan.com/tx/0x0e9db0fd1fad6cfa1288fec6ca02c940db71c2d20c218ac3f18e46db6f0c8341) | success |
+| 4a | agent pays 60 eUSD with 50 left in its budget | [0x277aa53d…](https://testnet.opbnbscan.com/tx/0x277aa53da791c949a64af90ad50907a5c20938122ac7b7a29453ecb6f793ae83) | **rejected**: `BudgetExceeded` |
+| 4b | agent pays to a non-allowlisted address | [0xcac6566d…](https://testnet.opbnbscan.com/tx/0xcac6566d9c9edf5744777eed8cc790b733bdf7f305a0870d0aa1928b8938100d) | **rejected**: `DestinationNotAllowed` |
+| 4c | agent calls approve (not in its envelope) | [0xffc7d24b…](https://testnet.opbnbscan.com/tx/0xffc7d24b569e219f57fafd6ca4f9655a75d3da3968ac3f46ddc455eb6e485a3a) | **rejected**: `CallNotAllowed` |
+| 4d | batch signed by a key that is not the session key | [0x30a99555…](https://testnet.opbnbscan.com/tx/0x30a995556e1eb66b7d93f61951f9f2e72685f9f15a2c088d532b6893960dc06e) | **rejected**: `BadSignature` |
+| 4e | a stranger submits the agent's valid signature | [0x4d66dba2…](https://testnet.opbnbscan.com/tx/0x4d66dba22105eabbb1b55cc71c2f852849c0d833fa2ac0c37bed799abf67cddb) | **rejected**: `AgentNotAllowed` |
+| 5a | a guardian presses panic: everything stops at once | [0x2ec2a5cb…](https://testnet.opbnbscan.com/tx/0x2ec2a5cb7523dda34d73ed17da5e0dac922466a8d9b7e3aa5c18a9177e4aff92) | success |
+| 5b | admin schedules unpause through the timelock (5 minutes on test networks) | [0x0782d404…](https://testnet.opbnbscan.com/tx/0x0782d4040a36117e8493737bf36670e8cd901253467e7e10cf675565370b1cc9) | success |
+| 6a | admin executes the timelocked unpause (5 minutes after the panic) | [0x6a588960…](https://testnet.opbnbscan.com/tx/0x6a5889606f61340dd05b540cf8979ffdc58f352f90078f945fcf041dd8767994) | success |
+| 6b | session manager opens a new agent session | [0x1fec203b…](https://testnet.opbnbscan.com/tx/0x1fec203b54af1ca019efa692ac84a9b7814ea9272fc95b4ac3f66e2c2b07dedb) | success |
+| 6c | the agent pays 10 eUSD through the new session | [0x93c3aa6a…](https://testnet.opbnbscan.com/tx/0x93c3aa6ad75e1ef5f8a65ef9e81aa75f12deadae43b76889a8744af326f96d8a) | success |
+| 6f | the agent tries to pay through the old (pre-panic) session | [0x75051f29…](https://testnet.opbnbscan.com/tx/0x75051f290f42ca9b8e56959e806116e6ae55b4d491a5292f5d892634492571c0) | **rejected**: `PolicyInactive` |
+| W1 | attacker with the stolen admin key schedules addDestination(0xBAD1) | [0x349bf05a…](https://testnet.opbnbscan.com/tx/0x349bf05acd96500a8ed7dc04be2b7c33c34d723dcd77b8ca4daff93c705e17a0) | success |
+| W2 | the Watchtower (guardian2 key) cancels it, 24 blocks later | [0x21353c35…](https://testnet.opbnbscan.com/tx/0x21353c3579c86a21392600ef2bd045256131f611758a2cf82e1cac0ac42e4804) | success |
+| W3 | attacker tries to execute the change anyway | [0x8c7ca8da…](https://testnet.opbnbscan.com/tx/0x8c7ca8da1e3328d52501155ae76558139f2b5d3fb8f352bc3645742a730a6148) | **rejected**: `UnknownOperation` |
+| E1 | attacker with the stolen admin key schedules setColdWallet(0xBAD2) — so that an evacuation would pay them | [0xd1f71fd6…](https://testnet.opbnbscan.com/tx/0xd1f71fd6e03c4a156d5ec9d966546e7639c95c2bfb20d9b97c0cdab3f6c305ff) | success |
+| E2 | the Watchtower (guardian2 key) cancels it, 23 blocks later | [0xff23ff0b…](https://testnet.opbnbscan.com/tx/0xff23ff0b2f38848231e4e86a408d87b6b0f54290c05490dfdf766ff176e8633c) | success |
+| E3 | attacker tries to execute the cold-wallet change anyway | [0xa599ef5b…](https://testnet.opbnbscan.com/tx/0xa599ef5ba5a19df7ba0ec8054ebf9a59f9e9946c0b5f304ce07bb59118db054e) | **rejected**: `UnknownOperation` |
+| E4 | a guardian tries to evacuate — guardians stop, they never move funds | [0xcef3b0f2…](https://testnet.opbnbscan.com/tx/0xcef3b0f2e9b6fa9c45168647f7d8296649fbab57b72b43998d23d8f9e5ccbac4) | **rejected**: `NotEvacuator` |
+| E5 | the owner's recovery key evacuates everything to the cold wallet registered at setup (and pauses the vault) | [0x6f8e76eb…](https://testnet.opbnbscan.com/tx/0x6f8e76eb2ec3457540ec8477773f3c84e29e9d089f595ecad34814c80ec1cc68) | success |
 
 Not a single eUSD left the vault during any attack: 10,000 eUSD funded, minus the agent's own 50 and
 10 eUSD payments to the treasury = 9,940 eUSD. `0xBAD1` never became an allowed destination. Then the
@@ -100,10 +100,10 @@ evacuation moved all 9,940 eUSD to the owner's cold wallet — the one registere
 never became the cold wallet — and paused the vault (0 eUSD left in it).
 
 **The Watchtower on opBNB.** opBNB makes a block every 0.25 seconds (BSC Testnet: about 0.45 s), so the same
-reaction spans more blocks: the stolen key's change was cancelled 33 blocks, **about 8 seconds**, after it was
-mined (W1 → W2), and the cold-wallet redirect 35 blocks, **about 9 seconds**, later (E1 → E2), by the blocks'
-own millisecond timestamps. The Watchtower asked the node every 2 seconds and sent each cancel about 5 seconds
-after it saw the change; its log of the run: [`deployments/opbnb-testnet/watchtower/2026-12-10-alerts.log`](../deployments/opbnb-testnet/watchtower/2026-12-10-alerts.log).
+reaction spans more blocks: the stolen key's change was cancelled 24 blocks, **6 seconds**, after it was
+mined (W1 → W2), and the cold-wallet redirect 23 blocks, **5.8 seconds**, later (E1 → E2), by the blocks'
+own millisecond timestamps. The Watchtower asked the nodes every 2 seconds and saw each cancel confirmed about 5 seconds
+after it saw the change; its log of the run: [`deployments/opbnb-testnet/watchtower/2026-12-23-alerts.log`](../deployments/opbnb-testnet/watchtower/2026-12-23-alerts.log).
 Each change would only have taken effect 5 minutes (the cold wallet: 15 minutes) after it was scheduled.
 
 ## Check it yourself
@@ -129,11 +129,11 @@ plus a check that no earlier transaction in that block touched the vault or the 
 | `5611.rpc.thirdweb.com` | yes | yes (archive) | yes, 1,000 blocks per request |
 | `opbnb-testnet.publicnode.com` | yes (receipts 8 days old still returned) | no (recent blocks only) | yes, 5,000 blocks per request (tested on recent blocks) |
 
-Last run 2026-12-11, right after the demo, with the default nodes: **146 checks OK, 0 mismatches, 0 OLD** — all 9
+Last run 2026-12-23, right after the demo, with the default nodes: **146 checks OK, 0 mismatches, 0 OLD** — all 9
 attack reasons proven by REPLAY, no eUSD left the vault during any attack
-(`deployments/opbnb-testnet/verification/2026-12-11T0012Z-demo-report.txt` and the raw node answers
-`2026-12-11T0012Z-demo-rpc-snapshot.json`). With `--build`: **150 checks OK** — the vault implementation, its emergency
-module, the factory and the vault proxy equal this repository's build byte for byte (`2026-12-11T0012Z-demo-build-report.txt`).
+(`deployments/opbnb-testnet/verification/2026-12-23-demo-report.txt` and the raw node answers
+`2026-12-23-demo-rpc-snapshot.json`). With `--build`: **150 checks OK** — the vault implementation, its emergency
+module, the factory and the vault proxy equal this repository's build byte for byte (`2026-12-23-demo-build-report.txt`).
 
 The same checks run in any browser, with no installation: [`docs/proof/index.html?net=opbnb`](proof/index.html)
 ("EPK Proof of Security", switch to opBNB Testnet) loads the evidence file **from a fixed Git commit** and checks it
@@ -141,6 +141,6 @@ live against the chain.
 
 The guard demo (protected swaps on the real PancakeSwap V2 router, ThreatFeed V2, agent sessions with and
 without a guard) also ran on opBNB Testnet, on its own vault: [`TESTNET_OPBNB_GUARDS.md`](TESTNET_OPBNB_GUARDS.md).
-The opt-in upgrade of an existing vault ran on opBNB Testnet too: on 2026-11-18 a vault moved to 2.4.0 at the same
-address with the same funds, through the SDK, about 5 minutes after the release was listed
+The opt-in upgrade of an existing vault ran on opBNB Testnet too: on 2026-12-23 a vault moved to 2.4.1 at the same
+address with the same funds, through the SDK, after its own 5-minute timelock
 ([`TESTNET_RELEASE.md`](TESTNET_RELEASE.md)). The code is the same on both networks.

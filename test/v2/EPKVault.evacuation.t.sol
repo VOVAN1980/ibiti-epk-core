@@ -27,6 +27,18 @@ contract ReenteringColdWallet {
     }
 }
 
+/// A vault whose roles already overlap, as a vault configured before 2.4.1 could be (test only: writes the
+/// roles straight into storage).
+contract EPKVaultOverlap is EPKVault {
+    function forceRoles(address admin_, address recovery_, address coldWallet_) external {
+        admin = admin_;
+        recovery = recovery_;
+        coldWallet = coldWallet_;
+        assets[NATIVE].tracked = true;
+        _trackedAssets.push(NATIVE);
+    }
+}
+
 /// Emergency evacuation to the owner's cold wallet (vault 2.3.0) — docs/EVACUATION_v2.md, attacks E1–E12.
 contract EPKVaultEvacuationTest is Test {
     EPKVaultFactory factory;
@@ -305,6 +317,62 @@ contract EPKVaultEvacuationTest is Test {
         IEPKVaultEmergency(address(v)).setEvacuator(address(0)); // switching the evacuator off is always possible
         assertEq(v.evacuator(), address(0));
         vm.stopPrank();
+    }
+
+    /// 2.4.1 (report of 2026-12-19): the rule holds both ways. Once the cold wallet or the evacuator is set,
+    /// no role setter accepts its key — during setup (no delay) as well as later.
+    function test_separateKeysAreEnforcedBothWays() public {
+        EPKVault v = _newVault(DELAY, bytes32("both"));
+        vm.startPrank(admin);
+        IEPKVaultEmergency(address(v)).setColdWallet(cold);
+        IEPKVaultEmergency(address(v)).setEvacuator(watchtower);
+        address[2] memory keys = [cold, watchtower];
+        for (uint256 i = 0; i < keys.length; i++) {
+            bytes memory bad = abi.encodeWithSelector(EPKVault.BadRole.selector, keys[i]);
+            vm.expectRevert(bad);
+            v.setAdmin(keys[i]);
+            vm.expectRevert(bad);
+            v.setRecovery(keys[i]);
+            vm.expectRevert(bad);
+            v.setGuardian(keys[i], true);
+            vm.expectRevert(bad);
+            v.replaceGuardian(guardian, keys[i]);
+            vm.expectRevert(bad);
+            v.setSessionManager(keys[i]);
+            vm.expectRevert(bad);
+            v.setCoSigner(keys[i]);
+        }
+        v.setRecovery(address(0)); // "no recovery key" stays possible while evacuation is on
+        assertEq(v.recovery(), address(0));
+        vm.stopPrank();
+    }
+
+    /// 2.4.1: after setup the timelock refuses it too — here the recovery key tries to make the cold wallet
+    /// the admin (the one-key evacuation of the report).
+    function test_recoveryCannotMakeTheColdWalletTheAdmin() public {
+        vm.prank(recoveryKey);
+        vault.recoverAdmin(cold, bytes32("rc"));
+        vm.warp(_now() + 2 * DELAY);
+        vm.prank(recoveryKey);
+        vm.expectRevert(abi.encodeWithSelector(EPKVault.BadRole.selector, cold));
+        vault.executeScheduled(abi.encodeCall(EPKVault.setAdmin, (cold)), bytes32("rc"));
+        assertEq(vault.admin(), admin);
+    }
+
+    /// 2.4.1: even a vault whose roles already overlap (configured before 2.4.1) never lets ONE key both
+    /// trigger the evacuation and receive it; a second, separate trigger key still can.
+    function test_triggerKeyIsNeverTheReceivingKey() public {
+        EPKVaultOverlap v = new EPKVaultOverlap();
+        v.forceRoles(cold, recoveryKey, cold); // admin = cold wallet (the state the report reached)
+        vm.deal(address(v), 5 ether);
+        vm.prank(cold);
+        vm.expectRevert(abi.encodeWithSelector(EPKVault.BadRole.selector, cold));
+        IEPKVaultEmergency(address(v)).evacuate(_all());
+        assertEq(address(v).balance, 5 ether);
+
+        vm.prank(recoveryKey);
+        IEPKVaultEmergency(address(v)).evacuate(_all());
+        assertEq(cold.balance, 5 ether);
     }
 
     /// E8: a cold wallet contract that re-enters while receiving native coin is refused; the evacuation of

@@ -1,0 +1,33 @@
+# systemd unit for a Linux server (no Docker). Install:
+#   sudo useradd --system --home /var/lib/epk-watchtower --create-home epk-watchtower
+#   sudo install -D -m 644 epk_watchtower.py /opt/epk-watchtower/epk_watchtower.py
+#   sudo install -D -m 640 -g epk-watchtower config.json /etc/epk-watchtower/config.json
+#   sudo install -m 600 secrets.env /etc/epk-watchtower/secrets.env
+#   sudo cp epk-watchtower.service /etc/systemd/system/ && sudo systemctl enable --now epk-watchtower
+# In config.json: "stateFolder": "/var/lib/epk-watchtower" (or stateFile and logFile there).
+[Unit]
+Description=EPK Watchtower
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+User=epk-watchtower
+WorkingDirectory=/var/lib/epk-watchtower
+# systemd reads this file as root and passes the values in the environment of this service only
+EnvironmentFile=/etc/epk-watchtower/secrets.env
+ExecStart=/usr/bin/python3 /opt/epk-watchtower/epk_watchtower.py --config /etc/epk-watchtower/config.json
+Restart=always
+RestartSec=5
+TimeoutStopSec=45
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ReadWritePaths=/var/lib/epk-watchtower
+MemoryDenyWriteExecute=true
+RestrictAddressFamilies=AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target

@@ -2,7 +2,7 @@
 
 Status: **implemented (EPK 2.0 and 2.1), internally reviewed (3 rounds), not audited; live on BSC Testnet only, not on any mainnet.**
 Contracts: `contracts/v2/EPKVault.sol`, `contracts/v2/EPKRegistry.sol`, `contracts/v2/EPKVaultFactory.sol` (incl. `EPKVaultProxy`).
-Tests: `test/v2/EPKVault.upgrade.t.sol`. Storage snapshots: `docs/storage-layout/EPKVault-2.0.0.txt`, `docs/storage-layout/EPKVault-2.1.0.txt`.
+Tests: `test/v2/EPKVault.upgrade.t.sol`. Storage snapshots of every release: `docs/storage-layout/`.
 
 ## 1. The short answer
 
@@ -50,7 +50,7 @@ Tests: `test/v2/EPKVault.upgrade.t.sol`. Storage snapshots: `docs/storage-layout
                                                                   │ delegatecall
                      ┌─────────────────────┬──────────────────────┼─────────────────┐
                      ▼                     ▼                      ▼                 ▼
-              EPKVault 2.0.0        EPKVault 2.1.0          EPKVault 3.0.0     Validators /
+              EPKVault 2.4.1        EPKVault 2.4.2          EPKVault 3.0.0     Validators /
               (genesis impl)        (opt-in)                (opt-in)           modules (per policy)
 ```
 
@@ -66,19 +66,19 @@ Tests: `test/v2/EPKVault.upgrade.t.sol`. Storage snapshots: `docs/storage-layout
 
 ## 5. Upgrade flow
 
-1. IBITI deploys the new implementation (e.g. `EPKVault 2.1.0`), publishes source, audit report and storage-layout diff.
+1. IBITI deploys the new implementation (e.g. `EPKVault 2.4.2`), publishes source, audit report and storage-layout diff.
 2. IBITI calls `registry.proposeRelease(impl)`. The registry reads the version from `impl.vaultVersion()` (must be higher than the latest, by at most one major step) and pins the codehash. The release is **usable only after 7 days** (public review window).
-3. A customer who wants it: admin calls `vault.scheduleUpgrade(impl, salt)` — from 2.1.0 this may happen **during** the release window: both clocks run in parallel, so a new release reaches a vault in 7 days, not 7 + 2.
+3. A customer who wants it: admin calls `vault.scheduleUpgrade(impl, salt)` — this may happen **during** the release window: both clocks run in parallel, so a new release reaches a vault in 7 days, not 7 + 2.
    - Rejected immediately if the release is not listed or not newer than the current version.
    - Waits **max(2 × vault delay, 2 days)** — the floor holds even if the delay was lowered first. Visible as `OperationScheduled`.
-   - Exception from vault 2.4.0: a patch release the registry's security council flagged as an urgent fix (`isUrgent`) waits only the vault's own delay, if shorter — at least 1 hour on mainnets ([`FAST_TRACK_v2.md`](FAST_TRACK_v2.md)). The veto and `panic` rules are unchanged.
+   - Exception: a patch release the registry's security council flagged as an urgent fix (`isUrgent`) waits only the vault's own delay, if shorter — at least 1 hour on mainnets ([`FAST_TRACK_v2.md`](FAST_TRACK_v2.md)). The veto and `panic` rules are unchanged.
    - The code can still only run once the registry approves it (step 4): scheduling early never shortens the public review window, and a release revoked during its window can never be installed.
    - Any guardian **or the recovery key** can `cancel`; `panic` / `revokeAll` invalidate it.
 4. After the delay the **admin** calls `executeScheduled(vault.upgradeOperationData(impl), salt)`. `_authorizeUpgrade` re-checks: called by the vault itself, release still approved (not revoked), version still newer.
 5. The proxy points at the new code and the release's migration **always** runs once: the base `migrate()` (not overridable) checks that the caller is the vault itself and passes the version the vault is coming **from** to the release's `_migrate(from)`, which runs every missing step. A release without `_migrate` cannot be installed.
 6. Address, funds, roles, policies, nonces, limits stay. **Ordinary operations still pending from the old release become stale** and must be scheduled again under the new rules; recovery operations and shielded guardian changes survive.
 
-**Public test networks (from 2.1.0, `contracts/v2/EPKChains.sol`).** The same code uses minute-scale
+**Public test networks (`contracts/v2/EPKChains.sol`).** The same code uses minute-scale
 delays on BNB Smart Chain Testnet (97), opBNB Testnet (5611) and Ethereum Sepolia (11155111): release window 5 minutes, upgrade
 wait 5 minutes (in parallel), so a full release → schedule → upgrade cycle is testable in about 5 minutes.
 Every other chain — every mainnet, unknown chains and local test chains (31337) — gets the production delays
@@ -103,16 +103,16 @@ Things that are **impossible**: calling `upgradeToAndCall` directly (any caller)
 | IBITI registry owner | can list a malicious release (public for 7 days — 5 minutes on test networks — one major step at most), revoke releases, or permanently freeze the registry (no succession). Vaults keep working on their current release; new upgrades would need new vaults. **Cannot upgrade any vault, cannot touch funds.** |
 | Vault admin | can schedule loosening changes / an upgrade to an *approved* release; they are visible for ≥ delay (≥ 2 days for upgrades) and any other guardian or the recovery key can veto. **Cannot install unapproved code, cannot swap the registry, cannot squat the recovery.** |
 | Guardian | denial of service (pause, veto). Cannot move funds; cannot block its own removal. |
-| Recovery key | can schedule an admin change (2× delay, guardians can veto) and veto pending changes — a denial of service for at most 3× delay since 2.2.0, because it cannot veto its own replacement. Cannot execute admin operations, cannot move funds. |
+| Recovery key | can schedule an admin change (2× delay, guardians can veto) and veto pending changes — a denial of service for at most 3× delay, because it cannot veto its own replacement. Cannot execute admin operations, cannot move funds. |
 | Operator signer / agent / co-signer | bounded by outflow limits and destination allowlist. |
 
-**Takeover threshold.** Because removing a guardian is shielded from that guardian (so one rogue guardian cannot freeze the vault), a compromised admin can replace an honest guardian **unless another honest, online guardian or the recovery key vetoes it** within the delay. From 2.2.0 the recovery key cannot veto its own replacement either, but that replacement waits 3× delay, so an honest recovery key that answers with `recoverAdmin` (2× delay) within one delay still wins. With 2 guardians and no recovery key, a compromised admin plus **one** absent guardian is enough. Therefore: use **≥ 3 independent guardians and a recovery key**, and a monitoring bot as one of the guardians. After such a takeover, everything (including an upgrade to an approved release) still takes ≥ the delays above.
+**Takeover threshold.** Because removing a guardian is shielded from that guardian (so one rogue guardian cannot freeze the vault), a compromised admin can replace an honest guardian **unless another honest, online guardian or the recovery key vetoes it** within the delay. The recovery key cannot veto its own replacement either, but that replacement waits 3× delay, so an honest recovery key that answers with `recoverAdmin` (2× delay) within one delay still wins. With 2 guardians and no recovery key, a compromised admin plus **one** absent guardian is enough. Therefore: use **≥ 3 independent guardians and a recovery key**, and a monitoring bot as one of the guardians. After such a takeover, everything (including an upgrade to an approved release) still takes ≥ the delays above.
 
 ## 8. Threats and mitigations
 
 | Threat | Mitigation |
 |---|---|
-| Storage collision between versions | append-only layout in one contract (no inherited state; OZ 5 uses ERC-7201 namespaced storage; slots 0–22, no overlap with ERC-1967 / `Initializable`); snapshot `docs/storage-layout/EPKVault-2.0.0.txt`; every release must diff against it (struct members too) |
+| Storage collision between versions | append-only layout in one contract (no inherited state; OZ 5 uses ERC-7201 namespaced storage; slots 0–26, no overlap with ERC-1967 / `Initializable`); snapshots of every release in `docs/storage-layout/`; CI compares the build with them (struct members too) |
 | Initializer takeover | implementation runs `_disableInitializers()`; proxies are initialized in the same transaction they are created; `initialize` rejects the vault itself as admin / guardian / recovery |
 | Migration called by an outsider | base `migrate()` is not overridable and requires the vault itself as caller; only attachable via `scheduleUpgrade` |
 | Migration step lost when a vault skips a release | `_migrate(from)` receives the version captured **before** `reinitializer(n)` runs and must run every missing step |
@@ -144,7 +144,7 @@ Things that are **impossible**: calling `upgradeToAndCall` directly (any caller)
 6. Tests: full suite + an upgrade test from **every** previous release (including skipping releases) + invariants after upgrade.
 7. Independent audit → `proposeRelease` → 7 days → announce.
 8. Static analysis: Slither must report no unexplained findings ([SLITHER_TRIAGE.md](SLITHER_TRIAGE.md)).
-9. Bytecode budget: `EPKVault` 2.4.0 is 24,475 B of the 24,576 B limit (2.3.0: 24,390 B; 2.4.0 adds the fast-track check) (v2 is compiled with optimizer_runs = 1 for size, for the Shanghai EVM). Its emergency evacuation lives in a separate module, `EPKVaultEmergency` (3,726 B), deployed by the implementation's constructor and reached through the vault's fallback; a size test fails the build with less than 100 B of headroom. New features should go into validators/modules or external libraries; a release that does not fit must split logic before it can ship.
+9. Bytecode budget: `EPKVault` 2.4.1 is 24,421 B of the 24,576 B limit (it is compiled with optimizer_runs = 1 for size, for the Shanghai EVM). Its emergency evacuation lives in a separate module, `EPKVaultEmergency` (3,758 B), deployed by the implementation's constructor and reached through the vault's fallback; a size test fails the build with less than 100 B of headroom. New features should go into validators/modules or external libraries; a release that does not fit must split logic before it can ship.
 
 ## 10. Test evidence
 
@@ -162,11 +162,15 @@ Things that are **impossible**: calling `upgradeToAndCall` directly (any caller)
 - fuzz: `testFuzz_directUpgradeAlwaysFails` — any caller, any implementation;
 - invariants (compromised admin keeps trying, incl. lowering the delay and generic scheduling; 64 runs × depth 40): `invariant_implementationIsAlwaysAnApprovedRelease`, `invariant_upgradeNeverFasterThanTheFloor`.
 
+**From 2.4.1:**
+
+- `test/v2/EPKVault.upgrade240.t.sol` upgrades a vault that runs the **real 2.4.0 code** (the creation code deployed on both test networks, `test/v2/fixtures/`) under the real 2.4.0 registry: configured, used, with an open session and half-spent limits. Every storage slot and setting is unchanged afterwards (2.4.1 only appends one, `exemptOperation`), and the vault works by the same rules;
+- `scripts/v2/check_storage_layout.py` compares the storage of the current build with a snapshot of every earlier release, struct fields included, and with the emergency module that shares it. CI runs it on every change.
+
 ## 11. Not done yet
 
 - Independent audit of the vault **and** the upgrade path; formal verification of "the only path that sets the implementation slot is a scheduled `scheduleUpgrade` operation".
-- CI check that diffs the storage layout automatically.
-- Registry-owner succession and a safe registry-migration path for vaults (today a vault's registry is fixed for life).
+- A registry-migration path for vaults: a vault's registry is fixed for life, on purpose. On a mainnet the first registry is therefore deployed with its final rules, and the people behind it change inside two multisigs, not by changing addresses ([MAINNET_DEPLOYMENT.md](MAINNET_DEPLOYMENT.md)). Vaults on older test-network registries keep the older rules; a new registry serves new vaults.
 - Optional listing-time check of `proxiableUUID()`; the `0xEF` check would also reject EOF contracts if EOF ever ships.
-- Recommended registry-owner setup: multisig behind its own timelock.
+- Optional: the registry-owner multisig behind its own timelock.
 - ERC-5267 `eip712Domain()` for wallets.

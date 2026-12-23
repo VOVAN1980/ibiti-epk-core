@@ -34,6 +34,8 @@ export const scheduledCallLabels: Record<string, string> = {
   setDelay: "change the timelock delay",
   setAdmin: "change the admin",
   setRecovery: "change the recovery key",
+  setColdWallet: "CHANGE THE COLD WALLET that an evacuation pays",
+  setEvacuator: "change who may trigger an evacuation",
   unpause: "unpause the vault",
   upgradeToAndCall: "UPGRADE the vault's code",
 };
@@ -45,11 +47,20 @@ export type VaultEvent =
   | { kind: "batch"; policyId: bigint; signer: Address; agent: Address }
   | { kind: "outflow"; token: Address; amount: bigint; availableAfter: bigint }
   | { kind: "paused"; by: Address }
+  | { kind: "unpaused" }
+  | { kind: "revoked-all"; epoch: bigint; by: Address }
+  | { kind: "evacuated"; token: Address; amount: bigint; to: Address; by: Address }
+  | { kind: "cold-wallet"; coldWallet: Address }
+  | { kind: "evacuator"; evacuator: Address }
+  | { kind: "admin"; previous: Address; current: Address }
+  | { kind: "recovery"; recovery: Address }
+  | { kind: "guardian"; guardian: Address; enabled: boolean }
   | { kind: "upgraded"; implementation: Address };
 
 /**
  * Subscribe to what matters about one vault: scheduled changes (decoded and labelled), executions and
- * cancellations, batches, outflows, pauses and upgrades. Returns a function that stops watching.
+ * cancellations, batches, outflows, pauses, evacuations, role changes and upgrades. Returns a function that
+ * stops watching.
  * `onError` receives every node / polling error — a monitor that silently stops is worse than none, so
  * alert on it (the default prints to stderr).
  */
@@ -88,6 +99,30 @@ export function watchVault(
             break;
           case "Paused":
             onEvent({ kind: "paused", by: a.by as Address });
+            break;
+          case "Unpaused":
+            onEvent({ kind: "unpaused" });
+            break;
+          case "EpochBumped":
+            onEvent({ kind: "revoked-all", epoch: BigInt(a.newEpoch as bigint), by: a.by as Address });
+            break;
+          case "Evacuated":
+            onEvent({ kind: "evacuated", token: a.token as Address, amount: a.amount as bigint, to: a.to as Address, by: a.by as Address });
+            break;
+          case "ColdWalletSet":
+            onEvent({ kind: "cold-wallet", coldWallet: a.coldWallet as Address });
+            break;
+          case "EvacuatorSet":
+            onEvent({ kind: "evacuator", evacuator: a.evacuator as Address });
+            break;
+          case "AdminChanged":
+            onEvent({ kind: "admin", previous: a.previousAdmin as Address, current: a.newAdmin as Address });
+            break;
+          case "RecoverySet":
+            onEvent({ kind: "recovery", recovery: a.recovery as Address });
+            break;
+          case "GuardianSet":
+            onEvent({ kind: "guardian", guardian: a.guardian as Address, enabled: a.enabled as boolean });
             break;
           case "Upgraded":
             onEvent({ kind: "upgraded", implementation: a.implementation as Address });

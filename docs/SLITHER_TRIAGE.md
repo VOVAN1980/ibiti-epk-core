@@ -1,6 +1,8 @@
 # Slither triage — EPK v2
 
 Slither runs on **every pull request and every push to `master`** (`.github/workflows/security.yml`) and must stay on.
+From 2.4.1 the job compares the run with the list of explained findings, [`slither-baseline.json`](slither-baseline.json)
+(`scripts/v2/check_slither.py`): it fails when Slither did not finish, when a finding is new, and when a listed one is gone.
 This page records how each finding on the EPK v2 code (`contracts/v2/`) was handled.
 
 Rules for this codebase:
@@ -25,12 +27,9 @@ Verified locally on 2026-11-07: `0 result(s) found` for `contracts/v2/`; the ful
 (including all v2 fuzz and invariant tests) passed after the changes. Re-run on 2026-11-08 after the fifth review
 (guard fixes): 0 results.
 
-**Current state (2026-11-19, release 2.4.0, the code frozen for the audit): 27 results, all explained in §2e.**
-All 27 are in the emergency module that arrived with 2.3.0 (`EPKVaultEmergency`, which shares the vault's storage
-layout `EPKVaultLayout`) and in the vault's `fallback` that reaches it; none is in the 2.4.0 changes. They are
-explained here rather than marked inline, because any edit to `EPKVault.sol` — even a comment — changes the
-compiled metadata, and the frozen source must keep matching the 2.4.0 contracts deployed on the test networks byte
-for byte. The inline markers come with the next code change (e.g. an audit fix).
+**Current state (2026-12-23, release 2.4.1): 32 results, all explained in §2e–§2g and listed in
+[`slither-baseline.json`](slither-baseline.json).** They come from the emergency module (`EPKVaultEmergency`), which shares the
+vault's storage layout and is reached only through the vault; none needs a change in the code.
 
 ## 1. Fixed in code
 
@@ -165,13 +164,41 @@ VOVAN1980/ibiti-epk-core#29. GitHub's code-scanning run (no path filter) shows t
 | `missing-zero-check` | 2 | `EPKVaultEmergency.setColdWallet`, `setEvacuator` | Valid on purpose: `address(0)` switches evacuation off (`evacuate` then reverts `NoColdWallet`) or removes the optional evacuator (`test_separateKeysAreEnforced`: switching the evacuator off is always possible); both run only through the timelock |
 | `assembly` | 1 | `EPKVault.fallback` | Justified in the code next to it: one `delegatecall` to `_emergency`, an immutable deployed by the implementation's own constructor. The existing `slither-disable-next-line` comment sits two lines above `fallback()` (a plain comment line is in between), so Slither does not apply it; moved with the next code change |
 
+## 2f. Security fixes for 2.4.1 (private branch), triaged on 2026-12-19
+
+Two findings reported privately on 2026-12-19 were reproduced with our own tests and fixed: the fast track
+now needs the release listed before the patch to be usable itself (`PreviousNotApproved`), and the
+two-key rule of the evacuation holds both ways (`_requireFreeKey` in every role setter, plus `evacuate`
+refuses a trigger key that is also the cold wallet). Local run on the fix: `32 result(s) found` before the
+`fallback` comment below was moved, i.e. the 27 of §2e plus these 5; `31 result(s) found` after it:
+
+| Detector | Count | Where | Handling |
+|---|---|---|---|
+| `uninitialized-state` | 2 | `EPKVaultLayout.coldWallet`, `evacuator` as used by `EPKVault._requireFreeKey` and `setCoSigner` | False positive, same reason as §2e: both are written only by the emergency module, through the vault's `delegatecall`, on the vault's own storage (`test_separateKeysAreEnforcedBothWays`) |
+| `missing-zero-check` | 2 | `EPKVault.setSessionManager`, `setRecovery` | Valid on purpose, as before 2.4.1 (the check used to be inline): `address(0)` removes the session manager instantly or means "no recovery key"; `_requireFreeKey` treats 0 as "none" (`test_separateKeysAreEnforcedBothWays` sets recovery to 0) |
+| `cyclomatic-complexity` | 1 | `EPKVaultEmergency.evacuate` (12) | Informational: one more branch, the new refusal of a trigger key that is also the cold wallet (`test_triggerKeyIsNeverTheReceivingKey`) |
+
+The `assembly` result on `EPKVault.fallback` (§2e) is fixed here: the `slither-disable-next-line` comment now
+sits directly above `fallback()`.
+
+## 2g. Final 2.4.1, triaged on 2026-12-23
+
+Local run on the final contracts: `32 result(s) found` (35 contracts, 102 detectors): the 31 of §2f and one new.
+
+| Detector | Count | Where | Handling |
+|---|---|---|---|
+| `unused-state` | 1 | `EPKVaultLayout.exemptOperation` in `EPKVaultEmergency` | Kept on purpose, like `operations` in §2e: the module mirrors the vault's storage; only the vault itself uses this slot |
+
+All 32 are listed in [`slither-baseline.json`](slither-baseline.json), by detector, contract and function.
+
 ## 3. How to reproduce
 
 ```bash
 python -m venv .venv-slither
 .venv-slither/Scripts/pip install slither-analyzer   # or bin/pip on Linux/macOS
 forge build
-.venv-slither/Scripts/slither . --foundry-out-directory out --exclude-dependencies --filter-paths "test/|lib/|scripts/"
+.venv-slither/Scripts/slither . --foundry-out-directory out --exclude-dependencies --filter-paths "test/|lib/|scripts/" --json reports/slither.json
+python scripts/v2/check_slither.py reports/slither.json
 ```
 
 Every future change to `contracts/v2/` must keep this run free of unexplained findings.

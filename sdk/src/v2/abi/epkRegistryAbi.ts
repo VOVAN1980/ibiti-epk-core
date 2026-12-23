@@ -146,6 +146,19 @@ export const epkRegistryAbi = [
   },
   {
     "type": "function",
+    "name": "latestRelease",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "latestVersion",
     "inputs": [],
     "outputs": [
@@ -174,6 +187,25 @@ export const epkRegistryAbi = [
     "type": "function",
     "name": "pendingOwner",
     "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "previousReleaseOf",
+    "inputs": [
+      {
+        "name": "",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
     "outputs": [
       {
         "name": "",
@@ -414,6 +446,17 @@ export const epkRegistryAbi = [
   },
   {
     "type": "error",
+    "name": "CouncilIsOwner",
+    "inputs": [
+      {
+        "name": "account",
+        "type": "address",
+        "internalType": "address"
+      }
+    ]
+  },
+  {
+    "type": "error",
     "name": "DelegatedCode",
     "inputs": [
       {
@@ -491,6 +534,17 @@ export const epkRegistryAbi = [
     "type": "error",
     "name": "NotPendingOwner",
     "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "PreviousNotApproved",
+    "inputs": [
+      {
+        "name": "previous",
+        "type": "address",
+        "internalType": "address"
+      }
+    ]
   },
   {
     "type": "error",

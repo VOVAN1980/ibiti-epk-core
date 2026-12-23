@@ -73,6 +73,7 @@ def save_trace(rpc, tx):
                "capturedAt": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"), "trace": out["result"]},
               open(path, "w", encoding="utf-8"), indent=2)
     print(f"  execution trace saved: {path} (revert data {out['result'].get('output', '')[:10]})")
+    return out["result"].get("output", "")[:10].lower()
 
 
 def error_table():
@@ -110,8 +111,10 @@ def main():
         data = attacks[name]
 
         sim = run(["cast", "call", vault, data, "--from", sender, "--rpc-url", rpc])
-        m = re.search(r"0x[0-9a-fA-F]{8}", sim.stderr + sim.stdout)
-        observed = errors.get(m.group(0).lower(), m.group(0)) if (sim.returncode != 0 and m) else "NOT REVERTED"
+        # some nodes put the sender's address before the revert data: take the first value that is a known error
+        seen = [x.lower() for x in re.findall(r"0x[0-9a-fA-F]{8}", sim.stderr + sim.stdout)]
+        known = [errors[x] for x in seen if x in errors]
+        observed = (known or seen or ["REVERTED"])[0] if sim.returncode != 0 else "NOT REVERTED"
 
         tx, status = None, None
         for attempt in range(3):  # a node error must never leave an attack silently unsent
@@ -135,7 +138,9 @@ def main():
                 print(f"  send failed ({(out.splitlines() or ['no output'])[-1][:160]}); retrying")
                 time.sleep(4)
         if tx and status == 0:
-            save_trace(rpc, tx)  # right away: public nodes keep the state needed for traces only briefly
+            # right away: public nodes keep the state needed for traces only briefly. The trace of the mined
+            # transaction is the better witness, so its error counts
+            observed = errors.get(save_trace(rpc, tx), observed)
         results.append({"attack": name, "from": sender_role, "sender": sender, "error": observed,
                         "tx": tx, "status": "rejected" if status == 0 else ("SUCCEEDED" if status == 1 else "not sent")})
         print(f"{name:<28} {sender_role:<10} -> {observed:<28} tx {tx} [{results[-1]['status']}]")

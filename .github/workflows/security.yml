@@ -1,4 +1,9 @@
-name: Security (free scanners)
+name: Security (Slither)
+
+# One scanner that really runs and is really checked: the job is green only if Slither finished and reported
+# exactly the findings explained in docs/SLITHER_TRIAGE.md. (Aderyn and Mythril used to be here too, but Aderyn
+# could not be installed any more and Mythril failed on every run, while the job stayed green. They were removed
+# rather than kept for show.)
 
 on:
   push:
@@ -12,9 +17,8 @@ permissions:
   security-events: write
 
 jobs:
-  scan:
+  slither:
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -24,73 +28,34 @@ jobs:
         with:
           version: v1.5.1
 
-      - name: Forge build
-        run: |
-          forge --version
-          forge build -vv
-
-      - name: Forge tests
-        run: |
-          forge test -vv
-
       - name: Setup Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
 
       - name: Install Slither
-        run: |
-          python -m pip install --upgrade pip
-          pip install slither-analyzer
+        run: pip install slither-analyzer==0.11.6
 
-      - name: Run Slither (SARIF)
-        continue-on-error: true
+      # Slither's own exit code is not 0 when it finds anything; the next step decides
+      - name: Run Slither
         run: |
           mkdir -p reports
-          slither . \
-            --foundry-out-directory out \
-            --exclude-dependencies \
-            --sarif reports/slither.sarif > reports/slither.txt 2>&1 || true
+          slither . --foundry-out-directory out --exclude-dependencies --filter-paths "test/|lib/|scripts/" \
+            --json reports/slither.json --sarif reports/slither.sarif > reports/slither.txt 2>&1 || true
 
-      - name: Upload Slither SARIF
-        continue-on-error: true
+      - name: Only explained findings
+        run: python scripts/v2/check_slither.py reports/slither.json
+
+      - name: Upload to code scanning
+        if: always() && hashFiles('reports/slither.sarif') != ''
         uses: github/codeql-action/upload-sarif@v3
         with:
           sarif_file: reports/slither.sarif
 
-      - name: Install Aderyn
-        continue-on-error: true
-        run: |
-          curl https://sh.rustup.rs -sSf | sh -s -- -y
-          source "$HOME/.cargo/env"
-          cargo install aderyn || true
-
-      - name: Run Aderyn
-        continue-on-error: true
-        run: |
-          source "$HOME/.cargo/env"
-          mkdir -p reports
-          aderyn . > reports/aderyn.txt 2>&1 || true
-
-      - name: Install Mythril
-        continue-on-error: true
-        run: |
-          pip install mythril
-
-      - name: Run Mythril (EPKVault viaIR)
-        continue-on-error: true
-        run: |
-          mkdir -p reports
-          myth analyze contracts/v2/EPKVault.sol \
-            --solv 0.8.24 \
-            --solc-args "--via-ir --optimize --optimize-runs 1 @openzeppelin/contracts/=lib/openzeppelin-contracts/contracts/" \
-            --execution-timeout 600 \
-            --max-depth 22 \
-            -o json > reports/mythril.json 2>&1 || true
-
-      - name: Upload reports artifact
+      - name: Upload the reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: security-reports
           path: reports/
+          if-no-files-found: error

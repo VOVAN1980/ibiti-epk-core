@@ -1,9 +1,9 @@
 # EPK guards — protected swaps for trading bots and AI agents
 
-Status (2026-12-10): **built and tested** (preview), and **running on BSC Testnet on a separate demo vault on
-release 2.4.0**: allowed trades and 11 attacks through the real PancakeSwap V2 router with real Chainlink
+Status (2026-12-23): **built and tested** (preview), and **running on BSC Testnet on a separate demo vault on
+release 2.4.1**: allowed trades and 11 attacks through the real PancakeSwap V2 router with real Chainlink
 feeds, every claim re-checkable — [`TESTNET_GUARDS.md`](TESTNET_GUARDS.md), live check in the
-browser: `docs/proof/guards.html`. The same demo on **opBNB Testnet** (2026-12-10), on the real PancakeSwap V2
+browser: `docs/proof/guards.html`. The same demo on **opBNB Testnet** (2026-12-23), on the real PancakeSwap V2
 router of opBNB with a fixed BNB test price (opBNB has no Chainlink feeds) and a guard that refuses the frozen
 official opBNB oracle: [`TESTNET_OPBNB_GUARDS.md`](TESTNET_OPBNB_GUARDS.md), `docs/proof/guards.html?net=opbnb`.
 Not audited, not on mainnet. The main EPK v2 demo
@@ -14,7 +14,7 @@ Not audited, not on mainnet. The main EPK v2 demo
 | **DexGuard** | `contracts/v2/guards/DexGuard.sol` | Only verified routers, functions and tokens; output to the vault only; Chainlink fair price with a slippage limit; short deadlines; per-trade cap; checks what actually arrived |
 | **ThreatFeed V2** | `contracts/v2/guards/ThreatFeedGuard.sol` | Shared blocklist: instant blocking, delayed unblocking that responders can veto |
 | **CompositeGuard** | `contracts/v2/guards/CompositeGuard.sol` | Several guards in one slot (all must pass) |
-| **Vault 2.1.0** | `contracts/v2/EPKVault.sol` | Guards for agent sessions; unguarded sessions cannot call routers; after-batch check hook |
+| **The vault itself** | `contracts/v2/EPKVault.sol` | Guards for agent sessions; unguarded sessions cannot call routers; after-batch check hook |
 
 Guards sit outside the vault. They can only **reject**: they hold no permissions and never move funds.
 The vault keeps every limit it already had — per-asset outflow limits, session budgets, the
@@ -22,7 +22,7 @@ destination allowlist, the timelock, `panic()`.
 
 ## 1. Attacks it stops
 
-Each line is a test that sends the attack through a real `EPKVault` 2.1.0 and expects the rejection
+Each line is a test that sends the attack through a real `EPKVault` and expects the rejection
 (`test/v2/guards/`).
 
 | # | Attack (signed by a compromised operator key or AI agent) | Rejected with | Test |
@@ -84,7 +84,7 @@ Stated openly, so integrators can plan around it:
   call uninspected. Put it in a CompositeGuard together with DexGuard.
 - **The feed owner** can remove blockers at once, so a stolen owner key can open a blocked address after
   `unblockDelay`. Keep the owner key cold (a multisig).
-- **Validators written for 2.0 (`validate` only)**: a 2.1.0 vault also calls `afterBatch` on a policy's
+- **Validators with `validate` only**: the vault also calls `afterBatch` on a policy's
   validator, so such a validator makes every batch revert. Wrap it in a CompositeGuard with `legacy = true`.
 - **Older DexGuard deployments** (such as `0x5A00…4209`) predate the 2026-11-08 fixes (rows 15–17): deploy a
   fresh guard (`deployDexGuard` in the SDK) for any new setup. The current demos use guards with these fixes.
@@ -131,7 +131,7 @@ uint256 pid = vault.createPolicy(botSigner, 0, maxNativePerCall, address(guard))
 vault.setCall(pid, PANCAKE_V2_ROUTER, IRouter.swapExactTokensForTokens.selector, true);
 vault.setCall(pid, USDT, IERC20.approve.selector, true);
 
-// or: AI-agent sessions (vault 2.1.0)
+// or: AI-agent sessions
 vault.setEnvelope(envId, true, maxTtl, maxNativePerCall);
 vault.setEnvelopeCall(envId, PANCAKE_V2_ROUTER, IRouter.swapExactTokensForTokens.selector, true);
 vault.setEnvelopeBudgetCap(envId, USDT, perSessionBudget);

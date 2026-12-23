@@ -39,7 +39,12 @@ export const NATIVE_TRANSFER: Hex = "0x00000000";
  * `finalizeSetup` every loosening change goes through the timelock (`VaultAdmin.apply` does both).
  */
 export const vaultActions = {
-  /** Track an asset with a limit per window (NATIVE = native coin). `coSignAbove`: above this one batch needs the co-signer. */
+  /**
+   * Track an asset with a limit (NATIVE = native coin). The limit is a bucket of `maxPerWindow` that refills
+   * steadily over `windowSeconds`: at most `maxPerWindow` can leave at once, up to twice that within the first
+   * window, and `maxPerWindow` per window on average after it. Choose half of what you can afford to lose in one
+   * window. `coSignAbove`: above this one batch needs the co-signer.
+   */
   setAsset: (token: Address, maxPerWindow: bigint, windowSeconds: number, coSignAbove: bigint = maxUint128) =>
     act("setAsset", [token, maxPerWindow, windowSeconds, coSignAbove], `track ${token === NATIVE ? "native coin" : token}: ${maxPerWindow} per ${windowSeconds}s`),
   /** Allow payments / approvals / native value to this address (e.g. your treasury, a router). */
@@ -67,6 +72,28 @@ export const vaultActions = {
     act("updatePolicy", [policyId, signer, validUntil, maxValuePerCall, guard], `update policy ${policyId}`),
   setGuardian: (guardian: Address, enabled: boolean) => act("setGuardian", [guardian, enabled], `${enabled ? "add" : "remove"} guardian ${guardian}`),
   setCoSigner: (coSigner: Address) => act("setCoSigner", [coSigner], `set the co-signer ${coSigner}`),
+  /** Swap one guardian for another; the old one cannot veto it. */
+  replaceGuardian: (oldGuardian: Address, newGuardian: Address) =>
+    act("replaceGuardian", [oldGuardian, newGuardian], `replace guardian ${oldGuardian} with ${newGuardian}`),
+  /** Recovery key (NATIVE = none): the only key that can replace a lost admin. After setup it takes 3 x the delay. */
+  setRecovery: (recovery: Address) => act("setRecovery", [recovery], `set the recovery key ${recovery}`),
+  /**
+   * The owner's cold wallet, the only address `EPKEmergency.evacuate` can send to (NATIVE = evacuation off).
+   * Register it during setup: afterwards a change takes 3 x the delay, at least 2 days on mainnet. It must be a
+   * key with no other role. Vault 2.3.0+.
+   */
+  setColdWallet: (coldWallet: Address) => act("setColdWallet", [coldWallet], `set the cold wallet ${coldWallet}`),
+  /** Optional extra key that may trigger the evacuation, e.g. a monitoring service (NATIVE = none). Vault 2.3.0+. */
+  setEvacuator: (evacuator: Address) => act("setEvacuator", [evacuator], `set the evacuator ${evacuator}`),
+  /** Hand the vault to another admin key. If the admin key is lost, use `EPKEmergency.recoverAdmin` instead. */
+  setAdmin: (newAdmin: Address) => act("setAdmin", [newAdmin], `change the admin to ${newAdmin}`),
+  /** Switch a policy on or off (switching off at once: `EPKEmergency.revokePolicy`). */
+  setPolicyActive: (policyId: bigint, active: boolean) =>
+    act("setPolicyActive", [policyId, active], `${active ? "switch on" : "switch off"} policy ${policyId}`),
+  /** Stop tracking an asset. The vault can no longer move it. */
+  untrackAsset: (token: Address) => act("untrackAsset", [token], `stop tracking ${token === NATIVE ? "native coin" : token}`),
+  /** Resume payments after a pause or a panic. */
+  unpause: () => act("unpause", [], "unpause the vault"),
   setDelay: (seconds: bigint) => act("setDelay", [seconds], `set the timelock delay to ${seconds}s`),
 };
 

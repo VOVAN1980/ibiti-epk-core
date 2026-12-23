@@ -1,0 +1,29 @@
+{
+  "version": "2.4.1",
+  "compiler": {
+    "solc": "0.8.24+commit.e11b9ed9",
+    "evmVersion": "shanghai",
+    "viaIR": true,
+    "optimizerRuns": 1
+  },
+  "creationCodeHash": {
+    "EPKVault": "0x2f2046f94eda088e75b34cd17b4c17ee7400c9de6d6e3c64ea8aabade21b3e81",
+    "EPKVaultEmergency": "0x1b34d38a8e19b4846ec8bef12e879838a40970a491d0d35bcae07768ac87ae3c",
+    "EPKRegistry": "0x5b9eb665d4d1a08af5f8c14f8dcf06dfbc395e8a70e75d3d8bfcef250fae62f6",
+    "EPKVaultFactory": "0xa08369a835eb6a3e49a2575a72852f9c79d3b7874eafd673af7040e64d773214",
+    "EPKVaultProxy": "0x906f84aca07bca39f1a781f00d6dd2c7c8e0ad5c99ee6f1da551ba417893251e",
+    "DexGuard": "0xfc3d3711f4bbab919713a578c435cfd5c1fbb9fc88f2ef5cdc47031c78496564",
+    "ThreatFeedGuard": "0xf5511ce24f359b916653850ade39b272d6505073fde63bec48f49154cccd5911",
+    "CompositeGuard": "0xb25cc7d35cb0a25b1396a995f302507426a80b906134740e65324ee853969f4f"
+  },
+  "runtimeBytes": {
+    "EPKVault": 24421,
+    "EPKVaultEmergency": 3758,
+    "EPKRegistry": 3237,
+    "EPKVaultFactory": 2331,
+    "EPKVaultProxy": 137,
+    "DexGuard": 8694,
+    "ThreatFeedGuard": 3253,
+    "CompositeGuard": 3155
+  }
+}
