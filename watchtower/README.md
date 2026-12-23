@@ -99,8 +99,10 @@ keys, nodes and alert channels. They do not disturb each other: the slower one s
 **Several vaults.** `vaults` in the config lists them; each is watched in its own thread and keeps its own state and
 log. Do not use one guardian key for vaults of different customers: whoever steals it could pause them all.
 
-**Requests.** In a quiet hour the current node gets about 2,200 requests and every other one about 1,200 (measured with the
-default settings). Free addresses with a small hourly limit are not enough for that; raise `pollSeconds` or use an API key.
+**Requests.** In a quiet hour the current node gets about 2,300 requests and every other one about 1,300 (measured with three
+nodes and the default settings). If a node takes only 100 blocks per event request it is about 5,300 and 2,100, with only 10
+blocks about 8,900 and 3,800. Free addresses with a small hourly limit are not enough for that; raise `pollSeconds` or use an
+API key.
 
 **Gas.** Keep some native coin on the guardian key; below `minGasBalance` (0.005) you get an alert. A cancel costs about
 35,000 gas, a panic about 39,000.

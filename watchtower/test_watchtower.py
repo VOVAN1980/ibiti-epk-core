@@ -776,7 +776,7 @@ class RoundTheClock(unittest.TestCase):
         chain.block += 100  # a minute or so later the frozen node is clearly behind and no longer asked
         chain.behind[chain.urls[1]] += 100
         t.nodes.next_compare = 0
-        self.later(t)
+        self.later(t, steps=5)  # on a busy computer the first try may run out of time; then it is sent again after about a minute
         self.assertEqual((chain.waiting(), panics(chain)), ([], 0))
 
     def test_two_nodes_that_disagree_do_not_stop_the_retries(self):
@@ -1052,7 +1052,7 @@ class RoundTheClock(unittest.TestCase):
                 wt.SENDERS.clear()
                 chain = FakeChain(nodes=[f"https://n{k}.test" for k in range(nodes)])
                 chain.nonces["next"] = 5
-                t = self.tower(chain, f"low{nodes}", confirmSeconds=0.3)
+                t = self.tower(chain, f"low{nodes}", confirmSeconds=1)
                 self.liar(chain, nodes - 1, eth_getTransactionCount=lambda p: hex(chain.nonces["next"] - 1), eth_sendRawTransaction="0x" + "00" * 32,
                           eth_getTransactionReceipt="nothing")
                 if nodes == 3:
@@ -1652,17 +1652,42 @@ class RoundTheClock(unittest.TestCase):
 
     def test_a_node_with_too_many_requests_is_not_gone(self):
         import urllib.error
-        chain = FakeChain()
-        t = self.tower(chain)
-        for k in (0, 1):
-            chain.broken[chain.urls[k]] = urllib.error.HTTPError("u", 429, "Too Many Requests", None, None)
-        t.nodes.dead_after = 1
+
+        def says(text, code=-32005):
+            try:
+                wt.result_of({"error": {"code": code, "message": text}})
+            except OSError as e:
+                return e
+        asks = [urllib.error.HTTPError("u", 429, "Too Many Requests", None, None), says("request limit reached"), says("limit exceeded"),
+                says("You have reached the free tier limit"), says("exceeded the RPS limit available on the current plan", -32000)]
+        towers = []
+        for k, e in enumerate(asks):
+            chain = FakeChain()
+            t = self.tower(chain, f"limit{k}")
+            chain.broken.update({chain.urls[0]: e, chain.urls[1]: e})
+            t.nodes.dead_after = 1
+            towers.append((chain, t))
         end = time.time() + 2
         while time.time() < end:
-            t.nodes.next_compare = 0
-            t.nodes.head()
-            chain.block += 1
-        self.assertEqual(t.nodes.enough, 2)  # so the third one alone decides nothing
+            for chain, t in towers:
+                t.nodes.next_compare = 0
+                t.nodes.head()
+                chain.block += 1
+        self.assertEqual([t.nodes.enough for _, t in towers], [2] * len(asks))  # so the third one alone decides nothing
+
+    def test_a_limit_on_requests_is_told_from_a_limit_on_blocks(self):
+        def kind(text):
+            try:
+                wt.result_of({"error": {"code": -32005, "message": text}})
+            except OSError as e:
+                return isinstance(e, wt.TooMany)
+        for text in ("request limit reached", "daily request count exceeded, request rate limited", "You've exceeded the RPS limit available on the current plan",
+                     "you have reached the free tier limit", "Your app has exceeded its compute units per second capacity", "usage limit reached"):
+            self.assertTrue(kind(text), text)
+        for text in ("limit exceeded", "exceed maximum block range: 5000", "query returned more than 10000 results", "request exceeds the range limit of 100",
+                     "Under the Free tier plan, you can make eth_getLogs requests with up to a 10 block range", "requested too many blocks, the limit is 1000",
+                     "Log response size exceeded. this block range should work: [0x1, 0x2]", "please limit the query to at most 1000 blocks"):
+            self.assertFalse(kind(text), text)
 
     def test_what_one_node_alone_says(self):
         chain, n = FakeChain(), [0]

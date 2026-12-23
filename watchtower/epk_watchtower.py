@@ -701,8 +701,9 @@ def result_of(out, error=OSError):
         text = str(e.get("message", e))
         if e.get("code") == 3 or "revert" in text.lower():
             raise NodeRefused(text)
-        if re.search("rate.?limit|too many requests|per (second|minute|hour|day)|daily|monthly|quota|throttl|capacity|compute units|credits",
-                     text.lower()) and not re.search("results|block range|blocks range|logs", text.lower()):
+        if re.search(r"rate.?limit|too many requests|per (second|minute|hour|day)|daily|monthly|quota|throttl|capacity|compute units|credits|"
+                     r"\b(requests?|rps|usage|plan|tier|account)\b.{0,30}\blimit|\blimit\b.{0,30}\b(requests?|rps|usage|plan|tier|account)\b",
+                     text.lower()) and not re.search("results|range|blocks|logs|size", text.lower()):
             raise TooMany(f"node error: {text}")
         raise error(f"node error: {text}")  # missing data, range too large, ...
     return out["result"]
@@ -939,7 +940,8 @@ class Nodes:
             if e is not None:
                 wrong[k], last = self.why(e), e
                 silent.add(k)
-                if getattr(e, "code", None) == 429:  # it is there, and its chain may well move
+                # it is there, and its chain may well move. (The newest block is a small question: a limit can only be one on requests)
+                if getattr(e, "code", None) == 429 or re.search("limit|exceed|quota|too many", str(e).lower()):
                     self.heard[url], self.moved[url] = now, (self.moved.get(url, (0, 0))[0], now)
                 continue
             self.heard[url] = now
