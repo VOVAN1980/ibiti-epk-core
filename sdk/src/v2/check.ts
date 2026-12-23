@@ -1,4 +1,7 @@
-import { type Address, type Hex, encodeAbiParameters, getAddress, keccak256, maxUint128, zeroAddress } from "viem";
+import {
+  type Address, type Hex, AbiDecodingDataSizeTooSmallError, AbiDecodingZeroDataError, BaseError, ContractFunctionRevertedError,
+  ContractFunctionZeroDataError, encodeAbiParameters, getAddress, keccak256, maxUint128, zeroAddress,
+} from "viem";
 import type { AnyPublicClient } from "./client.js";
 
 import { epkRegistryAbi } from "./abi/epkRegistryAbi.js";
@@ -56,10 +59,46 @@ const OPERATIONS_SLOT = 16n; // docs/storage-layout: mapping(bytes32 => Operatio
 const TEST_CHAINS = [97, 5611, 11155111];
 const GRACE_PERIOD = 14n * 86_400n;
 const MAX_POLICIES_READ = 50n;
+const MAX_ENVELOPES_READ = 10n;
+const MAX_RELEASES_READ = 50;
+/** `RULES()` of the current DexGuard and CompositeGuard; older ones have none. */
+const GUARD_RULES = 2n;
 
 const balanceAbi = [
   { type: "function", name: "balanceOf", stateMutability: "view", inputs: [{ name: "a", type: "address" }], outputs: [{ type: "uint256" }] },
 ] as const;
+
+const guardAbi = [
+  { type: "function", name: "RULES", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] },
+  { type: "function", name: "maxSlippageBps", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] },
+  { type: "function", name: "children", stateMutability: "view", inputs: [], outputs: [{ type: "address[]" }, { type: "bool[]" }] },
+] as const;
+
+/** The DexGuards and CompositeGuards among `guards` (and inside the composites) that still have the older rules. */
+async function oldGuards(client: AnyPublicClient, guards: Address[]): Promise<Address[]> {
+  // undefined = the contract has no such function; anything else that goes wrong (a rate limit) stays an error
+  const absent = [ContractFunctionRevertedError, ContractFunctionZeroDataError, AbiDecodingZeroDataError, AbiDecodingDataSizeTooSmallError];
+  const ask = async <T>(address: Address, functionName: string): Promise<T | undefined> => {
+    try {
+      return (await client.readContract({ address, abi: guardAbi, functionName: functionName as never })) as T;
+    } catch (e) {
+      if (e instanceof BaseError && e.walk((x) => absent.some((c) => x instanceof c)) !== null) return undefined;
+      throw e;
+    }
+  };
+  const out = new Set<Address>();
+  const seen = new Set<string>();
+  for (const queue = [...guards]; queue.length; ) {
+    const g = queue.shift()!;
+    if (g === zeroAddress || seen.has(g.toLowerCase())) continue;
+    seen.add(g.toLowerCase());
+    const [children, slippage] = await Promise.all([ask<readonly [readonly Address[], readonly boolean[]]>(g, "children"), ask<bigint>(g, "maxSlippageBps")]);
+    if (children === undefined && slippage === undefined) continue; // some other validator
+    if (((await ask<bigint>(g, "RULES")) ?? 0n) < GUARD_RULES) out.add(g);
+    queue.push(...(children?.[0] ?? []));
+  }
+  return [...out];
+}
 
 const read = <T>(client: AnyPublicClient, address: Address, functionName: string, args: readonly unknown[] = []) =>
   client.readContract({ address, abi: epkVaultAbi, functionName: functionName as never, args: args as never }) as Promise<T>;
@@ -213,6 +252,16 @@ export async function getVaultHealth(client: AnyPublicClient, vault: Address, fr
     ask<Address>("latestRelease"), // registries from before 2.4.1 cannot say
   ]);
   const newestUsable = newest === undefined ? undefined : await ask<boolean>("isApproved", [newest]);
+  // `latestRelease` may name junk that was revoked long ago: then look for the newest usable release in the whole list
+  let usableVersion = newestUsable ? latest : undefined;
+  if (newestUsable === false) {
+    const all = (await ask<readonly Address[]>("allReleases"))?.slice(-MAX_RELEASES_READ) ?? [];
+    for (const r of all) {
+      if (!(await ask<boolean>("isApproved", [r]))) continue;
+      const n = Number((await ask<bigint>("versionOf", [r])) ?? 0n);
+      if (n > (usableVersion ?? 0)) usableVersion = n;
+    }
+  }
   // a patch of the vault's own version may be usable while a newer feature release still waits (registries that list by number)
   const patches = await Promise.all(
     Array.from({ length: Math.min(10, 99 - (version % 100)) }, async (_, i) => {
@@ -226,6 +275,7 @@ export async function getVaultHealth(client: AnyPublicClient, vault: Address, fr
   else if (listed === 0n) add("release", "danger", "The code this vault runs is not listed in its registry at all.");
   else if (!usable) add("release", "danger", `The registry no longer approves the code this vault runs (${v(version)}): it was revoked. Read the release notes and upgrade.`);
   else if (patch) add("release", patch.urgent ? "danger" : "warning", `The vault runs ${v(version)}; ${v(patch.version)} is ready to install${patch.urgent ? " and is an URGENT security fix" : ""}.`);
+  else if (newestUsable === false && usableVersion !== undefined && usableVersion > version) add("release", "warning", `The vault runs ${v(version)}; ${v(usableVersion)} is ready to install.`);
   else if (latest > version && newestUsable === false) add("release", "info", `The vault runs ${v(version)}. The registry also lists ${v(latest)}, which is not usable: still in its public window, or revoked.`);
   else if (latest > version) add("release", "warning", `The vault runs ${v(version)}; the registry lists ${v(latest)}.`);
   else add("release", "ok", `The vault runs ${v(version)}, the newest release its registry lists.`);
@@ -264,9 +314,17 @@ export async function getVaultHealth(client: AnyPublicClient, vault: Address, fr
     add("router-destination", "danger", `A router is on the list of payees (${payees.join(", ")}): a key that may pay can send tokens there, and anyone can take them. Allow it with addSpender, then removeDestination.`);
   }
 
-  // ---- co-signer: independent of the keys that sign payments?
+  // ---- guards are immutable: an upgraded vault keeps the ones it was given
   const count = nextPolicyId < MAX_POLICIES_READ ? nextPolicyId : MAX_POLICIES_READ;
   const policies = await Promise.all(Array.from({ length: Number(count) }, (_, i) => read<readonly unknown[]>(client, vault, "policies", [BigInt(i)])));
+  const envelopeGuards =
+    version < 20_100 ? [] : await Promise.all(Array.from({ length: Number(MAX_ENVELOPES_READ) }, (_, i) => read<Address>(client, vault, "envelopeGuard", [BigInt(i)])));
+  const outdated = await oldGuards(client, [...policies.flatMap((p) => (p[1] && p[3] === epoch ? [p[5] as Address] : [])), ...envelopeGuards]);
+  if (outdated.length) {
+    add("old-guard", "danger", `A guard with older rules is in use (${outdated.join(", ")}): a stolen trading key can swap there and back until the daily limit is gone. Upgrading the vault does not replace guards: deploy new ones and switch the policies and envelopes to them.`);
+  }
+
+  // ---- co-signer: independent of the keys that sign payments?
   if (roles.coSigner !== zeroAddress) {
     const same = policies.flatMap((p, i) => ((p[0] as string).toLowerCase() === roles.coSigner.toLowerCase() && p[1] && p[3] === epoch ? [i] : []));
     if (same.length) add("co-signer", "danger", `The co-signer also signs payments (policy ${same.join(", ")}), so it adds no second approval. Use a separate key on a separate machine.`);

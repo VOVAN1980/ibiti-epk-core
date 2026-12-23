@@ -339,6 +339,44 @@ contract EPKRegistryFastTrackTest is Test {
         assertFalse(registry.isApproved(address(minor)));
     }
 
+    /// A number some vault may be running is never given to other code: those vaults could not take the correction.
+    function test_numberOfAUsableReleaseIsNeverReused() public {
+        _propose(address(patch));
+        vm.startPrank(council);
+        registry.fastTrack(address(patch), address(genesis));
+        registry.revokeRelease(address(patch));
+        registry.revokeRelease(address(patch)); // twice changes nothing
+        vm.stopPrank();
+        EPKVault242 again = new EPKVault242();
+        vm.prank(ibiti);
+        vm.expectRevert(abi.encodeWithSelector(EPKRegistry.VersionTaken.selector, uint64(20_402), address(patch)));
+        registry.proposeRelease(address(again));
+
+        _propose(address(minor)); // the same for one that went through its window
+        vm.warp(block.timestamp + 7 days);
+        vm.prank(council);
+        registry.revokeRelease(address(minor));
+        EPKVault250 minorAgain = new EPKVault250();
+        vm.prank(ibiti);
+        vm.expectRevert(abi.encodeWithSelector(EPKRegistry.VersionTaken.selector, uint64(20_500), address(minor)));
+        registry.proposeRelease(address(minorAgain));
+    }
+
+    /// Everything ever listed can be read, so a wallet finds the newest usable release although junk with a higher
+    /// number was listed once.
+    function test_everyListedReleaseCanBeRead() public {
+        _propose(address(minor));
+        vm.prank(council);
+        registry.revokeRelease(address(minor));
+        _propose(address(patch));
+        assertEq(registry.latestRelease(), address(minor));
+        address[] memory all = registry.allReleases();
+        assertEq(all.length, 3);
+        assertEq(all[0], address(genesis));
+        assertEq(all[1], address(minor));
+        assertEq(all[2], address(patch));
+    }
+
     /// Nothing at or below the first release is ever listed, whatever happened to it.
     function test_nothingOlderThanTheFirstRelease() public {
         EPKRegistry r = new EPKRegistry(ibiti, address(patch), council); // genesis 2.4.2

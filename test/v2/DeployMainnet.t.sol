@@ -3,6 +3,8 @@ pragma solidity ^0.8.24;
 
 import "forge-std/Test.sol";
 import {EPKVault} from "../../contracts/v2/EPKVault.sol";
+import {EPKRegistry} from "../../contracts/v2/EPKRegistry.sol";
+import {EPKVaultFactory} from "../../contracts/v2/EPKVaultFactory.sol";
 import {DeployMainnet} from "../../scripts/v2/DeployMainnet.s.sol";
 
 /// Stand-in for a Safe: only what the deployment script reads.
@@ -26,6 +28,16 @@ contract FakeSafe {
 
     function getOwners() external view returns (address[] memory) {
         return _owners;
+    }
+}
+
+/// Reports the version of the release and has a child where the emergency module would be.
+contract SaysItIsTheRelease {
+    uint64 public immutable vaultVersion;
+
+    constructor(uint64 version) {
+        vaultVersion = version;
+        new FakeSafe(0, new address[](0));
     }
 }
 
@@ -66,6 +78,42 @@ contract DeployMainnetTest is Test {
         v.finalizeSetup();
         assertEq(v.vaultVersion(), 20_401);
         assertEq(v.registry(), address(d.registry));
+    }
+
+    /// `record()` writes down only this code: one address typed wrong, or a contract that merely says it is the
+    /// release, is refused.
+    function test_onlyThisCodeIsRecorded() public {
+        DeployMainnet.Deployed memory d = script.deploy(owner, council);
+        script.verify(d, owner, council);
+        DeployMainnet.Deployed memory e = script.deploy(owner, council);
+
+        address fake = address(new SaysItIsTheRelease(d.implementation.vaultVersion()));
+        e.implementation = EPKVault(payable(fake));
+        e.registry = new EPKRegistry(owner, fake, council);
+        e.factory = new EPKVaultFactory(fake, address(e.registry));
+        vm.expectRevert("the vault is not this code");
+        script.verify(e, owner, council);
+
+        e = script.deploy(owner, council);
+        e.registry = new EPKRegistry(owner, address(e.implementation), makeAddr("another council"));
+        vm.expectRevert("the registry is not this code");
+        script.verify(e, owner, council);
+
+        e = script.deploy(owner, council);
+        e.registry = d.registry; // the same code, but it lists another vault
+        e.factory = new EPKVaultFactory(address(e.implementation), address(e.registry));
+        vm.expectRevert("genesis release");
+        script.verify(e, owner, council);
+
+        e = script.deploy(owner, council);
+        e.factory = d.factory;
+        vm.expectRevert("the factory is not this code");
+        script.verify(e, owner, council);
+
+        e = script.deploy(owner, council);
+        vm.etch(vm.computeCreateAddress(address(e.implementation), 1), hex"00");
+        vm.expectRevert("the module is not this code");
+        script.verify(e, owner, council);
     }
 
     function test_onlySupportedMainnets() public {

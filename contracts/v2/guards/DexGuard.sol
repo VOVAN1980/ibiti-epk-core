@@ -141,6 +141,9 @@ contract DexGuard is IEPKGuard {
     address public constant NATIVE = address(0);
     uint64 public constant POST_CHECK_FROM_VERSION = 20_100; // vault 2.1.0 calls afterBatch
     uint256 public constant MAX_SLIPPAGE_BPS = 1_000; // 10 %
+    /// @notice Raised when a rule of this guard changes (2: a batch never buys back what it has sold). Guards are
+    ///         immutable: a vault upgrade does not replace them, the owner switches to a new one through the timelock.
+    uint256 public constant RULES = 2;
     uint256 public constant MAX_V2_PATH = 4; // tokens
     uint256 public constant MAX_V3_HOPS = 3;
     uint256 private constant BPS = 10_000;
@@ -153,6 +156,7 @@ contract DexGuard is IEPKGuard {
     bytes4 private constant SEL_APPROVE = 0x095ea7b3;
     bytes4 private constant SEL_INCREASE_ALLOWANCE = 0x39509351;
     bytes4 private constant SEL_SET_APPROVAL_FOR_ALL = 0xa22cb465;
+    bytes4 private constant SEL_DEPOSIT = 0xd0e30db0; // deposit() of the wrapped native token
 
     // V2 router
     bytes4 private constant SWAP_EXACT_TOKENS_FOR_TOKENS = 0x38ed1739;
@@ -302,17 +306,18 @@ contract DexGuard is IEPKGuard {
         if (data.length < 4) {
             // plain native transfer: the vault checks the destination and limits. A transfer to the
             // wrapped native token is a wrap: book it, so it cannot hide a short swap output.
-            if (target == wrappedNative && value != 0 && _postCheckEnabled(vault)) {
-                Pending[] storage list = _pending[_key(caller, vault)];
-                _add(list, vault, NATIVE, -value.toInt256(), false);
-                _add(list, vault, wrappedNative, value.toInt256(), false);
-            }
+            if (target == wrappedNative) _bookWrap(caller, vault, value);
             return;
         }
         bytes4 sel = bytes4(data[:4]);
+        if (sel == SEL_DEPOSIT && target == wrappedNative) {
+            // the same wrap as a call, so the wrapped native token can be a spender and need not be a payee
+            _bookWrap(caller, vault, value);
+            return;
+        }
         if (sel == SEL_TRANSFER || sel == SEL_TRANSFER_FROM) {
-            // routers must be destinations (they receive approvals), but anything SENT to a router can be
-            // taken by anyone (V3 sweepToken, V2 removeLiquidity...SupportingFeeOnTransferTokens);
+            // a router belongs on the vault's list of spenders; where an owner still lists it as a payee: anything
+            // SENT to it can be taken by anyone (V3 sweepToken, V2 removeLiquidity...SupportingFeeOnTransferTokens);
             // tokens sent to the wrapped native token are lost
             address to = sel == SEL_TRANSFER
                 ? abi.decode(data[4:], (address))
@@ -516,6 +521,14 @@ contract DexGuard is IEPKGuard {
     }
 
     // ------------------------------------------------------------------ after-batch balance check
+
+    /// @dev A wrap moves native coin into its wrapped token: both sides are expected, so it hides no short swap.
+    function _bookWrap(address caller, address vault, uint256 value) internal {
+        if (value == 0 || !_postCheckEnabled(vault)) return;
+        Pending[] storage list = _pending[_key(caller, vault)];
+        _add(list, vault, NATIVE, -value.toInt256(), false);
+        _add(list, vault, wrappedNative, value.toInt256(), false);
+    }
 
     /// @dev Only vaults that call `afterBatch` get per-batch state; older vaults rely on the pre-checks.
     function _postCheckEnabled(address vault) internal view returns (bool) {

@@ -20,7 +20,8 @@ interface IERC20Minimal {
 interface IEPKVaultEmergency {
     /// Emergency only: acts like `panic`, then sends the whole balance of each listed tracked asset (every
     /// tracked asset if the list is empty) to the owner's cold wallet — nowhere else. Admin, recovery key or
-    /// the evacuator. Ordinary withdrawals never need this.
+    /// the evacuator. Ordinary withdrawals never need this. One pending change goes on unless the admin evacuates:
+    /// the replacement of the recovery key.
     function evacuate(address[] calldata tokens) external;
     /// The owner's cold wallet (0 = off). After setup: timelocked, max(3 x delay, 2 days); 3 x delay on test
     /// networks; any guardian or the recovery key can cancel it, a `panic` kills it.
@@ -144,9 +145,10 @@ abstract contract EPKVaultLayout {
     address public coldWallet;
     address public evacuator;
 
-    // 2.4.1: the latest operation that survives a panic, by the guardian it removes (0 = the recovery key's new
-    //        admin). Only one of each may be pending, so a stolen key cannot bury the guardians in changes that a
-    //        panic does not end.
+    // 2.4.1: the latest operation that removes or replaces a guardian or the recovery key, by the key it takes away
+    //        (0 = the recovery key's new admin). Of those that survive a panic only one per key may be pending, so a
+    //        stolen key cannot bury the guardians in them. A replacement of the recovery key does not survive a panic;
+    //        it is listed here for `evacuate`.
     mapping(address => bytes32) internal exemptOperation;
 
     // Contracts that may be approved and called with value, but receive no plain transfers (see setSpender).
@@ -191,15 +193,16 @@ contract EPKVaultEmergency is EPKVaultLayout, IEPKVaultEmergency {
         if (to == address(0)) revert NoColdWallet();
         // 2.4.1: the key that triggers is never the key that receives, however the roles were set.
         if (to == msg.sender) revert BadRole(to);
-        // Like `panic`, but only once: evacuating a vault that is paused already ends no pending change, so a stolen
-        // recovery key or evacuator cannot keep ending its own removal. The admin may (it can `panic` anyway).
-        if (!paused || msg.sender == admin) {
-            paused = true;
-            emit Paused(msg.sender);
-            uint64 e = epoch + 1;
-            epoch = e;
-            emit EpochBumped(e, msg.sender);
-        }
+        paused = true;
+        emit Paused(msg.sender);
+        uint64 e = epoch + 1;
+        // Like `panic` it ends every pending change, except one: the replacement of the recovery key goes on, unless the
+        // admin evacuates. Otherwise a stolen recovery key could keep ending its own replacement and freeze the vault.
+        // (A stolen evacuator is removed at once, see setEvacuator.)
+        Operation storage replacement = operations[exemptOperation[recovery]];
+        if (msg.sender != admin && replacement.readyAt != 0 && replacement.epoch == epoch) replacement.epoch = e;
+        epoch = e;
+        emit EpochBumped(e, msg.sender);
         address[] memory list = tokens;
         if (list.length == 0) list = _trackedAssets;
         for (uint256 i = 0; i < list.length; i++) {
@@ -569,9 +572,9 @@ contract EPKVault is EPKVaultLayout, Initializable, UUPSUpgradeable, IVersionedV
     /// @dev Removing or replacing a guardian is shielded: that guardian cannot cancel it and a panic does
     ///      not invalidate it, so a single rogue guardian cannot freeze the vault forever. Only one such change
     ///      per guardian may be pending (2.4.1): cancel it before scheduling another. Replacing the
-    ///      recovery key is shielded from the recovery key (so a stolen one cannot freeze the vault) and
-    ///      takes 3 × delay — longer than `recoverAdmin` — so an honest recovery key still wins against a
-    ///      compromised admin; guardians and a panic can stop it.
+    ///      recovery key is shielded from the recovery key (so a stolen one cannot freeze the vault, neither with
+    ///      `cancel` nor with `evacuate`) and takes 3 × delay — longer than `recoverAdmin` — so an honest recovery
+    ///      key that acts within one delay still wins against a compromised admin; guardians and a panic can stop it.
     function schedule(bytes calldata data, bytes32 salt) external onlyAdmin returns (bytes32 id) {
         if (data.length < 4) revert BadOperation();
         bytes4 sel = bytes4(data[:4]);
@@ -587,9 +590,9 @@ contract EPKVault is EPKVaultLayout, Initializable, UUPSUpgradeable, IVersionedV
             if ((second == 0 || sel == this.replaceGuardian.selector) && isGuardian[g]) shielded = g;
         } else if (sel == this.setRecovery.selector) {
             shielded = recovery;
-            wait = delay * 3;
+            wait *= 3;
         } else if (sel == IEPKVaultEmergency.setColdWallet.selector) {
-            wait = delay * 3;
+            wait *= 3;
             if (wait < UPGRADE_DELAY_FLOOR && !EPKChains.isTestChain()) wait = UPGRADE_DELAY_FLOOR;
         }
         // guardian changes survive a panic; a recovery change does not (wait != delay)
@@ -599,7 +602,7 @@ contract EPKVault is EPKVaultLayout, Initializable, UUPSUpgradeable, IVersionedV
     /// @notice Recovery key: replace a lost or compromised admin. Takes twice the normal delay,
     ///         survives panic, cannot be cancelled by the admin; any guardian can still veto it. One at a time.
     function recoverAdmin(address newAdmin, bytes32 salt) external returns (bytes32 id) {
-        if (msg.sender != recovery || recovery == address(0)) revert NotRecovery();
+        if (msg.sender != recovery) revert NotRecovery(); // no recovery key = address(0), which never sends
         id = _schedule(abi.encodeCall(this.setAdmin, (newAdmin)), salt, delay * 2, true, true, address(0));
     }
 
@@ -677,9 +680,7 @@ contract EPKVault is EPKVaultLayout, Initializable, UUPSUpgradeable, IVersionedV
     ///         The recovery key's veto matters when the admin is compromised and a guardian is absent;
     ///         it cannot veto its own replacement.
     function cancel(bytes32 id) external {
-        if (msg.sender != admin && !isGuardian[msg.sender] && (msg.sender != recovery || recovery == address(0))) {
-            revert NotAdminOrGuardian();
-        }
+        if (msg.sender != admin && !isGuardian[msg.sender] && msg.sender != recovery) revert NotAdminOrGuardian();
         Operation memory op = operations[id];
         if (!_exists(op)) revert UnknownOperation();
         if (msg.sender == op.shielded || (msg.sender == admin && op.adminCannotCancel)) revert CannotCancel();
@@ -1531,8 +1532,8 @@ contract EPKVault is EPKVaultLayout, Initializable, UUPSUpgradeable, IVersionedV
         if (_exists(existing) && _isLive(existing) && !(adminCannotCancel && !existing.adminCannotCancel)) {
             revert OperationExists();
         }
-        if (epochExempt) {
-            // a panic ends everything else at once; of these there is never more than one per guardian
+        if (epochExempt || shielded != address(0)) {
+            // a panic ends everything else at once; of those that survive it there is never more than one per key
             Operation storage previous = operations[exemptOperation[shielded]];
             if (previous.epochExempt && block.timestamp <= uint256(previous.readyAt) + GRACE_PERIOD) revert OperationExists();
             exemptOperation[shielded] = id;

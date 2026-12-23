@@ -45,9 +45,11 @@ contract EPKRegistry is IEPKRegistry {
     uint64 public latestVersion;
     address public latestRelease;
     mapping(address => Release) public releases;
-    /// @notice The release that holds a version number. A revoked release gives its number back, so a junk
-    ///         listing (a stolen owner key) cannot use up the numbers an honest fix needs.
+    /// @notice The release that holds a version number. One revoked inside its public window gives the number back, so
+    ///         a junk listing (a stolen owner key) cannot use up the numbers an honest fix needs. A number that a vault
+    ///         may be running is never given to other code.
     mapping(uint64 => address) public releaseOf;
+    address[] private _all;
     /// @notice Releases the security council fast-tracked as urgent fixes: from vault release 2.4.0 a vault
     ///         installs them after its own timelock (1 hour minimum on mainnets) instead of the 2-day upgrade wait.
     mapping(address => bool) public override isUrgent;
@@ -108,6 +110,8 @@ contract EPKRegistry is IEPKRegistry {
         return EPKChains.isTestChain() ? TEST_APPROVAL_DELAY : APPROVAL_DELAY;
     }
 
+    // slither-disable-start timestamp
+    // timestamp: was the 7-day window over? A few seconds of validator skew are irrelevant.
     /// @notice Blocks future opt-ins to a release (vaults already running it are not touched). The owner
     ///         or the security council may revoke, e.g. a release proposed with a stolen owner key.
     function revokeRelease(address implementation) external {
@@ -119,6 +123,7 @@ contract EPKRegistry is IEPKRegistry {
         r.revoked = true;
         emit ReleaseRevoked(implementation, r.version);
     }
+    // slither-disable-end timestamp
 
     // slither-disable-start timestamp
     // timestamp: the release window is 7 days; a few seconds of validator skew are irrelevant.
@@ -188,26 +193,35 @@ contract EPKRegistry is IEPKRegistry {
         } catch {
             revert NotAVault(implementation);
         }
-        if (!genesis) {
-            if (version <= genesisVersion) revert VersionTooOld(genesisVersion, version);
-            if (version > latestVersion && version - latestVersion > MAX_VERSION_STEP) {
-                revert VersionStepTooLarge(latestVersion, version);
-            }
-            address holder = releaseOf[version];
-            if (holder != address(0) && !releases[holder].revoked) revert VersionTaken(version, holder);
-        } else if (version == 0) {
-            revert NotAVault(implementation);
-        }
+        if (version == 0) revert NotAVault(implementation);
+        if (!genesis) _requireFreeVersion(version);
 
         bytes32 codehash = implementation.codehash;
         releases[implementation] =
             Release({version: version, activeAt: activeAt, revoked: false, codehash: codehash});
         releaseOf[version] = implementation;
+        _all.push(implementation);
         if (version >= latestVersion) {
             latestVersion = version;
             latestRelease = implementation;
         }
         emit ReleaseProposed(implementation, version, activeAt, codehash);
+    }
+
+    /// @notice Every release ever listed, oldest first: check `isApproved` and `versionOf` for each.
+    function allReleases() external view returns (address[] memory) {
+        return _all;
+    }
+
+    /// @dev Newer than the first release, not absurdly far ahead, and not taken by a release that ever was usable or
+    ///      still may be.
+    function _requireFreeVersion(uint64 version) internal view {
+        if (version <= genesisVersion) revert VersionTooOld(genesisVersion, version);
+        if (version > latestVersion && version - latestVersion > MAX_VERSION_STEP) {
+            revert VersionStepTooLarge(latestVersion, version);
+        }
+        address holder = releaseOf[version];
+        if (holder != address(0) && releases[holder].activeAt != NEVER) revert VersionTaken(version, holder);
     }
     // slither-disable-end timestamp
 }

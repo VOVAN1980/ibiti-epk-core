@@ -276,6 +276,11 @@ contract ThreatFeedCompositeTest is GuardBase {
         vm.expectRevert(RejectAllValidator.Rejected.selector);
         c.validate(0, address(0), address(0), address(usdt), 0, "");
         c.afterBatch(0); // legacy children are skipped after the batch
+
+        // a validator that has disappeared refuses everything: a call to an address without code "succeeds"
+        vm.etch(kids[1], "");
+        vm.expectRevert();
+        c.validate(0, address(0), address(0), address(usdt), 0, "");
     }
 
     /// A legacy validator that counts per caller would count every vault, and every stranger, as one. It is refused.

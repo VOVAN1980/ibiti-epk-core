@@ -33,10 +33,12 @@ The council names the release the patch builds on, its **base**. A **patch** has
 
 - **The base has been reviewed itself.** It must have been through its own public window (or been fast-tracked). Otherwise a new minor release still in its window (2.5.0) could reach vaults at once inside "its" patch (2.5.1). A release revoked inside its window never counts as reviewed.
 - **The base may have been revoked since**, for example because of the very flaw the patch fixes. So the order of revoking and fixing does not matter.
-- **Another release is never in the way.** Releases are listed by number, not in order of arrival: while 2.5.0 waits in its public week, an urgent 2.4.x can be listed and flagged. A revoked release gives its number back, so junk listed with a stolen key uses up nothing.
+- **Another release is never in the way.** Releases are listed by number, not in order of arrival: while 2.5.0 waits in its public week, an urgent 2.4.x can be listed and flagged. A release revoked inside its public window gives its number back, so junk listed with a stolen key uses up no numbers. A release that was usable keeps its number for good, also after it is revoked: a vault may be running it, and could never move to other code with the same number. `latestRelease` is simply the highest number listed and may name revoked junk; `allReleases` lists everything, and the SDK looks there for the newest usable one.
 - **The council is never the registry owner**, neither at creation nor after a transfer of ownership (`CouncilIsOwner`). One address in both roles could list code and flag it urgent alone.
 
-**When a patch turns out to be bad**, revoke **every** release that contains the bad code, one by one: revocation is per release. Then list the correction and flag it, on the bad patch or on the release before it.
+**When a patch turns out to be bad**, revoke **every** release that contains the bad code, one by one: revocation is per release. Then list the correction under the next number and flag it, on the bad patch or on the release before it.
+
+**Before a fix is flagged**, revoke every waiting release with a higher number that lacks the fix. A vault only ever moves to a higher number, so after the urgent 2.4.x it could otherwise move on to a 2.5.0 that was built before the flaw was known. The registry cannot see this; it is a step of every urgent release.
 
 These rules live in the registry, and a vault keeps the registry it was created with. Registries deployed on the test networks with releases 2.4.0 and 2.4.1 have older rules: there the base is always the release listed just before, and it must not be revoked, so a waiting or revoked release does close the urgent path.
 

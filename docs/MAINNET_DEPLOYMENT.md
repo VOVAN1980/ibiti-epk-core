@@ -52,7 +52,7 @@ forge script scripts/v2/DeployMainnet.s.sol:DeployMainnet --rpc-url $MAINNET_RPC
 
 It deploys the vault implementation (its constructor deploys the emergency module), the registry with that
 implementation as its first release, and the public factory; then it checks versions, roles and the 7-day release
-window. When every transaction is mined, write the record. It reads the three contracts from the chain and sends nothing:
+window. When every transaction is mined, write the record. It reads the contracts from the chain, compares the code of all four with this build, and sends nothing:
 
 ```bash
 forge script scripts/v2/DeployMainnet.s.sol:DeployMainnet --sig "record(address,address,address)" <implementation> <registry> <factory> --rpc-url $MAINNET_RPC
@@ -60,7 +60,7 @@ forge script scripts/v2/DeployMainnet.s.sol:DeployMainnet --sig "record(address,
 
 ## After
 
-1. Verify the source on the explorer; compare the deployed code with the record.
+1. Verify the source on the explorer (`record` has already compared the deployed code with this build).
 2. Create IBITI Labs' own vault first, with small funds, and run it for a while: payments, a session, a cancelled
    change, `panic`, recovery, an evacuation.
 3. Add the addresses to the SDK (`sdk/src/v2/networks.ts`) and publish the package.

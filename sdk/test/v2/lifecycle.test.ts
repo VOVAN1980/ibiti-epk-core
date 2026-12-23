@@ -50,7 +50,7 @@ test("a vault's whole life through the SDK", { skip, timeout: 120_000 }, async (
 
 // ---- the vault check must never turn a failed read into a statement (a mock node, no network)
 
-import { zeroAddress, type Hex } from "viem";
+import { ContractFunctionZeroDataError, zeroAddress, type Hex } from "viem";
 import { getPendingOperations, getVaultHealth } from "../../src/v2/index.js";
 
 const A = (n: number) => `0x${n.toString(16).padStart(40, "0")}` as Hex;
@@ -62,7 +62,7 @@ function mock(over: Record<string, unknown> = {}, logs: (from: bigint, to: bigin
     admin: A(1), recovery: A(2), sessionManager: zeroAddress, coSigner: A(5), coldWallet: A(6), evacuator: zeroAddress, isGuardian: false,
     policies: [A(5), true, 0, 2n, 0n, zeroAddress, 0n, 0], // signed by the co-signer, but ended by a panic (epoch 2)
     isApproved: true, versionOf: 20_401n, latestVersion: 20_401n, latestRelease: IMPL,
-    releaseOf: zeroAddress, isUrgent: false, isDestination: false, ...over,
+    releaseOf: zeroAddress, isUrgent: false, isDestination: false, envelopeGuard: zeroAddress, allReleases: [IMPL], ...over,
   };
   const answer = async (a: { functionName: string; args?: readonly unknown[] }) => {
     const x = vault[a.functionName];
@@ -94,6 +94,9 @@ test("the vault check says nothing it has not read", async () => {
   assert.equal(urgent?.level, "danger");
   assert.match(urgent!.text, /2\.4\.3 is ready to install and is an URGENT/);
   assert.equal((await finding(mock({ ...listed, isApproved: (x: Hex) => x === IMPL }), "release"))?.level, "info");
+  // junk with a high number, revoked long ago, does not hide the newest usable release
+  const junk = { latestVersion: 30_401n, latestRelease: A(9), allReleases: [IMPL, A(9), A(7)], isApproved: (x: Hex) => x !== A(9), versionOf: (x: Hex) => (x === A(7) ? 20_500n : 20_401n) };
+  assert.match((await finding(mock(junk), "release"))!.text, /2\.5\.0 is ready to install/);
   // registries of 2.4.1 and before have no releaseOf
   assert.equal((await finding(mock({ releaseOf: new Error("no such function") }), "release"))?.level, "ok");
   assert.match((await finding(mock({ versionOf: 0n, isApproved: false }), "release"))!.text, /not listed/);
@@ -107,6 +110,33 @@ test("a router among the payees is reported", async () => {
   assert.equal(f?.level, "danger");
   assert.ok(f!.text.includes(router) && !f!.text.includes(A(0x78)));
   assert.equal(await finding(mock(), "router-destination"), undefined);
+});
+
+test("an upgraded vault that keeps its old guard is reported", async () => {
+  const COMPOSITE = A(0x91), DEX = A(0x92), OTHER = A(0x93);
+  const none = new ContractFunctionZeroDataError({ functionName: "x" });
+  const guards = (dexRules: unknown, over = {}) => {
+    const answers: Record<string, Record<string, unknown>> = {
+      [COMPOSITE]: { children: [[DEX, OTHER], [false, true]], maxSlippageBps: none, RULES: 2n },
+      [DEX]: { children: none, maxSlippageBps: 100n, RULES: dexRules },
+      [OTHER]: { children: none, maxSlippageBps: none, RULES: none },
+      ...over,
+    };
+    const client = mock({ policies: [A(1), true, 0, 3n, 0n, COMPOSITE, 0n, 0] }) as unknown as { readContract: (a: { address: Hex; functionName: string }) => Promise<unknown> };
+    const vault = client.readContract;
+    client.readContract = async (a) => {
+      if (!answers[a.address]) return vault(a);
+      const x = answers[a.address]![a.functionName];
+      if (x instanceof Error) throw x;
+      return x;
+    };
+    return client as never;
+  };
+  const old = await finding(guards(none), "old-guard");
+  assert.equal(old?.level, "danger");
+  assert.ok(old!.text.includes(DEX) && !old!.text.includes(COMPOSITE) && !old!.text.includes(OTHER));
+  assert.equal(await finding(guards(2n), "old-guard"), undefined);
+  await assert.rejects(getVaultHealth(guards(new Error("429")), VAULT), /429/); // not "no old guard"
 });
 
 test("pending changes: missing history is an error, a rate limit is only a pause", async () => {

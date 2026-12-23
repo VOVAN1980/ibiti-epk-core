@@ -4,7 +4,7 @@ pragma solidity ^0.8.24;
 import "forge-std/Script.sol";
 import "forge-std/console2.sol";
 
-import {EPKVault} from "../../contracts/v2/EPKVault.sol";
+import {EPKVault, EPKVaultEmergency} from "../../contracts/v2/EPKVault.sol";
 import {EPKVaultFactory} from "../../contracts/v2/EPKVaultFactory.sol";
 import {EPKRegistry} from "../../contracts/v2/EPKRegistry.sol";
 
@@ -117,16 +117,46 @@ contract DeployMainnet is Script {
         d.factory = new EPKVaultFactory(address(d.implementation), address(d.registry));
     }
 
-    /// @notice What was deployed is what was meant, on production delays.
-    function verify(Deployed memory d, address owner, address council) public view {
+    /// @dev The code a fresh copy of the vault would have at the address `impl`: its only immutables are its own
+    ///      address and that of the emergency module it creates.
+    function _codeAt(address impl) internal returns (bytes32) {
+        address fresh = address(new EPKVault());
+        bytes memory code = fresh.code;
+        address[2] memory from = [fresh, vm.computeCreateAddress(fresh, 1)];
+        address[2] memory to = [impl, vm.computeCreateAddress(impl, 1)];
+        for (uint256 i = 0; i + 20 <= code.length; i++) {
+            for (uint256 k = 0; k < 2; k++) {
+                bytes20 a = bytes20(from[k]);
+                uint256 j = 0;
+                while (j < 20 && code[i + j] == a[j]) j++;
+                if (j != 20) continue;
+                for (j = 0; j < 20; j++) code[i + j] = bytes20(to[k])[j];
+                break;
+            }
+        }
+        return keccak256(code);
+    }
+
+    /// @notice What was deployed is what was meant: the code of all four contracts, the roles, production delays.
+    ///         The code is compared with fresh copies made in this simulation; nothing is sent.
+    function verify(Deployed memory d, address owner, address council) public {
         address impl = address(d.implementation);
+        require(impl.codehash == _codeAt(impl), "the vault is not this code");
+        require(
+            vm.computeCreateAddress(impl, 1).codehash == address(new EPKVaultEmergency()).codehash, "the module is not this code"
+        );
+        require(
+            address(d.registry).codehash == address(new EPKRegistry(owner, impl, council)).codehash, "the registry is not this code"
+        );
+        require(
+            address(d.factory).codehash == address(new EPKVaultFactory(impl, address(d.registry))).codehash, "the factory is not this code"
+        );
         require(d.implementation.vaultVersion() == 20_401, "version");
         require(d.registry.owner() == owner && d.registry.council() == council, "registry roles");
         require(d.registry.pendingOwner() == address(0), "pending owner");
         require(d.registry.isApproved(impl) && d.registry.latestRelease() == impl, "genesis release");
         require(d.registry.approvalDelay() == 7 days, "not the production release window");
         require(d.factory.implementation() == impl && d.factory.registry() == address(d.registry), "factory");
-        require(vm.computeCreateAddress(impl, 1).code.length > 0, "emergency module");
     }
 
     function _same(string memory j, string memory name, bytes32 compiled) internal pure {

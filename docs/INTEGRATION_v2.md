@@ -158,8 +158,14 @@ const plan = await planGuardedSwap({ publicClient, guard: dex, router, vault, pa
 ```
 
 **Never put a router on the list of destinations.** Anything that lies in a router can be taken by anyone, so a key that may
-only pay could send tokens there for a thief to collect. `addSpender` lets the router take tokens through an approval, and
-nothing else. `getVaultHealth` warns about a known router among the destinations.
+only pay could send tokens there for a thief to collect. `addSpender` lets the router take tokens through an approval, or
+native coin with a call, and never a plain transfer. `getVaultHealth` warns about a known router among the destinations.
+
+**A vault that comes from an older release** keeps its lists and its guards; upgrading the code changes neither. Afterwards:
+
+1. `addSpender` for every router (and for WBNB / WETH if you wrap), then `removeDestination` for them.
+2. Deploy a new DexGuard and CompositeGuard and switch the policies and envelopes to them: guards are immutable.
+3. Run `getVaultHealth` again: `router-destination` and `old-guard` must be gone.
 
 What DexGuard blocks and what it does not cover: [`GUARDS_v2.md`](GUARDS_v2.md). Live proof:
 [`TESTNET_GUARDS.md`](TESTNET_GUARDS.md).

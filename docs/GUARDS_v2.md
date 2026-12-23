@@ -64,7 +64,7 @@ batch, and every swap that went through returned at least the fair value minus t
 
 Stated openly, so integrators can plan around it:
 
-- **MEV inside the allowed slippage.** Each trade can still lose up to `maxSlippageBps` of its value, and each hop of a chain again. A batch never buys back what it has sold (`BuysBackWhatItSold`): the vault charges the net outflow of a batch, so trades there and back would otherwise turn a whole daily limit into slippage. One way, a trade counts in full, so the loss per day stays near the slippage limit times the daily limit of each asset sold.
+- **MEV inside the allowed slippage.** Each trade can still lose up to `maxSlippageBps` of its value, and each hop of a chain again. A batch never buys back what it has sold (`BuysBackWhatItSold`): the vault charges the net outflow of a batch, so trades there and back would otherwise turn a whole daily limit into slippage. One way, a trade counts in full, so the loss per day stays near the slippage limit times the daily limit of each asset sold, once for every hop. A chain (A → B → C in one batch) nets the asset in the middle out: it passes through B even where B's own limit or session budget is 0, and adds one more slippage.
 - **The oracle itself.** The guard trusts the configured Chainlink feeds within their staleness limit and
   price bounds. A wrong feed inside those bounds is not detected.
 - **Unsupported trading venues are refused, not inspected:** Universal Router command streams,
@@ -87,8 +87,12 @@ Stated openly, so integrators can plan around it:
 - **Validators with `validate` only**: the vault also calls `afterBatch` on a policy's
   validator, so such a validator makes every batch revert. Wrap it in a CompositeGuard with `legacy = true`. There it is
   called read-only: one that keeps state of its own is refused, because behind a composite it cannot tell vaults apart.
-- **Older DexGuard deployments** (such as `0x5A00…4209`) predate the 2026-11-08 fixes (rows 15–17): deploy a
-  fresh guard (`deployDexGuard` in the SDK) for any new setup. The current demos use guards with these fixes.
+- **A guard is not upgraded with the vault.** Guards are immutable, and a policy or envelope keeps the one it was given. A
+  DexGuard or CompositeGuard without `RULES() >= 2` lets a batch buy back what it has sold and calls legacy validators with
+  write access. After upgrading an older vault, deploy both again (`deployDexGuard`, `deployCompositeGuard` in the SDK) and
+  switch to them through the timelock; `getVaultHealth` reports `old-guard` until then.
+- **Wrapping** native coin is accepted as `deposit()` on the wrapped token, which is then a *spender* of the vault, or as a
+  plain transfer to it, which needs it as a *destination*. Prefer `deposit()`: tokens a payments key sends to WBNB are lost.
 - **`wrappedNative = address(0)`** refuses native swaps, and with them the rules for wrapping: tokens sent to WBNB / WETH are
   then not refused. Leave that contract off the vault's lists.
 - **Immutable configuration**: a mistake in a guard's settings means deploying a new guard and switching

@@ -117,7 +117,8 @@ export class EPKEmergency {
 
   /**
    * Send the vault's whole balance of `tokens` (default: every tracked asset) to the owner's cold wallet, and
-   * pause it; pending changes end, as with `panic`, unless the vault was paused already. The address was registered in advance (`vaultActions.setColdWallet`); nobody can choose another.
+   * pause it; pending changes end, as with `panic` (only a replacement of the recovery key goes on, unless the admin
+   * evacuates). The address was registered in advance (`vaultActions.setColdWallet`); nobody can choose another.
    * If one token refuses to move, everything reverts: evacuate the others by naming them.
    */
   evacuate(tokens: readonly Address[] = []): Promise<Hex> {

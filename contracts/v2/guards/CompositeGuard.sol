@@ -19,6 +19,8 @@ import {IEPKGuard} from "./IEPKGuard.sol";
 ///         so per-batch guard state can only ever be written for the vault that is actually executing.
 contract CompositeGuard is IEPKGuard {
     uint256 public constant MAX_CHILDREN = 8;
+    /// @notice Raised when a rule of this guard changes. Guards are immutable: a vault upgrade does not replace them.
+    uint256 public constant RULES = 2;
 
     address[] private _children;
     bool[] private _legacy;
@@ -91,11 +93,11 @@ contract CompositeGuard is IEPKGuard {
         uint256 n = _children.length;
         for (uint256 i = 0; i < n; i++) {
             if (_legacy[i]) {
-                // slither-disable-next-line low-level-calls
-                (bool ok, bytes memory ret) = _children[i].staticcall(
-                    abi.encodeCall(IPolicyValidator.validate, (policyId, signer, agent, target, value, data))
+                // reverts too when the validator has no code any more
+                // slither-disable-next-line unused-return
+                Address.functionStaticCall(
+                    _children[i], abi.encodeCall(IPolicyValidator.validate, (policyId, signer, agent, target, value, data))
                 );
-                Address.verifyCallResult(ok, ret);
             } else {
                 IEPKGuard(_children[i]).validateFor(vault, policyId, signer, agent, target, value, data);
             }

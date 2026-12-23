@@ -27,7 +27,7 @@ Verified locally on 2026-11-07: `0 result(s) found` for `contracts/v2/`; the ful
 (including all v2 fuzz and invariant tests) passed after the changes. Re-run on 2026-11-08 after the fifth review
 (guard fixes): 0 results.
 
-**Current state (2026-12-23, release 2.4.1): 32 results, all explained in §2e–§2g and listed in
+**Current state (2026-12-23, after our own audit): 33 results, all explained in §2e–§2h and listed in
 [`slither-baseline.json`](slither-baseline.json).** They come from the emergency module (`EPKVaultEmergency`), which shares the
 vault's storage layout and is reached only through the vault; none needs a change in the code.
 
@@ -189,7 +189,17 @@ Local run on the final contracts: `32 result(s) found` (35 contracts, 102 detect
 |---|---|---|---|
 | `unused-state` | 1 | `EPKVaultLayout.exemptOperation` in `EPKVaultEmergency` | Kept on purpose, like `operations` in §2e: the module mirrors the vault's storage; only the vault itself uses this slot |
 
-All 32 are listed in [`slither-baseline.json`](slither-baseline.json), by detector, contract and function.
+At that point all 32 were listed in [`slither-baseline.json`](slither-baseline.json), by detector, contract and function.
+
+## 2h. After our own audit (2026-12-23)
+
+The first run on the fixed contracts gave four new results. Three were fixed in the code: `CompositeGuard._validate` uses what
+`Address.verifyCallResult` returns, `EPKRegistry._list` was split (`_requireFreeVersion`), and the comparison with the 7-day
+window in `revokeRelease` is marked inline like its neighbours. One stays:
+
+| Detector | Count | Where | Handling |
+|---|---|---|---|
+| `uninitialized-state` | 1 | `EPKVaultLayout.spenders` as used by `EPKVault._checkCall` and `_checkTokenCall` | False positive, same reason as §2e: it is written only by the emergency module (`setSpender`), through the vault's `delegatecall`, on the vault's own storage (`test_aSpenderIsApprovedAndCalled`) |
 
 ## 3. How to reproduce
 
