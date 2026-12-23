@@ -25,6 +25,8 @@ interface IMultisig {
 ///           is an account with a key of its own (EIP-7702), has a module that could act without signatures, or a
 ///           guard that could block it. That each is a genuine Safe is checked by hand before (see the document);
 ///         - the operator typed the confirmation phrase.
+///         NEVER continue a run with --resume: Foundry then sends the transactions it has stored, also those of a
+///         rehearsal, without running this script, so without any of these checks. Start again instead.
 ///         No private key is read: sign with a hardware wallet or a keystore (--ledger / --account).
 ///
 ///         Rehearsal, sends nothing (a fork of the live chain):
@@ -50,9 +52,13 @@ contract DeployMainnet is Script {
     error SameAddress(address account);
     error HasModules(string role, address module);
     error HasGuard(string role, address guard);
+    error HandlerIsTheRegistry(address account);
 
     /// @dev Where a Safe keeps its transaction guard.
     bytes32 internal constant GUARD_SLOT = keccak256("guard_manager.guard.address");
+    /// @dev Where a Safe keeps its fallback handler: whoever calls the Safe with an unknown function reaches it, in the
+    ///      Safe's name and without a signature.
+    bytes32 internal constant HANDLER_SLOT = keccak256("fallback_manager.handler.address");
 
     function run() external returns (Deployed memory d) {
         address owner = vm.envAddress("EPK_OWNER");
@@ -73,6 +79,8 @@ contract DeployMainnet is Script {
         require(e.implementation == d.implementation && e.registry == d.registry && e.factory == d.factory, "addresses");
         verify(d, owner, council);
 
+        console2.log("registry owner (lists releases)", owner);
+        console2.log("security council (flags a patch as urgent)", council);
         console2.log("EPKVault", d.implementation.vaultVersion(), address(d.implementation));
         console2.log("registry", address(d.registry));
         console2.log("factory", address(d.factory));
@@ -124,8 +132,8 @@ contract DeployMainnet is Script {
                 if (a[i] == b[k]) shared++;
             }
         }
-        // people who sit in both must not be able to list code AND flag it urgent on their own
-        if (shared >= ownerNeeds && shared >= councilNeeds) revert SameSigners(shared);
+        // enough people for one role must never include enough people for the other: they could list code AND flag it urgent
+        if (shared >= ownerNeeds || shared >= councilNeeds) revert SameSigners(shared);
     }
 
     function deploy(address owner, address council) public returns (Deployed memory d) {
@@ -158,6 +166,11 @@ contract DeployMainnet is Script {
     ///         The code is compared with fresh copies made in this simulation; nothing is sent.
     function verify(Deployed memory d, address owner, address council) public {
         address impl = address(d.implementation);
+        // a Safe whose fallback handler is the registry would let any stranger act as registry owner or council
+        address[2] memory safes = [owner, council];
+        for (uint256 i = 0; i < 2; i++) {
+            if (uint256(vm.load(safes[i], HANDLER_SLOT)) == uint160(address(d.registry))) revert HandlerIsTheRegistry(safes[i]);
+        }
         require(impl.codehash == _codeAt(impl), "the vault is not this code");
         require(
             vm.computeCreateAddress(impl, 1).codehash == address(new EPKVaultEmergency()).codehash, "the module is not this code"

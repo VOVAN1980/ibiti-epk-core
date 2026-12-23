@@ -157,6 +157,17 @@ contract DeployMainnetTest is Test {
         script.check(owner, council);
     }
 
+    /// Whoever calls a Safe with an unknown function reaches its fallback handler in the Safe's name.
+    function test_aSafeWhoseHandlerIsTheRegistryIsRefused() public {
+        DeployMainnet.Deployed memory d = script.deploy(owner, council);
+        bytes32 slot = keccak256("fallback_manager.handler.address");
+        vm.store(council, slot, bytes32(uint256(uint160(makeAddr("another handler")))));
+        script.verify(d, owner, council);
+        vm.store(council, slot, bytes32(uint256(uint160(address(d.registry)))));
+        vm.expectRevert(abi.encodeWithSelector(DeployMainnet.HandlerIsTheRegistry.selector, council));
+        script.verify(d, owner, council);
+    }
+
     /// An ordinary account may borrow a Safe's code (EIP-7702); its own key still acts alone.
     function test_anAccountWithBorrowedCodeIsNoMultisig() public {
         address person = makeAddr("person");
@@ -191,5 +202,9 @@ contract DeployMainnetTest is Test {
         vm.expectRevert(abi.encodeWithSelector(DeployMainnet.SameSigners.selector, 2));
         script.check(owner, samePeople);
         script.check(owner, _safe(2, 3, 3)); // one shared person is not enough for either
+        // owner 2 of {1,2,3}, council 3 of {2,3,4,5}: three people of the council would include two of the owner
+        address bigger = _safe(3, 2, 4);
+        vm.expectRevert(abi.encodeWithSelector(DeployMainnet.SameSigners.selector, 2));
+        script.check(owner, bigger);
     }
 }

@@ -145,14 +145,19 @@ export class EPKUpgrader {
     if (release.version <= currentVersion) return { ...base, state: "done" };
     if (release.revoked) return { ...base, state: "revoked" };
 
-    const [op, epoch] = await Promise.all([
+    let [op, epoch] = await Promise.all([
       readOperation(this.publicClient, this.vault, operationId),
       this.publicClient.readContract({ address: this.vault, abi: epkVaultAbi, functionName: "epoch" }) as Promise<bigint>,
     ]);
     if (!op) {
       const event = epkVaultAbi.find((x) => x.type === "event" && x.name === "OperationScheduled");
       const logs = await this.publicClient.getLogs({ address: this.vault, event: event as never, args: { id: operationId } as never, fromBlock, toBlock: "latest" });
-      return { ...base, state: logs.length ? "cancelled" : "not-scheduled" };
+      const last = (logs.at(-1) as { blockNumber: bigint } | undefined)?.blockNumber;
+      if (last === undefined) return { ...base, state: "not-scheduled" };
+      // scheduled a moment ago, and the machine that was asked first did not know it yet? Ask at a block that has it
+      const newest = await this.publicClient.getBlockNumber({ cacheTime: 0 });
+      op = await readOperation(this.publicClient, this.vault, operationId, newest > last ? newest : last);
+      if (!op) return { ...base, state: "cancelled" };
     }
     const readyAt = op.readyAt;
     // an upgrade is an ordinary change: a panic or another upgrade ends it

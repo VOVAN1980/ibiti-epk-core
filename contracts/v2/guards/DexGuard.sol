@@ -31,14 +31,16 @@ interface IERC20Decimals {
 ///         - plain token transfers, allowance resets and native transfers pass (the vault itself checks
 ///           their recipients and limits) — except token transfers TO a router or to the wrapped native
 ///           token: anyone can sweep a router's balance, and tokens sent to WBNB / WETH are lost;
+///         - `deposit()` on the wrapped native token passes (wrapping, booked like a trade);
 ///         - everything else is rejected: unknown functions, multicall, fee-on-transfer variants,
 ///           liquidity functions, other contracts.
 ///
 ///         On vaults from 2.1.0 the guard also checks the REAL result after the batch: every asset a swap
 ///         touched must end with at least the guaranteed net change (minimum outputs in, maximum inputs
-///         out). A router or token that delivers less than promised fails the whole batch.
+///         out), or the whole batch fails. In a chain of swaps, what a later exact-output swap did not spend of its
+///         maximum can make up for a router or token that delivered less than promised: the net change still holds.
 ///
-///         A batch never buys back what it has sold (native coin and its wrapped token count as one). The vault
+///         On those vaults a batch never buys back what it has sold (native coin and its wrapped token count as one). The vault
 ///         charges a batch's NET outflow, so trades there and back would cost the daily limit only their loss,
 ///         and a stolen key could turn the whole limit into slippage. One way, a trade is charged in full.
 ///

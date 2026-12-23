@@ -6,7 +6,11 @@
 # Exit code 0 = everything is as recorded, 1 = something is not (or could not be read). Calls that would send something are
 # only simulated (eth_call), and the custom error they revert with is named.
 net=$1
-if [ "$net" = opbnb ]; then R=https://opbnb-testnet-rpc.bnbchain.org; F=deployments/opbnb-testnet/epk-release.json; else net=bsc; R=https://data-seed-prebsc-1-s1.bnbchain.org:8545; F=deployments/bsc-testnet/epk-release.json; fi
+case "$net" in
+  bsc) R=https://data-seed-prebsc-1-s1.bnbchain.org:8545; F=deployments/bsc-testnet/epk-release.json ;;
+  opbnb) R=https://opbnb-testnet-rpc.bnbchain.org; F=deployments/opbnb-testnet/epk-release.json ;;
+  *) echo "usage: bash scripts/v2/check_release.sh bsc|opbnb"; exit 1 ;;
+esac
 j() { python -c "import json; print(json.load(open('$F')).get('$1', ''))" | tr -d '\r'; }
 IMPL=$(j implementation); OLD=$(j registry); OLDER=$(j olderRegistry); PLAIN=$(j registryWithoutCouncil); NEW=$(j councilRegistry); C=$(j council); FAC=$(j factory); V=$(j upgradeVault); TOK=$(j token)
 STRANGER=0x000000000000000000000000000000000000dEaD
@@ -46,6 +50,7 @@ is "transferOwnership(council) from the owner reverts" "$(error_of --from $OWNER
 echo "-- public factory $FAC"
 is "implementation()" "$(get $FAC 'implementation()(address)')" $IMPL
 is "registry()" "$(get $FAC 'registry()(address)')" $NEW
+[ -n "$OLD" ] || { echo "BAD  the record names no registry in which the council fast-tracked this release"; bad=1; }
 for X in $OLD $OLDER; do
   echo "-- a registry of vaults created before $X: here the council fast-tracked this release"
   is "council()" "$(get $X 'council()(address)')" $C

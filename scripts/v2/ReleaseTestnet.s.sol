@@ -28,9 +28,12 @@ interface IRegistryBefore {
 ///         5. `finish()` checks that the vault runs the release with the same funds, then deploys the registry and
 ///            the public factory for new vaults: the registry's rules may have changed with the release, and a
 ///            vault keeps the registry it was created with.
-///         Records: deployments/<network>/epk-upgrade-vault.json and epk-release.json, written only when something is
-///         really sent. Before `prepare()` the epk-upgrade-vault.json of the release before moves to that release's
-///         archive; after `finish()` the new registry and factory go into epk-v2.json by hand. Test networks only.
+///         Records: deployments/<network>/epk-upgrade-vault.json and epk-release.json. A rehearsal writes none, but with
+///         --broadcast they are written before the first transaction leaves. If nothing was sent, put the old record back
+///         (git) or delete it. If a step stops half way, never repeat it, the registries take each number only once:
+///         continue it with --resume and the wallet of that step. Before `prepare()` the epk-upgrade-vault.json of the
+///         release before moves to that release's archive; after `finish()` version, implementation, codehash,
+///         emergencyModule, registry and factory go into epk-v2.json by hand. Test networks only.
 ///         For release 2.4.2. The release after it needs changes here: the registry `finish()` deploys takes
 ///         `fastTrack(implementation, base)`, and then there is one more older registry to list the release in.
 ///   forge script scripts/v2/ReleaseTestnet.s.sol:ReleaseTestnet --sig "prepare()" --rpc-url $RPC --broadcast --slow
@@ -142,6 +145,7 @@ contract ReleaseTestnet is Script {
     function finish() external {
         string memory file = EPKDemoNetwork.file(RECORD);
         string memory j = vm.readFile(file);
+        require(!vm.keyExistsJson(j, ".councilRegistry"), "this release has its registry and factory already");
         address release = vm.parseJsonAddress(j, ".implementation");
         address council = vm.parseJsonAddress(j, ".council");
         EPKVault vault = EPKVault(payable(vm.parseJsonAddress(j, ".upgradeVault")));

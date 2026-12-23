@@ -63,7 +63,7 @@ Side effect: `EPKVault` bytecode went from 23,271 B to 21,329 B (margin to the 2
 
 - `(target, selector)` allowlisted for the policy (timelocked to add);
 - `value <= maxValuePerCall`;
-- the native asset is tracked and the target is an **allowlisted destination** (timelocked to add, instant to remove);
+- the native asset is tracked and the target is an **allowlisted destination** or, for a call with data, an **allowlisted spender** (both timelocked to add, instant to remove);
 - the whole batch is signed by the policy signer (EIP-712, bound to agent, nonce, deadline, vault, chain) and submitted by an allowed agent.
 
 Afterwards the real outflow is charged against the per-window limit.

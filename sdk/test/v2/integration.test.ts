@@ -14,6 +14,7 @@ import {
   threatFeedGuardAbi,
   compositeGuardAbi,
   epkErrorHelp,
+  epkErrorsAbi,
   explainEpkError,
   networks,
   epkRegistryAbi,
@@ -37,10 +38,9 @@ test("configuration actions encode exactly the vault's functions", () => {
 const NOT_BATCH = new Set([
   "ERC1967InvalidImplementation", "ERC1967NonPayable", "InvalidInitialization",
   "NotInitializing", "UUPSUnauthorizedCallContext", "UUPSUnsupportedProxiableUUID", "SafeCastOverflowedUintToInt",
-  "NotOwner", "NotOwnerOrBlocker", "NotBlocked", "NotReady", "NotScheduled", "TooMany", "BadChildren",
 ]);
 
-test("every error a vault batch can return has a plain explanation", () => {
+test("every error of the vault and the guards has a plain explanation, and every explanation an error", () => {
   const names = new Set(
     [...epkVaultAbi, ...dexGuardAbi, ...threatFeedGuardAbi, ...compositeGuardAbi]
       .filter((x) => x.type === "error")
@@ -49,6 +49,9 @@ test("every error a vault batch can return has a plain explanation", () => {
   );
   const missing = [...names].filter((n) => !epkErrorHelp[n]);
   assert.deepEqual(missing, []);
+  const known = new Set(epkErrorsAbi.map((x) => (x as { name: string }).name));
+  assert.deepEqual(Object.keys(epkErrorHelp).filter((n) => !known.has(n)), []); // also those of older registries
+  assert.match(explainEpkError(undefined), /no revert data/);
 });
 
 test("every error of the registry and the factory decodes and has a plain explanation", () => {

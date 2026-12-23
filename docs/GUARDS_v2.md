@@ -37,7 +37,7 @@ Each line is a test that sends the attack through a real `EPKVault` and expects 
 | 8 | Sign a swap now, hold it back, run it later | `BadDeadline` | `test_attack_farDeadline` |
 | 9 | One oversized trade | `AmountTooLarge` | `test_attack_tooLargeTrade` |
 | 10 | Trade on a stale, broken or out-of-bounds price | `StalePrice` / `BadPrice` | `test_attack_staleOrBrokenPrice` |
-| 11 | Router or token delivers less than promised (e.g. a transfer tax switched on) | `BalanceCheckFailed` (after the batch) | `test_attack_routerDeliversLess` |
+| 11 | Router or token delivers less than promised (e.g. a transfer tax switched on), so that an asset ends below its guaranteed net change | `BalanceCheckFailed` (after the batch) | `test_attack_routerDeliversLess` |
 | 12 | AI agent takes another path: a session without a guard calls a router | `GuardRequired` (vault) | `test_session_withoutGuardCannotSwap` |
 | 13 | Add, swap or remove a session guard without notice (e.g. a stolen admin key installing a guard that lets everything through) | `NotTimelocked` — every change waits in the timelock; guardians / Watchtower can cancel | `test_session_guardChangesAreTimelocked` |
 | 14 | Trade through a token or pay an address that turned out to be malicious | `BlockedAddress` (ThreatFeed) | `test_blockedTokenStopsSwaps`, `test_blockedRecipientStopsPayments` |
@@ -72,7 +72,7 @@ Stated openly, so integrators can plan around it:
   and rebasing tokens are not supported.
 - **Swapping and sending the swapped token in one batch** fails the after-batch check (it counts the net
   change). Do them in separate batches.
-- **Vaults on 2.0.x**: no after-batch check, and sessions cannot use guards — never give router calls to a
+- **Vaults on 2.0.x**: no after-batch check, no refusal of trades there and back in one batch, and sessions cannot use guards — never give router calls to a
   2.0.x session envelope (the timelock and the Watchtower stand in front of that change).
 - **Ordinary policies without a guard** can call whatever the admin allowlisted through the timelock.
   Always give a trading policy a guard.

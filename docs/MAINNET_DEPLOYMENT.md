@@ -17,21 +17,24 @@ So the registry owner and the council must be right on the first day. The script
   is also the council, at creation and in every later transfer;
 - each needs **at least two signatures** and has at least one signer more than it needs, so one stolen key does
   nothing and one lost key stops nothing (for example 2 of 3);
-- the people who sit in both cannot reach both thresholds on their own;
+- the people who sit in both cannot reach **either** threshold on their own: enough people for one role never include enough for the other;
 - neither has a module (a module acts without the owners' signatures) or a transaction guard (a guard can block every
   transaction for good, also the one that would remove it), and neither is an ordinary account that borrows a Safe's code
-  (EIP-7702: its own key still acts alone).
+  (EIP-7702: its own key still acts alone);
+- neither has the registry as its fallback handler: whoever calls a Safe with a function it does not know reaches that handler in
+  the Safe's name, without a signature.
 
 **What the script cannot prove**, so a person checks it before (see "Before"): that each address is a genuine Safe. Any contract
 can give the right answers, and whoever creates a Safe can hide a module in it that no list shows. Owners that are Safes
-themselves are not looked into either: use people's own addresses.
+themselves are not looked into either: use people's own addresses. And what the owners of a Safe change after `record` (a module, a
+guard, the fallback handler) nobody checks again.
 
 People change inside the multisigs (a Safe swaps its own signers), so neither address ever has to.
 
 ## Before
 
 1. The audit is finished, its findings are fixed, and the auditor has checked the fixes.
-2. `python scripts/v2/release_manifest.py` on a clean checkout of the audited commit: every contract is `OK`.
+2. `forge build`, then `python scripts/v2/release_manifest.py` on a clean checkout of the audited commit: every contract is `OK`.
 3. `python scripts/v2/check_storage_layout.py`, the whole test suite and the scanners pass on that commit.
 4. Both Safes exist on the target network. IBITI Labs has created them itself in the official Safe app, never taken over from
    somebody else. For each, the creation transaction on the explorer goes to the official Safe factory, and its setup names only
@@ -61,8 +64,8 @@ EPK_MAINNET_CONFIRM="<the phrase>" \
 ```
 
 It deploys the vault implementation (its constructor deploys the emergency module), the registry with that
-implementation as its first release, and the public factory; then it checks versions, roles and the 7-day release
-window. When every transaction is mined, write the record. The deployer's address and its nonce before the first contract (the
+implementation as its first release, and the public factory. Versions, roles and the 7-day release window are checked before
+anything is sent, on what the run would create. When every transaction is mined, write the record. The deployer's address and its nonce before the first contract (the
 script prints both) give the addresses of all three, so no other contract can be written down by mistake. The code of all four
 contracts is compared with this build; nothing is sent:
 
@@ -71,7 +74,8 @@ forge script scripts/v2/DeployMainnet.s.sol:DeployMainnet --sig "record(address,
 ```
 
 If the broadcast stops half way, nothing has been recorded and nothing depends on what was sent: start again. The set that counts
-is the one that is recorded.
+is the one that is recorded. **Never use `--resume`**: Foundry then sends the transactions it has stored, also those of a rehearsal, without
+running the script, so without the phrase and without any check. Delete `broadcast/DeployMainnet.s.sol` after every rehearsal.
 
 ## After
 

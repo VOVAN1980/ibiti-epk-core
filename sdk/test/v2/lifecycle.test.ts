@@ -55,6 +55,7 @@ import { getPendingOperations, getVaultHealth } from "../../src/v2/index.js";
 
 const A = (n: number) => `0x${n.toString(16).padStart(40, "0")}` as Hex;
 const VAULT = A(0xaa), REGISTRY = A(0xbb), IMPL = A(0xcc), SESSIONS = 1n << 128n;
+const BORN = { eventName: "RegistrySet", args: { registry: REGISTRY } }; // the first event of every vault
 const none = new ContractFunctionZeroDataError({ functionName: "x" }); // what viem says when the contract has no such function
 
 function mock(over: Record<string, unknown> = {}, logs: (from: bigint, to: bigint) => unknown[] = () => []) {
@@ -63,7 +64,7 @@ function mock(over: Record<string, unknown> = {}, logs: (from: bigint, to: bigin
     admin: A(1), recovery: A(2), sessionManager: zeroAddress, coSigner: A(5), coldWallet: A(6), evacuator: zeroAddress, isGuardian: false,
     policies: [A(5), true, 0, 2n, 0n, zeroAddress, 0n, 0], // signed by the co-signer, but ended by a panic (epoch 2)
     isApproved: true, versionOf: 20_401n, latestVersion: 20_401n, latestRelease: IMPL,
-    isUrgent: false, isDestination: false, envelopeGuard: zeroAddress, allReleases: [IMPL], isSpender: false, nextSessionId: SESSIONS, envelopes: [true, 0, 0n, 0], ...over,
+    isUrgent: false, isDestination: false, envelopeGuard: zeroAddress, allReleases: [IMPL], isSpender: false, nextSessionId: 0n, envelopes: [true, 0, 0n, 0], ...over,
   };
   const answer = async (a: { functionName: string; args?: readonly unknown[] }) => {
     const x = vault[a.functionName];
@@ -139,14 +140,14 @@ test("the keys that sign payments hold no other role", async () => {
   assert.match((await finding(signedBy(A(0x50), { isGuardian: (x: Hex) => x === A(0x50) }), "separate-keys"))!.text, /a guardian/);
   // a session signed with the co-signer's key, unless its envelope was switched off since
   const session = (generation: number) => mock({
-    nextSessionId: SESSIONS + 1n, envelopes: [true, 0, 0n, 4],
+    nextSessionId: 1n, envelopes: [true, 0, 0n, 4],
     policies: (id: bigint) => (id === SESSIONS ? [A(5), true, 1_900_000_000, 3n, 0n, zeroAddress, 2n, generation] : [A(0x50), true, 0, 3n, 0n, zeroAddress, 0n, 0]),
   });
   assert.match((await finding(session(4), "co-signer"))!.text, /session 0/);
   assert.notEqual((await finding(session(3), "co-signer"))?.level, "danger");
   assert.equal(await finding(session(4), "sessions-partial"), undefined);
   // the admin's own key as the key of a session; and more sessions than are read
-  const byAdmin = mock({ nextSessionId: SESSIONS + 40n, envelopes: [true, 0, 0n, 4], policies: (id: bigint) => (id >= SESSIONS ? [A(1), true, 1_900_000_000, 3n, 0n, zeroAddress, 2n, 4] : [A(0x50), true, 0, 3n, 0n, zeroAddress, 0n, 0]) });
+  const byAdmin = mock({ nextSessionId: 40n, envelopes: [true, 0, 0n, 4], policies: (id: bigint) => (id >= SESSIONS ? [A(1), true, 1_900_000_000, 3n, 0n, zeroAddress, 2n, 4] : [A(0x50), true, 0, 3n, 0n, zeroAddress, 0n, 0]) });
   assert.match((await finding(byAdmin, "separate-keys"))!.text, /signs payments \(session \d+\) = .*admin/);
   assert.equal((await finding(byAdmin, "sessions-partial"))?.level, "info");
 });
@@ -199,7 +200,7 @@ test("an upgraded vault that keeps its old guard is reported", async () => {
   const told = await getVaultHealth(guards(none, at12), VAULT, undefined, { envelopes: [12n] });
   assert.equal(told.findings.find((f) => f.id === "old-guard")?.level, "danger");
   const history = mock({ ...at12, isGuardian: (x: Hex) => x === A(7) || x === A(8) }, (from) =>
-    from === 1n ? [...[A(7), A(8)].map((guardian) => ({ eventName: "GuardianSet", args: { guardian } })), { eventName: "EnvelopeGuardSet", args: { envelopeId: 12n } }] : []);
+    from === 1n ? [BORN, ...[A(7), A(8)].map((guardian) => ({ eventName: "GuardianSet", args: { guardian } })), { eventName: "EnvelopeGuardSet", args: { envelopeId: 12n } }] : []);
   const plain = (history as unknown as { readContract: (a: { address: Hex; functionName: string }) => Promise<unknown> }).readContract;
   (history as unknown as { readContract: unknown }).readContract = async (a: { address: Hex; functionName: string }) => {
     if (a.address !== DEX) return plain(a);
@@ -213,11 +214,15 @@ test("an upgraded vault that keeps its old guard is reported", async () => {
 });
 
 test("pending changes: missing history is an error, a rate limit is only a pause", async () => {
-  await assert.rejects(getPendingOperations(mock(), VAULT, 1n), /found 0 of 2 guardians/); // the node dropped old events silently
+  await assert.rejects(getPendingOperations(mock(), VAULT, 1n), /first event was not found/); // the node dropped old events silently
+  await assert.rejects(getPendingOperations(mock({}, (from) => (from === 1n ? [BORN] : [])), VAULT, 1n), /found 0 of 2 guardians/);
+  // guardians that were all put in later than the oldest event the node still has: their number alone would look complete
+  const later = mock({ isGuardian: true }, (from) => (from === 1n ? [A(7), A(8)].map((guardian) => ({ eventName: "GuardianSet", args: { guardian } })) : []));
+  await assert.rejects(getPendingOperations(later, VAULT, 1n), /first event was not found/);
   let calls = 0;
   const client = mock({ isGuardian: true }, (from) => {
     if (++calls % 9 === 3) throw new Error("429");
-    return from === 1n ? [A(7), A(8)].map((guardian) => ({ eventName: "GuardianSet", args: { guardian } })) : [];
+    return from === 1n ? [BORN, ...[A(7), A(8)].map((guardian) => ({ eventName: "GuardianSet", args: { guardian } }))] : [];
   });
   assert.deepEqual(await getPendingOperations(client, VAULT, 1n), []);
   assert.ok(calls < 60, `${calls} requests for 100,000 blocks`);

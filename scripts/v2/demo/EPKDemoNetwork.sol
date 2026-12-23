@@ -15,7 +15,8 @@ library EPKDemoNetwork {
         return VM.isContext(VmSafe.ForgeContext.ScriptDryRun);
     }
 
-    /// @notice Write a record of what was sent; a rehearsal writes nothing.
+    /// @notice Write a record of what this run sends; a rehearsal writes nothing. Foundry runs a script to its end before it
+    ///         sends, so if nothing could be sent the record is there all the same: take it away.
     function save(string memory json, string memory path) internal {
         if (rehearsal()) return;
         VM.createDir(dir(), true); // a new network has none yet

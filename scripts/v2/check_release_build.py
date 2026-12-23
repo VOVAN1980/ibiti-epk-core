@@ -61,6 +61,8 @@ def main():
     for key, label, artifact, wanted in CONTRACTS:
         address = rel[key]
         code = rpc_call(rpc, "eth_getCode", address, "latest")
+        if not code:
+            sys.exit(f"BAD {label} {address}: the node gave no answer, nothing was compared")
         same, values = compare(artifact, code)
         ok &= same
         print(f"{'OK ' if same else 'BAD'} {label} {address}: {len(code) // 2 - 1} bytes, "

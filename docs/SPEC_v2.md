@@ -10,7 +10,8 @@ Tests: `test/v2/`. Review: [SECURITY_REVIEW_v2.md](SECURITY_REVIEW_v2.md).
 ## 1. The promise
 
 > Even if the server, the operator key **and** the AI agent are compromised at the same time,
-> the attacker cannot take more than the configured limit per time window, and cannot send funds
+> the attacker cannot take more than the configured limit at once (up to twice that within the first
+> time window, about the limit per window after it, §6), and cannot send funds
 > to an address that was not allowlisted in advance — for the calls the vault inspects itself or a guard checks
 > (§10).
 
@@ -33,7 +34,7 @@ EPK avoids this by construction: **every customer gets their own vault**. Funds 
 | **Guardians** (≥ 2) | independent people / monitoring bots | pause, revoke, cancel pending changes, lower limits, `panic` | move funds, loosen anything, unpause, block their own removal |
 | **Recovery** (optional, recommended) | cold key | replace a lost or compromised admin (2× delay); veto pending changes (except its own replacement); evacuate to the registered cold wallet | send funds anywhere else, execute admin operations |
 | **Evacuator** (optional, off by default) | separate hot key, e.g. a monitoring service | evacuate every tracked asset to the registered cold wallet; the admin or any guardian removes it at once | anything else |
-| **Cold wallet** (optional, recommended) | the owner's offline key | receive an evacuation ([EVACUATION_v2.md](EVACUATION_v2.md)) | anything in the vault; hold any other role |
+| **Cold wallet** (optional, recommended) | the owner's offline key | receive an evacuation ([EVACUATION_v2.md](EVACUATION_v2.md)) | anything in the vault; be admin, recovery key, guardian, session manager, co-signer or evacuator. Do not use it as a signer or an agent either: that the vault does not check |
 | **Session manager** (optional) | separate hot key of the operator's backend | open agent sessions instantly inside approved envelopes; close sessions | widen any envelope, touch ordinary policies, open sessions while paused or before setup; be admin, guardian or recovery |
 
 ## 4. Lifecycle
@@ -154,7 +155,7 @@ Full design, comparison with immutable / beacon / migration approaches, threats 
 
 ## 12. Recommended configuration
 
-- `delay` ≥ 24 hours; **at least 3 guardians** (the enforced minimum is 2) on infrastructure independent from the operator and from each other; a recovery key in cold storage. With only 2 guardians and no recovery key, a compromised admin plus one absent guardian, or one rogue guardian, can take over ([SECURITY_REVIEW_v2.md](SECURITY_REVIEW_v2.md#3-residual-risks-and-design-limitations) §3.5–3.6).
+- `delay` ≥ 24 hours; **at least 3 guardians** (the enforced minimum is 2) on infrastructure independent from the operator and from each other; a recovery key in cold storage. With only 2 guardians and no recovery key, a compromised admin plus one absent guardian, or one rogue guardian, can take over; without a recovery key a stolen admin key alone can freeze the vault for good ([SECURITY_REVIEW_v2.md](SECURITY_REVIEW_v2.md#3-residual-risks-and-design-limitations) §3.5–3.6).
 - Monitoring bot as a guardian: auto-`cancel` unexpected `OperationScheduled`, auto-`panic` on anomalies.
 - Co-signer: a co-signing service on separate infrastructure, with a low `coSignAbove`.
 - `maxPerWindow` sized to **half** of what the business can afford to lose in one window: a bucket that is full when an attack starts lets up to twice the limit out within the first window (§6).

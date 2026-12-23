@@ -72,7 +72,7 @@ abstract contract EPKVaultLayout {
         uint64 epoch;
         bool epochExempt; // survives panic / revokeAll
         bool adminCannotCancel; // recovery operations
-        address shielded; // this guardian cannot cancel the operation (it is the one being removed)
+        address shielded; // this guardian, or recovery key, cannot cancel it (it is the one being removed)
         uint64 version; // vaultVersion() at scheduling; ordinary operations go stale after an upgrade
     }
 
@@ -82,7 +82,7 @@ abstract contract EPKVaultLayout {
     struct Envelope {
         bool active;
         uint48 maxTtl; // longest session that may be opened
-        uint128 maxValuePerCall; // native value cap of every session (applies live)
+        uint128 maxValuePerCall; // native value cap of every session (a lower one applies live)
         uint32 generation; // bumped on every switch-off: sessions of an older generation stay dead
     }
 
@@ -340,7 +340,9 @@ contract EPKVault is EPKVaultLayout, Initializable, UUPSUpgradeable, IVersionedV
     uint256 internal constant SESSION_ID_BASE = 1 << 128;
     /// @notice Guardians required before the vault can go live (admin is never a guardian).
     uint256 internal constant MIN_GUARDIANS = 2;
-    /// @notice An upgrade always waits at least this long, whatever the vault delay is.
+    /// @notice An upgrade waits at least this long, whatever the vault delay is. Exceptions: an urgent patch that the
+    ///         registry's council has fast-tracked (the vault's own delay), and public test networks. On mainnets a
+    ///         change of the cold wallet waits at least this long too.
     uint256 public constant UPGRADE_DELAY_FLOOR = 2 days;
     /// @dev On public test networks only (EPKChains): an upgrade waits exactly this long, same code.
     uint256 internal constant TEST_UPGRADE_WAIT = 5 minutes;
@@ -896,7 +898,8 @@ contract EPKVault is EPKVaultLayout, Initializable, UUPSUpgradeable, IVersionedV
     }
 
     /// @notice Outer bounds for sessions. Widening or (re)activating is timelocked; narrowing is instant.
-    ///         The value cap applies live to open sessions; `maxTtl` limits sessions opened from now on.
+    ///         A lower value cap applies at once to open sessions, a higher one only to sessions opened
+    ///         afterwards; `maxTtl` limits sessions opened from now on.
     ///         Switching an envelope off ends all its sessions for good (a later re-activation does not
     ///         revive them).
     function setEnvelope(uint256 envelopeId, bool active, uint48 maxTtl, uint128 maxValuePerCall) external {
@@ -1103,8 +1106,8 @@ contract EPKVault is EPKVaultLayout, Initializable, UUPSUpgradeable, IVersionedV
     }
 
     /// @dev Data migration of the release a vault upgrades to; it runs every step that `from` has not
-    ///      reached yet (vaults may skip releases). 2.4.1 needs none: 2.1 only appended `envelopeGuard`, 2.3
-    ///      `coldWallet` and `evacuator`, 2.4.1 `exemptOperation` (all empty by default), and 2.2 and 2.4.0 add
+    ///      reached yet (vaults may skip releases). None is needed: 2.1 only appended `envelopeGuard`, 2.3
+    ///      `coldWallet` and `evacuator`, later ones `exemptOperation` and `spenders` (all empty by default), and 2.2 and 2.4.0 add
     ///      no storage, so 2.0.x – 2.4.0 vaults upgrade directly. Role keys that overlapped before 2.4.1 are left as they
     ///      are: `evacuate` refuses a cold wallet that triggers itself, whatever was set earlier.
     ///      Every later release overrides this as `internal override reinitializer(n)`; one that forgets
@@ -1154,8 +1157,8 @@ contract EPKVault is EPKVaultLayout, Initializable, UUPSUpgradeable, IVersionedV
     // Reentrancy (reviewed, tested): state written after the external calls is the outflow accounting,
     // which by design must measure balances AFTER the batch has run. The whole function holds the
     // `nonReentrant` lock shared with `executeScheduled`, so the batch cannot re-enter either of them;
-    // every other state-changing entry point is restricted to the admin, guardians, recovery key or
-    // the vault itself (onlyTimelocked), none of which a call target is. The nonce is consumed before
+    // every other state-changing entry point is restricted to the admin, guardians, recovery key, session
+    // manager, evacuator or the vault itself (onlyTimelocked), none of which a call target is. The nonce is consumed before
     // any external call. Proof: test/v2/EPKVault.reentrancy.t.sol.
     /// @dev Token allowances created inside the batch must be back to zero when it ends
     ///      (pattern: approve → use → approve(0)), so no allowance can be pulled later.

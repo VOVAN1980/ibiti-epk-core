@@ -14,6 +14,7 @@ import { hashOperation } from "./vault.js";
  * | Method                                                | Admin | Guardian | Recovery key | Evacuator | Session manager |
  * |---|---|---|---|---|---|
  * | `pause`, `panic`, `revokeAll`, `removeDestination`, `lowerAssetLimit`, `disallowCall`, `revokeAgent`, `bumpNonce` | yes | yes | – | – | – |
+ * | `removeSessionManager`, `closeEnvelope`               | yes   | yes      | –            | –         | –               |
  * | `removeSpender`, `removeEvacuator`                    | yes   | yes      | –            | –         | –               |
  * | `revokePolicy`                                        | yes   | yes      | –            | –         | its sessions    |
  * | `evacuate`                                            | yes   | –        | yes          | yes       | –               |
@@ -81,7 +82,7 @@ export class EPKEmergency {
     return this.send("revokeAgent", [policyId, agent]);
   }
 
-  /** Forbid one call of a policy (for sessions narrow the envelope: `setEnvelopeCall(..., false)`). */
+  /** Forbid one call of a policy (for all sessions of an envelope: `closeEnvelope`). */
   disallowCall(policyId: bigint, target: Address, fnSelector: Hex): Promise<Hex> {
     return this.send("disallowCall", [policyId, target, fnSelector]);
   }
@@ -89,6 +90,16 @@ export class EPKEmergency {
   /** Invalidate batches already signed for a policy: every nonce below `newNonce` is dead. */
   bumpNonce(policyId: bigint, newNonce: bigint): Promise<Hex> {
     return this.send("bumpNonce", [policyId, newNonce]);
+  }
+
+  /** The session manager's key was stolen: no new sessions, at once. Those that are open go on: `closeEnvelope` or `revokePolicy`. */
+  removeSessionManager(): Promise<Hex> {
+    return this.send("setSessionManager", [zeroAddress]);
+  }
+
+  /** Close an envelope: all its sessions end for good, at once. Opening it again (`vaultActions.setEnvelope`) goes through the timelock. */
+  closeEnvelope(envelopeId: bigint): Promise<Hex> {
+    return this.send("setEnvelope", [envelopeId, false, 0, 0n]);
   }
 
   /** Stop payments to one address. */

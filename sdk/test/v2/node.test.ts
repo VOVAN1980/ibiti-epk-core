@@ -5,13 +5,13 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import {
-  createPublicClient, createWalletClient, decodeFunctionData, encodeAbiParameters, encodeEventTopics, encodeFunctionResult, http, keccak256, toFunctionSelector, zeroHash,
+  BaseError, createPublicClient, createWalletClient, decodeFunctionData, encodeAbiParameters, encodeEventTopics, encodeFunctionResult, http, keccak256, parseTransaction, toFunctionSelector, zeroHash,
   type Abi, type Hex,
 } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 
 import {
-  EPKEmergency, EPKUpgrader, VaultAdmin, dexGuardAbi, epkRegistryAbi, epkVaultAbi, hashOperation, planGuardedSwap, upgradeOperationData, v2RouterAbi, vaultActions,
+  EPKEmergency, EPKUpgrader, EPKVaultClient, VaultAdmin, dexGuardAbi, epkRegistryAbi, epkVaultAbi, hashOperation, planGuardedSwap, upgradeOperationData, v2RouterAbi, vaultActions,
 } from "../../src/v2/index.js";
 import { readOrAbsent, saysNo } from "../../src/v2/chain.js";
 
@@ -81,6 +81,21 @@ test("a contract that says no is told from a node that fails", async () => {
   for (const f of failures) await assert.rejects(ask(f), (e) => !saysNo(e), f.error.message);
 });
 
+test("the client may come from another copy of viem", async () => {
+  const { createRequire } = await import("node:module");
+  const cjs = createRequire(import.meta.url)("viem") as typeof import("viem"); // viem's CommonJS build: other classes, same names
+  assert.notEqual(cjs.BaseError, BaseError);
+  const ask = (answer: Answer) =>
+    node({ [VAULT]: { abi: epkVaultAbi as Abi, answers: { isSpender: answer } } }, {}, (url) => {
+      const client = cjs.createPublicClient({ transport: cjs.http(url, { retryCount: 0 }) });
+      return readOrAbsent<boolean>(() => client.readContract({ address: VAULT, abi: epkVaultAbi, functionName: "isSpender", args: [A(1)] }));
+    });
+  assert.equal(await ask(undefined), undefined);
+  assert.equal(await ask({ error: { code: 3, message: "execution reverted", data: "0x" } }), undefined);
+  assert.equal(await ask({ error: { code: -32000, message: "execution reverted" } }), undefined);
+  await assert.rejects(ask({ error: { code: -32603, message: "Internal error" } }));
+});
+
 test("a read is tried again when the node only hiccups", async () => {
   let calls = 0;
   const answers = { get isSpender() { return ++calls < 3 ? { error: { code: -32603, message: "Internal error" } } : true; } };
@@ -97,7 +112,31 @@ test("nothing is sent with a wallet that is on another chain", async () => {
     await assert.rejects(new VaultAdmin(VAULT, reader(url), wrong).finalizeSetup(), /chain 97/);
     await assert.rejects(new EPKUpgrader(VAULT, reader(url), wrong).schedule(IMPL, zeroHash), /chain 97/);
     await assert.rejects(new EPKUpgrader(VAULT, reader(url), wrong).execute(IMPL, zeroHash), /chain 97/);
+    const client = new EPKVaultClient({ address: VAULT, publicClient: reader(url), walletClient: wrong });
+    const sends = [
+      () => client.cancel(zeroHash), () => client.schedule("0x12345678", zeroHash), () => client.executeScheduled("0x12345678", zeroHash),
+      () => client.openSession({ envelopeId: 1n, signer: A(1), agent: A(2), validUntil: 1n }),
+      () => client.execute({ policyId: 0n, calls: [], deadline: 1n, signature: "0x" }),
+    ];
+    for (const send of sends) await assert.rejects(send(), /chain 97/, send.toString());
     assert.ok(!sent.some((m) => m.startsWith("eth_send")), sent.join());
+  });
+});
+
+test("a batch is sent with more gas than the estimate", async () => {
+  let raw: Hex | undefined;
+  const extra = {
+    eth_estimateGas: () => "0x186a0", eth_getTransactionCount: () => "0x0", eth_gasPrice: () => "0x3b9aca00",
+    eth_getBlockByNumber: () => ({ number: "0x64", timestamp: "0x6b49d200", transactions: [] }),
+    eth_sendRawTransaction: (([x]: [Hex]) => { raw = x; return zeroHash; }) as never,
+  };
+  await node({ [VAULT]: { abi: epkVaultAbi as Abi, answers: {} } }, extra, async (url) => {
+    const client = new EPKVaultClient({ address: VAULT, publicClient: reader(url), walletClient: wallet(56, url) });
+    const batch = { policyId: 0n, calls: [], deadline: 1n, signature: "0x" as Hex };
+    await client.execute(batch);
+    assert.equal(parseTransaction(raw!).gas, 120_000n);
+    await client.execute({ ...batch, gas: 777_000n });
+    assert.equal(parseTransaction(raw!).gas, 777_000n);
   });
 });
 
@@ -113,7 +152,7 @@ test("the state of an upgrade comes from the vault's storage, not from events a 
   const id = hashOperation(upgradeOperationData(IMPL), zeroHash);
   const slot = BigInt(keccak256(encodeAbiParameters([{ type: "bytes32" }, { type: "uint256" }], [id, 16n])));
   const READY = 1_800_000_000n;
-  const state = (o: { now: bigint; epoch?: bigint; version?: bigint; stored?: boolean; event?: boolean }) => {
+  const state = (o: { now: bigint; epoch?: bigint; version?: bigint; stored?: boolean | "late"; event?: boolean }) => {
     const word0 = READY | ((o.epoch ?? 3n) << 64n);
     const word1 = (o.version ?? 20_401n) << 160n;
     const event = {
@@ -127,8 +166,9 @@ test("the state of an upgrade comes from the vault's storage, not from events a 
         [REGISTRY]: { abi: epkRegistryAbi as Abi, answers: { releases: [20_402n, READY - 1_000n, false, zeroHash], versionOf: 20_402n, isApproved: true, isUrgent: false } },
       },
       {
-        eth_getStorageAt: (([, s]: [Hex, Hex]) => {
-          const w = o.stored === false ? 0n : BigInt(s) === slot ? word0 : BigInt(s) === slot + 1n ? word1 : 0n;
+        eth_blockNumber: () => "0x64",
+        eth_getStorageAt: (([, s, at]: [Hex, Hex, string]) => {
+          const w = o.stored === false || (o.stored === "late" && at === "latest") ? 0n : BigInt(s) === slot ? word0 : BigInt(s) === slot + 1n ? word1 : 0n;
           return `0x${w.toString(16).padStart(64, "0")}`;
         }) as never,
         eth_getLogs: () => (o.event ? [event] : []),
@@ -144,6 +184,7 @@ test("the state of an upgrade comes from the vault's storage, not from events a 
   assert.equal(await state({ now: READY, version: 20_400n }), "cancelled"); // another upgrade since
   assert.equal(await state({ now: READY, stored: false, event: true }), "cancelled");
   assert.equal(await state({ now: READY, stored: false }), "not-scheduled");
+  assert.equal(await state({ now: READY - 1n, stored: "late", event: true }), "waiting"); // the machine asked first was a block behind
 });
 
 test("a guarded swap is planned whenever the guard would accept it", async () => {

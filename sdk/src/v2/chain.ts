@@ -1,20 +1,22 @@
-import {
-  type Address, type Hex, AbiDecodingDataSizeTooSmallError, AbiDecodingZeroDataError, BaseError, ContractFunctionZeroDataError,
-  encodeAbiParameters, keccak256,
-} from "viem";
+import { type Address, type Hex, encodeAbiParameters, keccak256 } from "viem";
 import type { AnyPublicClient } from "./client.js";
+
+/** viem's names for "the answer was empty or too short": what a contract without such a function (or no contract) gives. */
+const NO_ANSWER = ["ContractFunctionZeroDataError", "AbiDecodingZeroDataError", "AbiDecodingDataSizeTooSmallError"];
 
 /**
  * Did the CONTRACT say no (it has no such function, or it reverted), or did the NODE fail? Only the first is an answer. viem
  * turns some node failures (-32603 "Internal error") into "reverted", and some reverts (-32000 without data) into unknown
- * errors, so the node's own code and words decide.
+ * errors, so the node's own code and words decide. The client may come from another copy of viem than this SDK's (a linked
+ * package, CommonJS), so errors are known by their names, not by `instanceof`.
  */
 export function saysNo(e: unknown): boolean {
-  if (!(e instanceof BaseError)) return false;
+  const walk = (e as { walk?: (f: (x: unknown) => boolean) => unknown } | undefined)?.walk;
+  if (typeof walk !== "function") return false;
   let no = false;
-  e.walk((x) => {
-    const { code, details, data } = x as { code?: unknown; details?: unknown; data?: unknown };
-    if (x instanceof ContractFunctionZeroDataError || x instanceof AbiDecodingZeroDataError || x instanceof AbiDecodingDataSizeTooSmallError) no = true;
+  walk.call(e, (x) => {
+    const { name, code, details, data } = x as { name?: unknown; code?: unknown; details?: unknown; data?: unknown };
+    if (NO_ANSWER.includes(name as string)) no = true;
     if (code === 3) no = true;
     if (typeof details === "string" && /\brevert(ed)?\b|invalid opcode|stack underflow/i.test(details)) no = true;
     if (typeof data === "string" && /^0x[0-9a-f]{8,}$/i.test(data)) no = true; // revert data
@@ -68,12 +70,16 @@ export const GRACE_PERIOD = 14n * 86_400n;
 
 export type StoredOperation = { readyAt: bigint; epoch: bigint; exempt: boolean; version: bigint };
 
-/** A scheduled change as the vault itself stores it; undefined = never scheduled, executed or cancelled. */
-export async function readOperation(client: AnyPublicClient, vault: Address, id: Hex): Promise<StoredOperation | undefined> {
+/**
+ * A scheduled change as the vault itself stores it; undefined = never scheduled, executed or cancelled. `blockNumber`: the block at
+ * which that is asked. Behind one address there may be several machines, and one that is a block behind would not know a change
+ * scheduled a moment ago; asked for a block it does not have, it answers with an error instead.
+ */
+export async function readOperation(client: AnyPublicClient, vault: Address, id: Hex, blockNumber?: bigint): Promise<StoredOperation | undefined> {
   const slot = BigInt(keccak256(encodeAbiParameters([{ type: "bytes32" }, { type: "uint256" }], [id, OPERATIONS_SLOT])));
   const [w0, w1] = await Promise.all(
     [slot, slot + 1n].map(async (s) =>
-      BigInt((await patiently(() => client.getStorageAt({ address: vault, slot: `0x${s.toString(16).padStart(64, "0")}` }))) ?? "0x0"),
+      BigInt((await patiently(() => client.getStorageAt({ address: vault, slot: `0x${s.toString(16).padStart(64, "0")}`, blockNumber }))) ?? "0x0"),
     ),
   );
   const field = (w: bigint, byte: number, bytes: number) => (w >> BigInt(byte * 8)) & ((1n << BigInt(bytes * 8)) - 1n);

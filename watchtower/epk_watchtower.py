@@ -14,8 +14,9 @@ waits. That protection only works if someone is watching. The Watchtower watches
   * pauses, admin changes, epoch bumps, ...                          -> alert.
 
 It only ever calls the guardian's own buttons: `cancel(id)` and `panic()`. A guardian can never move
-funds, so a stolen Watchtower key can at worst pause the vault — which the owner undoes through the
-timelock. Run it on a different machine than the admin key.
+funds. A thief with its key could stop the vault, take settings away (payees, limits, sessions) and veto
+the owner's changes, until the owner has replaced that guardian through the timelock. Run it on a
+different machine than the admin key.
 
 It keeps going when something breaks. Several nodes can be configured: a node that fails, lags behind
 or sits on another chain is replaced by the next one, recent blocks are read again from another node
@@ -2988,7 +2989,7 @@ def telegram_chat_ids(cfg):
     if not chats:
         print("no chats yet: send any message to your bot (or add it to a group and write there), then run this again")
     for cid, name in chats.items():
-        print(f"TELEGRAM_CHAT_ID={cid}    # {name}")
+        print(f"# {name}\nTELEGRAM_CHAT_ID={cid}")
 
 
 def vault_configs(cfg):

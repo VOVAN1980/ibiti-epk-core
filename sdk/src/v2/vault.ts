@@ -10,7 +10,9 @@ import {
   encodeAbiParameters,
   hashTypedData,
   keccak256,
+  parseAbi,
 } from "viem";
+import { requireSameChain } from "./chain.js";
 import type { AnyPublicClient } from "./client.js";
 
 import { epkRegistryAbi } from "./abi/epkRegistryAbi.js";
@@ -96,9 +98,11 @@ export function hashOperation(data: Hex, salt: Hex): Hex {
 }
 
 /** Every custom error of EPK: the vault's own and the guards' (they bubble up), the registry's and the factory's. */
-export const epkErrorsAbi = [...epkVaultAbi, ...dexGuardAbi, ...threatFeedGuardAbi, ...compositeGuardAbi, ...epkRegistryAbi, ...epkVaultFactoryAbi].filter(
-  (x) => x.type === "error",
-);
+export const epkErrorsAbi = [
+  ...[...epkVaultAbi, ...dexGuardAbi, ...threatFeedGuardAbi, ...compositeGuardAbi, ...epkRegistryAbi, ...epkVaultFactoryAbi].filter((x) => x.type === "error"),
+  // only registries of releases up to 2.4.1 have these two
+  ...parseAbi(["error PreviousNotApproved(address previous)", "error VersionNotHigher(uint64 latest, uint64 proposed)"]),
+];
 
 /** Decode revert data from any EPK contract into `{ errorName, args }`, or `undefined` if unknown. */
 export function decodeEpkError(data: Hex) {
@@ -296,16 +300,21 @@ export class EPKVaultClient {
     deadline: bigint;
     signature: Hex;
     coSignature?: Hex;
+    /** gas limit; by default the node's estimate plus a fifth (what is not used is not paid) */
+    gas?: bigint;
   }): Promise<Hex> {
     const w = this.wallet();
-    return w.writeContract({
+    await requireSameChain(this.publicClient, w);
+    const call = {
       address: this.address,
       abi: epkVaultAbi,
       functionName: "execute",
       args: [args.policyId, [...args.calls], args.deadline, args.signature, args.coSignature ?? "0x"],
       account: w.account,
-      chain: w.chain,
-    });
+    } as const;
+    // An estimate made in the block of the vault's last batch comes out too low for the next block (the limits refill with time)
+    const gas = args.gas ?? ((await this.publicClient.estimateContractGas(call as never)) * 6n) / 5n;
+    return w.writeContract({ ...call, gas, chain: w.chain } as never);
   }
 
   // ---------------------------------------------------------------- sessions
@@ -313,6 +322,7 @@ export class EPKVaultClient {
   /** Open an AI-agent session inside an envelope (only the session manager can). Returns the tx hash; `sessionId(hash)` gives the id. */
   async openSession(args: { envelopeId: bigint; signer: Address; agent: Address; validUntil: bigint }): Promise<Hex> {
     const w = this.wallet();
+    await requireSameChain(this.publicClient, w);
     return w.writeContract({
       address: this.address,
       abi: epkVaultAbi,
@@ -343,6 +353,7 @@ export class EPKVaultClient {
   /** Schedule a timelocked call (admin). `data` is the encoded call to one of the vault's own functions. */
   async schedule(data: Hex, salt: Hex): Promise<{ hash: Hex; operationId: Hex }> {
     const w = this.wallet();
+    await requireSameChain(this.publicClient, w);
     const hash = await w.writeContract({
       address: this.address,
       abi: epkVaultAbi,
@@ -356,6 +367,7 @@ export class EPKVaultClient {
 
   async executeScheduled(data: Hex, salt: Hex): Promise<Hex> {
     const w = this.wallet();
+    await requireSameChain(this.publicClient, w);
     return w.writeContract({
       address: this.address,
       abi: epkVaultAbi,
@@ -369,6 +381,7 @@ export class EPKVaultClient {
   /** Cancel a scheduled operation (admin, guardian or recovery; guardians are the veto). */
   async cancel(operationId: Hex): Promise<Hex> {
     const w = this.wallet();
+    await requireSameChain(this.publicClient, w);
     return w.writeContract({
       address: this.address,
       abi: epkVaultAbi,

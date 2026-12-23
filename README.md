@@ -182,8 +182,9 @@ justified in [docs/SLITHER_TRIAGE.md](docs/SLITHER_TRIAGE.md).
 
 EPK v2 narrows what a compromised key can do; it does not make loss impossible. In particular:
 
-- Inside its limits, a compromised operator or agent can still spend — up to the configured limit
-  per window, and only to allowlisted addresses.
+- Inside its limits, a compromised operator or agent can still spend, and only to allowlisted addresses: at most the
+  limit at once, up to twice the limit within the first window (it refills all the time), about the limit per window
+  after that. Choose half of what you can afford to lose.
 - If the admin key is stolen and no guardian vetoes in time, a timelocked change goes through after
   the delay. Guardians and the Watchtower must run on independent infrastructure.
 - Calls other than plain token transfers and approvals are not inspected inside their arguments —

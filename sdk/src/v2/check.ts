@@ -100,11 +100,12 @@ const read = <T>(client: AnyPublicClient, address: Address, functionName: string
 
 type Log = { eventName: string; args: Record<string, unknown> };
 
-const HISTORY = ["GuardianSet", "OperationScheduled", "EnvelopeSet", "EnvelopeGuardSet"];
+const HISTORY = ["RegistrySet", "GuardianSet", "OperationScheduled", "EnvelopeSet", "EnvelopeGuardSet"];
 
 /**
  * The vault's own history of guardians and scheduled changes, in block ranges a public node accepts. Some nodes drop
- * old events without saying so; the guardians found are therefore compared with the count the vault itself keeps.
+ * old events without saying so. `RegistrySet` is the first thing a vault ever says, once: only if that is found is the history
+ * complete. The guardians found are compared with the count the vault itself keeps, too.
  * `toBlock` is always asked for afresh (cacheTime: 0): viem remembers a block number for some seconds, and a change
  * scheduled a moment ago is exactly the one that must not be missed.
  */
@@ -123,14 +124,17 @@ async function historyOf(client: AnyPublicClient, vault: Address, fromBlock: big
       step /= 4n;
     }
   }
+  if (!out.some((l) => l.eventName === "RegistrySet")) {
+    throw new Error("the vault's first event was not found: fromBlock is after the vault's creation, or this node has dropped old events; use another node");
+  }
   const seen = [...new Set(out.filter((l) => l.eventName === "GuardianSet").map((l) => getAddress(l.args.guardian as Address)))];
   const [now, count] = await Promise.all([Promise.all(seen.map((g) => read<boolean>(client, vault, "isGuardian", [g]))), read<bigint>(client, vault, "guardianCount")]);
   const guardians = seen.filter((_, k) => now[k]);
   if (BigInt(guardians.length) !== count) {
-    throw new Error(`found ${guardians.length} of ${count} guardians: fromBlock is after the vault's creation, or this node has dropped old events; use another node`);
+    throw new Error(`found ${guardians.length} of ${count} guardians: this node has dropped old events; use another node`);
   }
   const envelopes = [...new Set(out.filter((l) => l.eventName.startsWith("Envelope")).map((l) => l.args.envelopeId as bigint))];
-  return { guardians, envelopes, scheduled: out.filter((l) => l.eventName === "OperationScheduled") };
+  return { guardians, envelopes, seenTo: toBlock, scheduled: out.filter((l) => l.eventName === "OperationScheduled") };
 }
 
 /** Who holds which role. Guardians are listed only when `fromBlock` (the vault's creation block or earlier) is given. */
@@ -161,11 +165,13 @@ async function rolesOf(client: AnyPublicClient, vault: Address, version: number)
  * `fromBlock`: the vault's creation block or earlier; if events are missing this throws rather than return too few.
  */
 export async function getPendingOperations(client: AnyPublicClient, vault: Address, fromBlock: bigint): Promise<PendingOperation[]> {
-  const { scheduled } = await historyOf(client, vault, fromBlock, await client.getBlockNumber({ cacheTime: 0 }));
-  return pendingOf(client, vault, scheduled);
+  const { scheduled, seenTo } = await historyOf(client, vault, fromBlock, await client.getBlockNumber({ cacheTime: 0 }));
+  return pendingOf(client, vault, scheduled, seenTo);
 }
 
-async function pendingOf(client: AnyPublicClient, vault: Address, scheduled: Log[]): Promise<PendingOperation[]> {
+async function pendingOf(client: AnyPublicClient, vault: Address, scheduled: Log[], seenTo: bigint): Promise<PendingOperation[]> {
+  const newest = await client.getBlockNumber({ cacheTime: 0 });
+  const at = newest > seenTo ? newest : seenTo; // never a block before the last event
   const [block, epoch, version] = await Promise.all([
     client.getBlock(),
     read<bigint>(client, vault, "epoch"),
@@ -175,7 +181,7 @@ async function pendingOf(client: AnyPublicClient, vault: Address, scheduled: Log
   for (const l of scheduled) byId.set(l.args.id as Hex, l);
   const out: PendingOperation[] = [];
   for (const [id, l] of byId) {
-    const op = await readOperation(client, vault, id);
+    const op = await readOperation(client, vault, id, at);
     if (!op) continue; // executed or cancelled
     if (!op.exempt && (op.epoch !== epoch || op.version !== version)) continue; // ended by a panic or an upgrade
     const readyAt = op.readyAt;
@@ -279,7 +285,7 @@ export async function getVaultHealth(
   // ---- roles
   if (roles.guardianCount < 2) add("guardians", "danger", `Only ${roles.guardianCount} guardian(s): at least two independent ones are needed.`);
   else add("guardians", "ok", `${roles.guardianCount} guardians can stop the vault.`);
-  if (roles.recovery === zeroAddress) add("recovery", "warning", "No recovery key: if the admin key is lost, nobody can replace it.");
+  if (roles.recovery === zeroAddress) add("recovery", "warning", "No recovery key: if the admin key is lost or stolen, nobody can replace it, and a thief can freeze the vault for good.");
   else add("recovery", "ok", "A recovery key can replace a lost admin.");
   if (version < 20_300) add("cold-wallet", "warning", "This release has no emergency evacuation (it came with 2.3.0).");
   else if (roles.coldWallet === zeroAddress) add("cold-wallet", "warning", "No cold wallet is registered, so the vault cannot be evacuated in an emergency.");
@@ -306,7 +312,7 @@ export async function getVaultHealth(
   const readPolicy = async (id: bigint) => ({ id, p: await read<readonly unknown[]>(client, vault, "policies", [id]) });
   const allPolicies = await inBatches(Array.from({ length: Number(count) }, (_, i) => BigInt(i)), 25, readPolicy);
   const policies = allPolicies.filter((x) => isLive(x.p));
-  const nextSession = (await readOrAbsent<bigint>(() => client.readContract({ address: vault, abi: epkVaultAbi, functionName: "nextSessionId" }))) ?? 0n;
+  const nextSession = SESSION_ID_BASE + (await read<bigint>(client, vault, "nextSessionId")); // the vault counts from 0
   const firstSession = nextSession - MAX_SESSIONS_READ > SESSION_ID_BASE ? nextSession - MAX_SESSIONS_READ : SESSION_ID_BASE;
   const sessionIds = nextSession > firstSession ? Array.from({ length: Number(nextSession - firstSession) }, (_, i) => firstSession + BigInt(i)) : [];
   const sessions: typeof allPolicies = [];
@@ -426,7 +432,7 @@ export async function getVaultHealth(
 
   const health: VaultHealth = { vault, chainId, version, implementation, setupDone, paused, delay, roles, assets, findings };
   if (history) {
-    health.pending = await pendingOf(client, vault, history.scheduled);
+    health.pending = await pendingOf(client, vault, history.scheduled, history.seenTo);
     if (health.pending.length === 0) add("pending", "ok", "No change is waiting in the timelock.");
     for (const p of health.pending) {
       add(`pending:${p.id}`, "warning", `Scheduled by ${p.by}: ${p.label ?? p.functionName ?? "an unknown change"}${p.ready ? " (can be executed now)" : ` (from ${new Date(Number(p.readyAt) * 1000).toISOString()})`}. Cancel it if it is not yours.`);

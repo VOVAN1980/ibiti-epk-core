@@ -76,6 +76,7 @@ const admin = new VaultAdmin(vault, publicClient, adminWallet);
 const { policyIds: [botPolicy] } = await admin.apply([
   vaultActions.setAsset(USDT, parseUnits("1000", 18), 86_400),       // the limit: 1000 USDT, refilled over a day (see below)
   vaultActions.addDestination(TREASURY),                              // the only payee
+  vaultActions.setColdWallet(COLD_WALLET),                            // where an evacuation goes; later this takes 3 x the delay
   vaultActions.createPolicy(BOT, 0, 0n),                              // the bot's policy (add a guard for trading)
 ]);
 await admin.apply([
@@ -93,7 +94,7 @@ half of what you can afford to lose in one window. The same holds for session bu
 
 After `finalizeSetup`, the same `admin.apply([...])` **schedules** each change in the timelock and returns
 the operations; guardians and the Watchtower see them and can veto. Run them later with
-`admin.executeScheduled(result.scheduled)`. Tightening (pause, remove a destination, lower a limit) stays
+`admin.executeScheduled(result.scheduled)` (the id of a policy created that way is in the `PolicyCreated` event of that transaction). Tightening (pause, remove a destination, lower a limit) stays
 instant for the admin and every guardian.
 
 ## 4. Let the bot act
@@ -104,7 +105,7 @@ const calls = [{ target: USDT, value: 0n, data: encodeFunctionData({ abi: erc20A
 const signed = await vaultAsBot.signBatch({ policyId: botPolicy, agent: BOT, calls, signer: botWallet });
 const check = await vaultAsBot.simulate({ policyId: botPolicy, calls, deadline: signed.deadline, signature: signed.signature, agent: BOT });
 if (check.ok) await vaultAsBot.execute({ policyId: botPolicy, calls, deadline: signed.deadline, signature: signed.signature });
-else console.log(explainEpkError(findRevertData(check.raw)!)); // e.g. "LimitExceeded(...): … → wait for the window to refill"
+else console.log(explainEpkError(findRevertData(check.raw))); // e.g. "LimitExceeded(...): … → wait for the window to refill"
 ```
 
 `availableToSpend(token)` shows what is left in the current window.
@@ -125,6 +126,7 @@ await vaultAsBot.execute({ policyId: botPolicy, calls, deadline: signed.deadline
 ## 5. AI-agent sessions
 
 ```ts
+// during setup, as here; after finalizeSetup each of these waits in the timelock
 await admin.apply([
   vaultActions.setSessionManager(BACKEND),                          // your backend opens sessions
   vaultActions.setEnvelope(1n, true, 86_400, 0n),                   // sessions live ≤ 1 day
@@ -195,6 +197,7 @@ const guardian = new EPKEmergency(vault, publicClient, guardianWallet);
 await guardian.pause();                          // no payments; everything else stays
 await guardian.panic();                          // pause, and end every policy, session and pending change (but see below)
 await guardian.cancel(operationId);              // veto one scheduled change
+await guardian.removeSessionManager();           // its key was stolen: no new sessions; closeEnvelope(id) ends those that are open
 await guardian.removeEvacuator();                // the evacuator's key was stolen: gone at once (vaults newer than 2.4.1)
 
 const rescue = new EPKEmergency(vault, publicClient, recoveryWallet);
@@ -210,7 +213,9 @@ await getPendingOperations(publicClient, vault, fromBlock);   // what is waiting
 
 **After a panic or an evacuation, look at what is still waiting.** Both end every pending change except two kinds: the removal or
 replacement of a guardian, and the recovery key's new admin. If the admin key is stolen, the thief may be waiting for exactly
-those. So call `getPendingOperations` and `cancel` each one that is not yours; there is at most one per guardian. If only the recovery key is
+those. So call `getPendingOperations` and `cancel` each one that is not yours; there is at most one per guardian. One more change goes on when
+the **recovery key** evacuates, as above: its own replacement. That key cannot cancel it (`CannotCancel`); a guardian can, and a panic or an
+evacuation by the admin or the evacuator ends it. If only the recovery key is
 awake, start `recoverAdmin` within one delay and repeat both steps within every delay until it is through.
 
 Register the cold wallet (`vaultActions.setColdWallet`) and, if you want one, an evacuator (`setEvacuator`) during
@@ -227,7 +232,7 @@ Watchtower is running or whether two addresses belong to one person.
 - `watchVault(publicClient, vault, onEvent)` — scheduled changes arrive decoded and labelled ("allow
   payments to a new address", "UPGRADE the vault's code"), plus batches, outflows, pauses, evacuations, role changes, upgrades.
   Run the [Watchtower](../watchtower/README.md) as a guardian to cancel what you did not plan.
-- `explainEpkError(data)` — every vault and guard error in one sentence plus what to do.
+- `explainEpkError(data)` — every error of the vault, the guards, the registry and the factory in one sentence plus what to do.
 - `EPKUpgrader` — opt into a newer release: `schedule`, `status`, `execute`. Test networks: ~5 minutes;
   mainnet: 7-day public release window with the vault's own wait running in parallel; an urgent patch the
   registry's security council flagged: only the vault's own timelock, at least 1 hour ([`FAST_TRACK_v2.md`](FAST_TRACK_v2.md))
@@ -235,7 +240,7 @@ Watchtower is running or whether two addresses belong to one person.
 
 ## 9. Checklist before real money
 
-- [ ] One key per role; admin and recovery offline, guardians on independent infrastructure.
+- [ ] One key per role; admin and recovery offline; **at least three** guardians on independent infrastructure (two are only the minimum, [`SECURITY_REVIEW_v2.md`](SECURITY_REVIEW_v2.md) §3.6); a recovery key is set.
 - [ ] Limits sized to **half** of what you can afford to lose in the first window (§3); per-session budgets smaller still.
 - [ ] `getVaultHealth` reports nothing in `danger` or `warning` that you cannot explain.
 - [ ] A cold wallet is registered, and you have tried its key.

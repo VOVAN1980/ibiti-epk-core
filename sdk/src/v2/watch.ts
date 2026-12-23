@@ -53,6 +53,8 @@ export type VaultEvent =
   | { kind: "evacuated"; token: Address; amount: bigint; to: Address; by: Address }
   | { kind: "cold-wallet"; coldWallet: Address }
   | { kind: "evacuator"; evacuator: Address }
+  | { kind: "session-manager"; manager: Address }
+  | { kind: "co-signer"; coSigner: Address }
   | { kind: "admin"; previous: Address; current: Address }
   | { kind: "recovery"; recovery: Address }
   | { kind: "guardian"; guardian: Address; enabled: boolean }
@@ -115,6 +117,12 @@ export function watchVault(
             break;
           case "EvacuatorSet":
             onEvent({ kind: "evacuator", evacuator: a.evacuator as Address });
+            break;
+          case "SessionManagerSet":
+            onEvent({ kind: "session-manager", manager: a.manager as Address });
+            break;
+          case "CoSignerSet":
+            onEvent({ kind: "co-signer", coSigner: a.coSigner as Address });
             break;
           case "AdminChanged":
             onEvent({ kind: "admin", previous: a.previousAdmin as Address, current: a.newAdmin as Address });

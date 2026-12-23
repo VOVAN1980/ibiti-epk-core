@@ -34,7 +34,7 @@ export const epkErrorHelp: Record<string, { meaning: string; fix: string; /** fo
   CoSignatureRequired: { meaning: "This outflow is above the co-sign threshold and needs the co-signer's signature.", fix: "Have the co-signer approve the batch (coSignBatch) and pass it as coSignature." },
   OutsideEnvelope: { meaning: "The session asked for more than its envelope allows (expiry or inactive envelope).", fix: "Open the session inside the envelope's max TTL, on an active envelope." },
   // ---- configuration and timelock
-  NotTimelocked: { meaning: "Either this change loosens the rules and must go through the timelock, or it is a tightening (e.g. removing a spender or the evacuator) tried with a key that is neither the admin nor a guardian.", fix: "A tightening: use the admin or a guardian key, it works at once. A loosening: schedule it (VaultAdmin.apply after setup) and execute after the delay.", loosens: true },
+  NotTimelocked: { meaning: "Either this change loosens the rules and must go through the timelock, or it is a tightening (e.g. removing a spender or the evacuator) tried with a key that is neither the admin nor a guardian.", fix: "A tightening: use the admin or a guardian key, it works at once. A loosening: schedule it (VaultAdmin.apply after setup) and execute after the delay. On vaults up to release 2.4.1 the removal of the evacuator always goes through the timelock: pause the vault meanwhile.", loosens: true },
   NotAdmin: { meaning: "Only the vault admin may do this.", fix: "Use the admin key." },
   NotAdminOrGuardian: { meaning: "Only the admin or a guardian may do this.", fix: "Use the admin or a guardian key." },
   NotAdminOrRecovery: { meaning: "Only the admin (or the recovery key for its own operations) may execute this.", fix: "Execute with the admin key." },
@@ -101,11 +101,18 @@ export const epkErrorHelp: Record<string, { meaning: string; fix: string; /** fo
   NotAnAddress: { meaning: "A number this small is no real address; blocking it would stop honest calls that carry it as an amount.", fix: "Block the full address." },
   Lapsed: { meaning: "The unblock was scheduled more than 14 days ago and nobody finished it.", fix: "Schedule it again if it is still wanted." },
   AddressEmptyCode: { meaning: "A contract that had to be called has no code: a legacy rule of the CompositeGuard is gone, or a wrong address was given.", fix: "Deploy a new CompositeGuard without it and switch to it; for a release, check the address.", loosens: true },
+  BadChildren: { meaning: "A CompositeGuard needs 1 to 8 different rules, each of them a contract, and one flag for each.", fix: "Check the list given to its constructor." },
+  NotBlocked: { meaning: "This address is not on the blocklist.", fix: "Nothing to do." },
+  NotScheduled: { meaning: "Nobody has scheduled the unblocking of this address (or it was vetoed or already done).", fix: "The feed's owner: scheduleUnblock first." },
+  NotReady: { meaning: "The delay before an unblocking has not passed yet.", fix: "Wait until it is ready; until then a blocker can still veto it." },
+  NotOwnerOrBlocker: { meaning: "Only the feed's owner or one of its blockers may do this.", fix: "Use one of those keys." },
+  TooMany: { meaning: "More than 256 addresses at once.", fix: "Split the list." },
   NotVault: { meaning: "Only the vault itself may call this composite on its own behalf.", fix: "Use the composite as the vault's guard, not directly." },
 };
 
-/** One line a human can act on, for any revert data from an EPK contract. */
-export function explainEpkError(data: Hex): string {
+/** One line a human can act on, for any revert data from an EPK contract (`findRevertData` of an error; undefined = there is none). */
+export function explainEpkError(data: Hex | undefined): string {
+  if (data === undefined || data === "0x") return "no revert data: the node failed, or the call reverted without a reason. Look at the error itself";
   const e = decodeEpkError(data);
   if (!e) return `unknown revert (${data.slice(0, 10)})`;
   const name = e.errorName as string;

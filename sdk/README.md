@@ -28,7 +28,7 @@ npm run example:v2-lifecycle               # a vault's whole life on a local cha
 New in the SDK for integrators: `EPKFactoryClient` (create / predict your vault), `VaultAdmin` + `vaultActions`
 (configure during setup, the timelock afterwards), `deployDexGuard` / `deployThreatFeed` / `deployCompositeGuard`,
 `EPKEmergency` (pause, panic, veto, recover a lost admin, evacuate), `getVaultHealth` (is this vault set up well?),
-`getPendingOperations`, `networks` (public BSC Testnet and opBNB Testnet addresses; on BSC Testnet also PancakeSwap and Chainlink feeds), `explainEpkError` (every error in one
+`getPendingOperations`, `networks` (public BSC Testnet and opBNB Testnet addresses with PancakeSwap; on BSC Testnet also Chainlink feeds), `explainEpkError` (every error in one
 sentence plus what to do).
 
 ## SDK v2 in five calls
@@ -41,8 +41,9 @@ import { EPKVaultClient, planGuardedSwap } from "@ibiti/epk-sdk/v2";
 const publicClient = createPublicClient({ chain: bscTestnet, transport: http() });
 const vault = new EPKVaultClient({ address: VAULT, publicClient });
 
-// 1. plan a swap the guard will accept (reads Chainlink fair value and the pool quote; throws if the
-//    pool is off the market — the trade would be refused on-chain anyway)
+// 1. plan a swap at a price the guard will accept (reads Chainlink fair value and the pool quote; throws if the
+//    pool is off the market — the trade would be refused on-chain anyway). The guard's list of tokens and its cap per
+//    trade are checked in step 3
 const plan = await planGuardedSwap({ publicClient, guard: DEX_GUARD, router: ROUTER, vault: VAULT,
   path: [WBNB, USDT], amountIn: 10n ** 15n, native: true });
 // 2. sign the batch with the bot's / agent's key (EIP-712, identical to the vault's digest)

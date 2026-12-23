@@ -41,7 +41,8 @@ reported as OLD (state no node asked still keeps), never as passed and never as 
 knows is more than that: it may never have existed. It counts as not checkable (SKIP).
 No free node keeps traces of old transactions; Binance's own node traces recent ones, so
 right after an attack is sent, `--save-traces` stores its trace for later strict checks.
-Exit code 0 = everything matches, 1 = a mismatch, 2 = something could not be checked.
+Exit code 0 = everything checkable matches (old state no node asked still keeps is only listed as OLD), 1 = a mismatch,
+2 = something else could not be checked, for example a transaction no node knows.
 """
 import json
 import os
