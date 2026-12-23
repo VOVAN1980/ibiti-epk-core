@@ -69,6 +69,19 @@ export const epkRegistryAbi = [
   },
   {
     "type": "function",
+    "name": "allReleases",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "address[]",
+        "internalType": "address[]"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "approvalDelay",
     "inputs": [],
     "outputs": [

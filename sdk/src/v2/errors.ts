@@ -98,6 +98,9 @@ export const epkErrorHelp: Record<string, { meaning: string; fix: string }> = {
   RecipientNotAllowed: { meaning: "Tokens sent directly to a router or to the wrapped native token (anyone can sweep a router's balance; tokens sent to WBNB/WETH are lost).", fix: "Swap through the router with an approval; never transfer to it." },
   // ---- ThreatFeed V2 / CompositeGuard
   BlockedAddress: { meaning: "An address in the call is on the ThreatFeed blocklist (drainer, exploited token, compromised payee).", fix: "Do not interact with it; unblocking takes a delay and can be vetoed." },
+  NotAnAddress: { meaning: "A number this small is no real address; blocking it would stop honest calls that carry it as an amount.", fix: "Block the full address." },
+  Lapsed: { meaning: "The unblock was scheduled more than 14 days ago and nobody finished it.", fix: "Schedule it again if it is still wanted." },
+  AddressEmptyCode: { meaning: "A contract that had to be called has no code: a legacy rule of the CompositeGuard is gone, or a wrong address was given.", fix: "Deploy a new CompositeGuard without it and switch to it; for a release, check the address." },
   NotVault: { meaning: "Only the vault itself may call this composite on its own behalf.", fix: "Use the composite as the vault's guard, not directly." },
 };
 

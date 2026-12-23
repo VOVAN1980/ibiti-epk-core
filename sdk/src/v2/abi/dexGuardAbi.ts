@@ -142,6 +142,19 @@ export const dexGuardAbi = [
   },
   {
     "type": "function",
+    "name": "RULES",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "afterBatch",
     "inputs": [
       {

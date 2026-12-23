@@ -35,7 +35,7 @@ test("configuration actions encode exactly the vault's functions", () => {
 
 // errors from OpenZeppelin internals or from feed / composite management, not from a vault batch
 const NOT_BATCH = new Set([
-  "AddressEmptyCode", "ERC1967InvalidImplementation", "ERC1967NonPayable", "InvalidInitialization",
+  "ERC1967InvalidImplementation", "ERC1967NonPayable", "InvalidInitialization",
   "NotInitializing", "UUPSUnauthorizedCallContext", "UUPSUnsupportedProxiableUUID", "SafeCastOverflowedUintToInt",
   "NotOwner", "NotOwnerOrBlocker", "NotBlocked", "NotReady", "NotScheduled", "TooMany", "BadChildren",
 ]);
