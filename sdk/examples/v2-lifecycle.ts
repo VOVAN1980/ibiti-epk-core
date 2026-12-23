@@ -34,7 +34,7 @@ const DAY = 86_400;
 export async function runLifecycle(rpcUrl: string, log: (line: string) => void = console.log) {
   const chain = defineChain({ id: 31337, name: "local", nativeCurrency: { name: "Test", symbol: "TEST", decimals: 18 }, rpcUrls: { default: { http: [rpcUrl] } } });
   const transport = http(rpcUrl);
-  const publicClient = createPublicClient({ chain, transport, pollingInterval: 50 });
+  const publicClient = createPublicClient({ chain, transport, pollingInterval: 50, cacheTime: 60_000 }); // a block number viem remembers must not hide a fresh change
   const time = createTestClient({ chain, transport, mode: "anvil" });
   const wait = async (seconds: number) => {
     await time.increaseTime({ seconds });

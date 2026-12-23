@@ -68,6 +68,8 @@ type Log = { eventName: string; args: Record<string, unknown> };
 /**
  * The vault's own history of guardians and scheduled changes, in block ranges a public node accepts. Some nodes drop
  * old events without saying so; the guardians found are therefore compared with the count the vault itself keeps.
+ * `toBlock` is always asked for afresh (cacheTime: 0): viem remembers a block number for some seconds, and a change
+ * scheduled a moment ago is exactly the one that must not be missed.
  */
 async function historyOf(client: AnyPublicClient, vault: Address, fromBlock: bigint, toBlock: bigint) {
   const events = epkVaultAbi.filter((x) => x.type === "event" && (x.name === "GuardianSet" || x.name === "OperationScheduled"));
@@ -96,7 +98,7 @@ async function historyOf(client: AnyPublicClient, vault: Address, fromBlock: big
 /** Who holds which role. Guardians are listed only when `fromBlock` (the vault's creation block or earlier) is given. */
 export async function getSecurityRoles(client: AnyPublicClient, vault: Address, fromBlock?: bigint): Promise<SecurityRoles> {
   const roles = await rolesOf(client, vault, Number(await read<bigint>(client, vault, "vaultVersion")));
-  if (fromBlock !== undefined) roles.guardians = (await historyOf(client, vault, fromBlock, await client.getBlockNumber())).guardians;
+  if (fromBlock !== undefined) roles.guardians = (await historyOf(client, vault, fromBlock, await client.getBlockNumber({ cacheTime: 0 }))).guardians;
   return roles;
 }
 
@@ -121,7 +123,7 @@ async function rolesOf(client: AnyPublicClient, vault: Address, version: number)
  * `fromBlock`: the vault's creation block or earlier; if events are missing this throws rather than return too few.
  */
 export async function getPendingOperations(client: AnyPublicClient, vault: Address, fromBlock: bigint): Promise<PendingOperation[]> {
-  const { scheduled } = await historyOf(client, vault, fromBlock, await client.getBlockNumber());
+  const { scheduled } = await historyOf(client, vault, fromBlock, await client.getBlockNumber({ cacheTime: 0 }));
   return pendingOf(client, vault, scheduled);
 }
 
@@ -188,7 +190,7 @@ export async function getVaultHealth(client: AnyPublicClient, vault: Address, fr
     read<bigint>(client, vault, "nextPolicyId"),
     read<bigint>(client, vault, "epoch"),
   ]);
-  const history = fromBlock === undefined ? undefined : await historyOf(client, vault, fromBlock, await client.getBlockNumber());
+  const history = fromBlock === undefined ? undefined : await historyOf(client, vault, fromBlock, await client.getBlockNumber({ cacheTime: 0 }));
   if (history) roles.guardians = history.guardians;
   const implementation = getAddress(`0x${(implWord ?? "0x").slice(2).padStart(64, "0").slice(24)}`);
   const testChain = TEST_CHAINS.includes(chainId);
