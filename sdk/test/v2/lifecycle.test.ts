@@ -102,9 +102,8 @@ test("the vault check says nothing it has not read", async () => {
   assert.equal(below?.level, "danger");
   assert.match(below!.text, /2\.5\.0 is ready to install, and one of the releases before it is an URGENT/);
   // a registry that cannot be read is an error, never "not usable" or "nothing urgent"
-  for (const name of ["isApproved", "versionOf", "latestVersion", "allReleases", "isUrgent"]) {
-    await assert.rejects(getVaultHealth(mock({ ...listed, [name]: new Error("429") }), VAULT), /429/, name);
-  }
+  await Promise.all(["isApproved", "versionOf", "latestVersion", "allReleases", "isUrgent"].map((name) =>
+    assert.rejects(getVaultHealth(mock({ ...listed, [name]: new Error("429") }), VAULT), /429/, name)));
   // junk with a high number, revoked long ago, does not hide the newest usable release
   const junk = { latestVersion: 30_401n, latestRelease: A(9), allReleases: [IMPL, A(9), A(7)], isApproved: (x: Hex) => x !== A(9), versionOf: (x: Hex) => (x === A(7) ? 20_500n : 20_401n) };
   assert.match((await finding(mock(junk), "release"))!.text, /2\.5\.0 is ready to install/);
@@ -114,7 +113,8 @@ test("the vault check says nothing it has not read", async () => {
   assert.match((await finding(mock({ ...older, isUrgent: (x: Hex) => x === A(9) }), "release"))!.text, /2\.4\.2 is ready to install and is an URGENT/);
   assert.match((await finding(mock({ ...older, latestRelease: none, isUrgent: none }), "release"))!.text, /cannot say whether it is ready/);
   assert.match((await finding(mock({ versionOf: 0n, isApproved: false }), "release"))!.text, /not listed/);
-  assert.match((await finding(mock({ isApproved: false }), "release"))!.text, /revoked/);
+  assert.match((await finding(mock({ isApproved: false }), "release"))!.text, /revoked.*No newer release is ready/);
+  assert.match((await finding(mock({ ...one, isApproved: (x: Hex) => x === A(9) }), "release"))!.text, /revoked.*2\.5\.0 is ready to install/);
 });
 
 test("a router among the payees is reported", async () => {
@@ -144,6 +144,11 @@ test("the keys that sign payments hold no other role", async () => {
   });
   assert.match((await finding(session(4), "co-signer"))!.text, /session 0/);
   assert.notEqual((await finding(session(3), "co-signer"))?.level, "danger");
+  assert.equal(await finding(session(4), "sessions-partial"), undefined);
+  // the admin's own key as the key of a session; and more sessions than are read
+  const byAdmin = mock({ nextSessionId: SESSIONS + 40n, envelopes: [true, 0, 0n, 4], policies: (id: bigint) => (id >= SESSIONS ? [A(1), true, 1_900_000_000, 3n, 0n, zeroAddress, 2n, 4] : [A(0x50), true, 0, 3n, 0n, zeroAddress, 0n, 0]) });
+  assert.match((await finding(byAdmin, "separate-keys"))!.text, /signs payments \(session \d+\) = .*admin/);
+  assert.equal((await finding(byAdmin, "sessions-partial"))?.level, "info");
 });
 
 test("limits: a bucket that refills fast, and native coin nobody tracks", async () => {

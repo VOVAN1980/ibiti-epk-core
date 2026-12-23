@@ -266,7 +266,7 @@ export async function getVaultHealth(
   const urgent = newer.some((x) => x.urgent);
   if (usable === undefined || listed === undefined || latest === undefined) add("release", "warning", "The vault's release registry did not answer as one.");
   else if (listed === 0n) add("release", "danger", "The code this vault runs is not listed in its registry at all.");
-  else if (!usable) add("release", "danger", `The registry no longer approves the code this vault runs (${v(version)}): it was revoked. Read the release notes and upgrade.`);
+  else if (!usable) add("release", "danger", `The registry no longer approves the code this vault runs (${v(version)}): it was revoked. ${best ? `${v(best.version)} is ready to install.` : "No newer release is ready to install yet: read the release notes, and pause the vault if they say so."}`);
   else if (best) {
     const how = best.urgent ? " and is an URGENT security fix" : urgent ? ", and one of the releases before it is an URGENT security fix" : "";
     add("release", urgent ? "danger" : "warning", `The vault runs ${v(version)}; ${v(best.version)} is ready to install${how}.`);
@@ -309,7 +309,12 @@ export async function getVaultHealth(
   const nextSession = (await readOrAbsent<bigint>(() => client.readContract({ address: vault, abi: epkVaultAbi, functionName: "nextSessionId" }))) ?? 0n;
   const firstSession = nextSession - MAX_SESSIONS_READ > SESSION_ID_BASE ? nextSession - MAX_SESSIONS_READ : SESSION_ID_BASE;
   const sessionIds = nextSession > firstSession ? Array.from({ length: Number(nextSession - firstSession) }, (_, i) => firstSession + BigInt(i)) : [];
-  const sessions = (await inBatches(sessionIds, 25, readPolicy)).filter((x) => isLive(x.p));
+  const sessions: typeof allPolicies = [];
+  for (const x of (await inBatches(sessionIds, 25, readPolicy)).filter((y) => isLive(y.p))) {
+    const envelope = await read<readonly unknown[]>(client, vault, "envelopes", [(x.p[6] as bigint) - 1n]);
+    if (envelope[0] && Number(envelope[3]) === Number(x.p[7])) sessions.push(x); // switching an envelope off ends its sessions
+  }
+  const called = (id: bigint) => (id >= SESSION_ID_BASE ? `session ${id - SESSION_ID_BASE}` : `policy ${id}`);
 
   const envelopeIds = [...new Set([...Array.from({ length: FIRST_ENVELOPES }, (_, i) => BigInt(i)), ...(more.envelopes ?? []), ...(history?.envelopes ?? [])])];
   const envelopeGuards =
@@ -337,6 +342,7 @@ export async function getVaultHealth(
     add("old-guard-asleep", "info", `A guard with older rules (${waiting.join(", ")}) is still set in a closed envelope or in a policy that is switched off or expired: replace it before you switch that on again.`);
   }
   if (nextPolicyId > MAX_POLICIES_READ) add("policies-partial", "info", `Only the first ${MAX_POLICIES_READ} policies were looked at (guards, signing keys).`);
+  if (firstSession > SESSION_ID_BASE) add("sessions-partial", "info", `Only the last ${MAX_SESSIONS_READ} sessions were looked at (signing keys).`);
   if (!history && version >= 20_100) {
     add("envelopes-partial", "info", `Guards of session envelopes were checked for the ids 0-${FIRST_ENVELOPES - 1}${more.envelopes?.length ? ` and ${more.envelopes.join(", ")}` : ""} only: pass fromBlock to find all envelopes.`);
   }
@@ -362,25 +368,20 @@ export async function getVaultHealth(
   }
 
   // ---- the keys that sign payments: hot keys, so they must hold no other role
-  const signers = [...new Map(policies.map((x) => [(x.p[0] as string).toLowerCase(), x])).values()];
+  const signers = [...new Map([...sessions, ...policies].map((x) => [(x.p[0] as string).toLowerCase(), x])).values()];
   for (const { id, p } of signers) {
     const signer = p[0] as Address;
     const roles = held.filter(([name, a]) => name !== "co-signer" && a.toLowerCase() === signer.toLowerCase()).map(([name]) => name);
     if (await read<boolean>(client, vault, "isGuardian", [signer])) roles.push("a guardian");
-    if (roles.length) overlaps.push(`the key that signs payments (policy ${id}) = ${roles.join(", ")} (${signer})`);
+    if (roles.length) overlaps.push(`the key that signs payments (${called(id)}) = ${roles.join(", ")} (${signer})`);
   }
   if (overlaps.length) add("separate-keys", "danger", `One key holds two roles: ${overlaps.join("; ")}. Give each role its own key.`);
-  else add("separate-keys", "ok", "Every role has its own address, and no policy is signed with one of them.");
+  else add("separate-keys", "ok", "Every role has its own address, and none of them signs payments.");
 
   // ---- co-signer: independent of the keys that sign payments?
   if (roles.coSigner !== zeroAddress) {
     const own = (x: { p: readonly unknown[] }) => (x.p[0] as string).toLowerCase() === roles.coSigner.toLowerCase();
-    const ownSessions: string[] = [];
-    for (const x of sessions.filter(own)) {
-      const envelope = await read<readonly unknown[]>(client, vault, "envelopes", [(x.p[6] as bigint) - 1n]);
-      if (envelope[0] && Number(envelope[3]) === Number(x.p[7])) ownSessions.push(`session ${x.id - SESSION_ID_BASE}`); // switching an envelope off ends its sessions
-    }
-    const same = [...policies.filter(own).map((x) => `policy ${x.id}`), ...ownSessions];
+    const same = [...policies, ...sessions].filter(own).map((x) => called(x.id));
     if (same.length) add("co-signer", "danger", `The co-signer also signs payments (${same.join(", ")}), so it adds no second approval. Use a separate key on a separate machine.`);
   }
 
