@@ -7,7 +7,7 @@
   ],
   "chainId": 97,
   "explorer": "https://testnet.bscscan.com",
-  "vault": "0x3554E5388D2C4E61830A40D83523cD3b2e5E2AB8",
+  "vault": "0x38bcCfD7C68feaC3440d28600A5Ec61378a4e1ec",
   "startBlock": "latest",
   "pollSeconds": 3,
   "recheckMinutes": 1,

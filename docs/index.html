@@ -123,7 +123,7 @@
       </div>
 
       <div class="crystal terminal reveal" data-type>
-        <div class="term-bar"><div class="term-dots"><i></i><i></i><i></i></div><div class="term-title">vault 0x3554…2AB8 · rejected on-chain</div></div>
+        <div class="term-bar"><div class="term-dots"><i></i><i></i><i></i></div><div class="term-title">vault 0x38bc…e1ec · rejected on-chain</div></div>
         <div class="term-body"><span class="ln c-dim">#   attempt                                 vault's answer          result</span>
 <span class="ln">4a  agent pays 60 eUSD, 50 left in budget   <span class="c-hi">BudgetExceeded</span>          <span class="c-bad">REJECTED</span></span>
 <span class="ln">4b  agent pays an unknown address           <span class="c-hi">DestinationNotAllowed</span>   <span class="c-bad">REJECTED</span></span>
@@ -142,22 +142,22 @@
       <div class="grid g3" style="margin-top:18px">
         <article class="crystal hover attack reveal d1"><span class="who">Hacked agent</span><h3>Tries to overspend its budget</h3>
           <p class="card-text">Its session has a budget of 100 eUSD, refilled over a day; it already spent 50 and asks for 60.</p>
-          <div class="answer"><span class="err">BudgetExceeded</span><a class="txlink" target="_blank" rel="noopener" href="https://testnet.bscscan.com/tx/0x255e9d65b618b44b710d6ea162a9eb7b60910409541aa8b7b322aef6f6ab13a0">tx 0x255e…13a0 ↗</a></div></article>
+          <div class="answer"><span class="err">BudgetExceeded</span><a class="txlink" target="_blank" rel="noopener" href="https://testnet.bscscan.com/tx/0x034c0af9b219040ba477069d563ab442ff4f35844f08f3bc403a682acba29123">tx 0x034c…9123 ↗</a></div></article>
         <article class="crystal hover attack reveal d2"><span class="who">Hacked agent</span><h3>Sends money to a new address</h3>
           <p class="card-text">The vault only pays addresses on its own list — the owner's treasury.</p>
-          <div class="answer"><span class="err">DestinationNotAllowed</span><a class="txlink" target="_blank" rel="noopener" href="https://testnet.bscscan.com/tx/0x8ab696a3fcd05c9c542767f4b0b94bafa01ea7ef42d774c509642c15577f4796">tx 0x8ab6…4796 ↗</a></div></article>
+          <div class="answer"><span class="err">DestinationNotAllowed</span><a class="txlink" target="_blank" rel="noopener" href="https://testnet.bscscan.com/tx/0x60940a25983ff9b4abaaf8cca2e5e1963552a2b97e423b9f1735f71b04b93be2">tx 0x6094…3be2 ↗</a></div></article>
         <article class="crystal hover attack reveal d3"><span class="who">Hacked agent</span><h3>Calls a function it may not use</h3>
           <p class="card-text">Token approvals are the classic drain. This agent's envelope allows only transfers, so <code>approve()</code> is refused.</p>
-          <div class="answer"><span class="err">CallNotAllowed</span><a class="txlink" target="_blank" rel="noopener" href="https://testnet.bscscan.com/tx/0x6bd697d456d0d5afe6d90b66d89003b482e3b4285e8797118082bb3bc77dcb4c">tx 0x6bd6…cb4c ↗</a></div></article>
+          <div class="answer"><span class="err">CallNotAllowed</span><a class="txlink" target="_blank" rel="noopener" href="https://testnet.bscscan.com/tx/0x177c3a3d75d9266067e1fca09351689b3fb4688d83e268492b6651951d5783dc">tx 0x177c…83dc ↗</a></div></article>
         <article class="crystal hover attack reveal d1"><span class="who">Forger</span><h3>Signs with the wrong key</h3>
           <p class="card-text">Only the session's own key can authorise a batch.</p>
-          <div class="answer"><span class="err">BadSignature</span><a class="txlink" target="_blank" rel="noopener" href="https://testnet.bscscan.com/tx/0xd8f5391f87e3841f12b48c07c1c5dda052ec0c9bfa0783412e17cfcd02bd3e05">tx 0xd8f5…3e05 ↗</a></div></article>
+          <div class="answer"><span class="err">BadSignature</span><a class="txlink" target="_blank" rel="noopener" href="https://testnet.bscscan.com/tx/0x1592364ef03b96831b4899e88bbd2d9e9177d9d79a98542eafb4b4cab140fd63">tx 0x1592…fd63 ↗</a></div></article>
         <article class="crystal hover attack reveal d2"><span class="who">Stranger</span><h3>Replays the agent's valid signature</h3>
           <p class="card-text">A signature alone is not enough — only the agent itself may submit it.</p>
-          <div class="answer"><span class="err">AgentNotAllowed</span><a class="txlink" target="_blank" rel="noopener" href="https://testnet.bscscan.com/tx/0xae981e547b551c3ce5e641971e93758fe0a4be39b68570d1c9c7043871d4b03d">tx 0xae98…b03d ↗</a></div></article>
+          <div class="answer"><span class="err">AgentNotAllowed</span><a class="txlink" target="_blank" rel="noopener" href="https://testnet.bscscan.com/tx/0xb0d8d493e6ca098612a53c6fca1a5120ac65be7764d574eeecd5696fab3232c6">tx 0xb0d8…32c6 ↗</a></div></article>
         <article class="crystal hover attack reveal d3"><span class="who">After a panic</span><h3>An old session tries again</h3>
           <p class="card-text">A panic revokes every earlier permission for good; only new sessions work after recovery.</p>
-          <div class="answer"><span class="err">PolicyInactive</span><a class="txlink" target="_blank" rel="noopener" href="https://testnet.bscscan.com/tx/0xe68f9e8cc7c5e848cd0a9914f0e6ef26db7a7d49047481c1a243562dd2ee8aa8">tx 0xe68f…8aa8 ↗</a></div></article>
+          <div class="answer"><span class="err">PolicyInactive</span><a class="txlink" target="_blank" rel="noopener" href="https://testnet.bscscan.com/tx/0x146ab16ce704b0956b760e2f4dfaf51dcc7f8496d3fdf9d0fc7b1d38d29a18e4">tx 0x146a…18e4 ↗</a></div></article>
       </div>
     </div>
   </section>
@@ -172,10 +172,10 @@
           cancel it while it waits. The EPK Watchtower is a guardian that keeps watching while it runs; an always-on service is next.</p>
         <ol class="steps">
           <li class="bad"><strong>The thief uses the real admin key</strong> to schedule "allow payments to my address".</li>
-          <li class="good"><strong>The Watchtower cancels it 6 blocks (about 3 seconds) later</strong> — no human involved.</li>
+          <li class="good"><strong>The Watchtower cancels it 8 blocks (3.6 seconds) later</strong> — no human involved.</li>
           <li class="bad"><strong>The thief tries to push it through anyway</strong> and the vault answers <code>UnknownOperation</code>: the change no longer exists.</li>
           <li class="bad"><strong>The thief tries to redirect the owner's cold wallet</strong> to their own address — so that an evacuation would pay them.</li>
-          <li class="good"><strong>Cancelled too, 4 blocks later.</strong> The owner then evacuates: all 9,940 eUSD go to the cold wallet registered in advance, in one transaction.</li>
+          <li class="good"><strong>Cancelled too, 6.3 seconds later.</strong> The owner then evacuates: all 9,940 eUSD go to the cold wallet registered in advance, in one transaction.</li>
         </ol>
         <div class="cta" style="justify-content:flex-start;margin-top:28px">
           <a class="btn btn-ghost btn-small" target="_blank" rel="noopener" href="https://github.com/VOVAN1980/ibiti-epk-core/tree/master/watchtower">How the Watchtower works ↗</a>
@@ -183,21 +183,21 @@
       </div>
       <div class="crystal terminal reveal d2" data-type data-tilt>
         <div class="term-bar"><div class="term-dots"><i></i><i></i><i></i></div><div class="term-title">epk watchtower · live log · UTC</div></div>
-        <div class="term-body"><span class="ln c-dim">23:42:29  watching vault 0x3554…2ab8</span>
+        <div class="term-body"><span class="ln c-dim">03:19:58  watching vault 0x38bc…e1ec</span>
 <span class="ln c-dim">          guardian 0xD1e7…7Fa0 · confirmed by the vault</span>
 <span class="ln"> </span>
-<span class="ln c-bad">23:42:45  UNEXPECTED change by 0xa2bd…15f8</span>
+<span class="ln c-bad">03:20:26  UNEXPECTED change by 0xa2bd…15f8</span>
 <span class="ln c-bad">          addDestination(0x…bad1)</span>
-<span class="ln c-ok">23:42:48  STOPPED — change cancelled</span>
-<span class="ln c-ok">          tx 0xcc9c…dd57 · block 147750847</span>
+<span class="ln c-ok">03:20:29  STOPPED — change cancelled</span>
+<span class="ln c-ok">          tx 0x2abd…4272 · block 150078908</span>
 <span class="ln c-warn">thief: executeScheduled(…) → UnknownOperation</span>
 <span class="ln"> </span>
-<span class="ln c-bad">23:43:17  CHANGE THE COLD WALLET by 0xa2bd…15f8</span>
+<span class="ln c-bad">03:20:55  CHANGE THE COLD WALLET by 0xa2bd…15f8</span>
 <span class="ln c-bad">          setColdWallet(0x…bad2)</span>
-<span class="ln c-ok">23:43:20  STOPPED — change cancelled</span>
-<span class="ln c-ok">          tx 0xc72b…c809 · block 147750917</span>
+<span class="ln c-ok">03:20:58  STOPPED — change cancelled</span>
+<span class="ln c-ok">          tx 0xb414…3457 · block 150078974</span>
 <span class="ln"> </span>
-<span class="ln c-warn">23:43:49  vault PAUSED by the recovery key</span>
+<span class="ln c-warn">03:21:26  vault PAUSED by the recovery key</span>
 <span class="ln c-dim">          evacuated: 9,940 eUSD → the owner's cold wallet</span>
 <span class="ln c-ok">moved by the thief: 0 eUSD <span class="caret"></span></span></div>
         <div class="scanline"></div><div class="beam"></div>
@@ -231,14 +231,14 @@
           <div class="icon tone-cyan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 11-3-6.7"/><path d="M21 3v6h-6"/></svg></div>
           <h3>Upgrades without moving funds — only if the owner wants</h3>
           <p class="card-text">New versions go through a public registry with a 7-day waiting window. A vault opts in through its
-            own timelock (at least 2 days, running in parallel since 2.1; 5 minutes on test networks) that guardians can veto. Same address, same funds. Nobody — including IBITI Labs —
+            own timelock (at least 2 days, running in parallel; 5 minutes on test networks) that guardians can veto. Same address, same funds. Nobody — including IBITI Labs —
             can upgrade a customer's vault for them.</p>
         </article>
         <article class="crystal hover pad reveal d1">
           <div class="icon tone-green"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l8 4v6c0 5-3.4 8.7-8 10-4.6-1.3-8-5-8-10V6l8-4z"/><path d="M9 12l2 2 4-4"/></svg></div>
           <h3>Built and checked like infrastructure</h3>
-          <p class="card-text">229 contract tests pass (3 fork tests skipped), plus 30 Watchtower and 19 SDK tests, including fuzzing and stateful
-            invariants (compromised operator, admin and session manager), Slither static analysis with every finding fixed or justified, five internal security reviews,
+          <p class="card-text">249 contract tests pass (3 more run against live networks), plus 97 Watchtower and 24 SDK tests, including fuzzing and stateful
+            invariants (compromised operator, admin and session manager), Slither static analysis with every finding fixed or justified, six internal security reviews,
             deployed bytecode checked against this repository's build.</p>
         </article>
       </div>
@@ -269,13 +269,13 @@
           <h3>From the command line</h3>
           <div class="cmd"><span class="c-dim"># Python 3 only — no packages, no keys</span>
 git clone https://github.com/VOVAN1980/ibiti-epk-core
-cd ibiti-epk-core &amp;&amp; git checkout e0d6344   <span class="c-dim"># the commit the evidence was published with</span>
+cd ibiti-epk-core &amp;&amp; git checkout @COMMIT   <span class="c-dim"># the commit the evidence was published with</span>
 git checkout master -- scripts/v2/verify_evidence.py   <span class="c-dim"># today's checker: asks several public nodes</span>
 python scripts/v2/verify_evidence.py
 
 <span class="c-dim"># + byte-for-byte: on-chain code = the published source, compiled</span>
 forge build &amp;&amp; python scripts/v2/verify_evidence.py --build</div>
-          <p class="card-text" style="margin-top:16px">Last run (2026-12-11): <b style="color:#fff">137 checks OK, 0 mismatches</b>;
+          <p class="card-text" style="margin-top:16px">Last run (2026-12-23): <b style="color:#fff">137 checks OK, 0 mismatches</b>;
             with <code>--build</code> the vault implementation, its emergency module, the factory and the vault proxy equal the repository's build.</p>
         </div>
       </div>
@@ -317,7 +317,7 @@ forge build &amp;&amp; python scripts/v2/verify_evidence.py --build</div>
         <h2>Honest status.</h2>
       </div>
       <div class="road r4">
-        <div class="crystal st now reveal"><div class="when">Nov 2026 · now</div><h3>EPK 2.4 on testnet</h3><p>Per-customer vaults, agent sessions, Watchtower, guarded swaps, emergency evacuation to the owner's cold wallet, a fast track for urgent security fixes that each owner still approves, opt-in upgrades at the same address in minutes on test networks, TypeScript SDK, public proof.</p></div>
+        <div class="crystal st now reveal"><div class="when">Dec 2026 · now</div><h3>EPK 2.4.1 on testnet</h3><p>Per-customer vaults, agent sessions, Watchtower, guarded swaps, emergency evacuation to the owner's cold wallet, a fast track for urgent security fixes that each owner still approves, opt-in upgrades at the same address in minutes on test networks, TypeScript SDK, public proof.</p></div>
         <div class="crystal st reveal d1"><div class="when">next</div><h3>Watchtower service</h3><p>Always-on Watchtower with alerts for every vault owner.</p></div>
         <div class="crystal st reveal d2"><div class="when">then</div><h3>Independent audit</h3><p>Professional audit of vault, sessions and upgrades; public bug bounty.</p></div>
         <div class="crystal st reveal d3"><div class="when">after the audit</div><h3>Mainnet</h3><p>Production deployments under commercial licenses.</p></div>

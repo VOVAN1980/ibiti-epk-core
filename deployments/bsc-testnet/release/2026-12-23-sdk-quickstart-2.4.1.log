@@ -1,0 +1,8 @@
+03:01:45  1. vault created: 0x0f6D1599b6081965Be707F6fa967D21c6103925f (predicted correctly)
+03:02:07  2. configured: limit 0.002 tBNB (refilled over a day), payee 0x1ed8343a…, policy #0 for the bot
+03:02:20  3. setup finalized; vault holds 0.003 tBNB
+03:02:25  4. bot paid 0.0005 tBNB to the treasury: tx 0x40d5ac93d30dca1ea27dff1b03869abe5845d084a6468967e41428a5cae1db31
+03:02:25     left today: 0.001500069444444444 tBNB
+03:02:25  5a. stolen key pays a stranger -> CallNotAllowed: This target + function is not allowed for the policy / session envelope. → Owner: allow it with setCall / setEnvelopeCall (timelocked). (A called token or router can return the same error data: confirm on the vault before loosening anything.)
+03:02:25  5b. stolen key tries to take more than today's limit -> LimitExceeded(0x0000000000000000000000000000000000000000, 2000000000000000, 1500069444444444): The vault-wide limit for this asset in the current window would be exceeded. → Wait for the window to refill (availableToSpend) or raise the limit through the timelock. (A called token or router can return the same error data: confirm on the vault before loosening anything.)
+03:02:25  done. Your vault: https://testnet.bscscan.com/address/0x0f6D1599b6081965Be707F6fa967D21c6103925f

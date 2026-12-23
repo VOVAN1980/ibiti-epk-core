@@ -27,12 +27,9 @@ Verified locally on 2026-11-07: `0 result(s) found` for `contracts/v2/`; the ful
 (including all v2 fuzz and invariant tests) passed after the changes. Re-run on 2026-11-08 after the fifth review
 (guard fixes): 0 results.
 
-**Current state (2026-11-19, release 2.4.0, the code frozen for the audit): 27 results, all explained in §2e.**
-All 27 are in the emergency module that arrived with 2.3.0 (`EPKVaultEmergency`, which shares the vault's storage
-layout `EPKVaultLayout`) and in the vault's `fallback` that reaches it; none is in the 2.4.0 changes. They are
-explained here rather than marked inline, because any edit to `EPKVault.sol` — even a comment — changes the
-compiled metadata, and the frozen source must keep matching the 2.4.0 contracts deployed on the test networks byte
-for byte. The inline markers come with the next code change (e.g. an audit fix).
+**Current state (2026-12-23, release 2.4.1): 32 results, all explained in §2e–§2g and listed in
+[`slither-baseline.json`](slither-baseline.json).** They come from the emergency module (`EPKVaultEmergency`), which shares the
+vault's storage layout and is reached only through the vault; none needs a change in the code.
 
 ## 1. Fixed in code
 

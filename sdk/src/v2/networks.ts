@@ -38,10 +38,10 @@ export const networks = {
     },
     /** the live guard demo on EPKVault 2.4.1 (docs/TESTNET_GUARDS.md) — read-only reference */
     demo: {
-      guardVault: "0x304339F733E76bDfD7750cB631A48907019e7D2A" as Address,
-      dexGuard: "0xFfA943e8DE9079B5286Ba92E89d3BbAFAcC7840b" as Address,
-      threatFeed: "0x5060Da95F8E84695a81E39681e87ec8e4EA91BbB" as Address,
-      compositeGuard: "0x3D406EeD096997d3e68fB52AE229E1C7d5B0ACf0" as Address,
+      guardVault: "0x1BBf00c9d7BaC15D9f33eD062037Eb8fb111eBf9" as Address,
+      dexGuard: "0x9B67712dfe24C3325c2D9459eC27f6EF347F5Bc7" as Address,
+      threatFeed: "0x6866E70C1178eFb239015C1813A3034358aB12B9" as Address,
+      compositeGuard: "0xDC476856BFC361F4b9Ac29bB23e871f9EEB008fC" as Address,
     },
   },
   opbnbTestnet: {

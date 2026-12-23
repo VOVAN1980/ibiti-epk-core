@@ -1,0 +1,224 @@
+EPK v2 evidence check — nodes, asked in this order (the next one only when a node has no answer):
+  1. https://bsc-testnet.bnbchain.org
+  2. https://97.rpc.thirdweb.com
+  3. https://bsc-testnet-rpc.publicnode.com
+
+Network
+  OK   chainId 97 (expected 97, BSC Testnet)
+
+Document vs evidence file
+  OK   docs/TESTNET_V2.md and deployments/bsc-testnet/epk-v2-evidence.json list the same 23 transactions
+  OK   every contract linked in the document is in the evidence file
+
+Contracts and bytecode
+  OK   0x6Fd530e72590f8860D5c66F95597E3685Ef65E65  EPKVault 2.4.1 implementation: has code (24,421 bytes)
+  OK   code hash 0xef50c91a2454b7f64bb6901eecdffee51e8b82bcb1ce3bdf76d9c2bf52c31a19 = recorded 0xef50c91a24...
+  OK   registry pins this exact code hash (version 20401, revoked: False)
+         usable by vaults from 2026-12-23 02:55 UTC
+  OK   vaultVersion() = 20401 (claimed 20401)
+  OK   0x44B6465Db80725c5f93Bc65D9089Ec9Da3B42dc2  EPKVaultEmergency — the 2.4.1 release's emergency module, deployed by the implementation: has code (3,758 bytes)
+  OK   code hash 0xc90466f0d8ddde27c4d296615147a7b4722fc974b697d5d78b3680ee8c4c53a5 = recorded 0xc90466f0d8...
+  OK   0x58F6DBC46F0910c756AE1876f5CeC66a06Aa1138  EPKRegistry with a security council (5-minute test-network release window): has code (3,237 bytes)
+  OK   code hash 0x0647d1c66888e1d31a836dba1d5aa32b17054e1881e19d8d03521c5693e40437 = recorded 0x0647d1c668...
+  OK   0x251B9939A2F9A5dA21F212De54d7CF127196bFe0  EPKVaultFactory for 2.4.1 — the SDK's public factory: has code (2,331 bytes)
+  OK   code hash 0xf6e42e12a0b9fc5f85a6caa59752cff92603eaebd8ed0ef42fb07d4559233cf1 = recorded 0xf6e42e12a0...
+  OK   0x84649B8cb58A572a9DA6F00b24D1Dc6412443d8b  EPK Demo USD (eUSD) test token: has code (1,813 bytes)
+  OK   code hash 0x68724c5bdcefd3acc796b2a88ae111701eb10c530ce56c7d0e678c97f05d87b0 = recorded 0x68724c5bdc...
+  OK   0x38bcCfD7C68feaC3440d28600A5Ec61378a4e1ec  Demo vault (customer proxy): has code (137 bytes)
+  OK   code hash 0x977344e1e5061d2263e439dd020b5d5d5d721448701c6f8d4ef63c80bebd7502 = recorded 0x977344e1e5...
+  OK   EIP-1967 implementation slot -> implementation (0x6fd530e72590f8860d5c66f95597e3685ef65e65)
+
+Transactions
+  1   0x417fdd6aa8...  admin creates the demo vault through the public 2.4.1 factory (5-minute timelock, the owner's cold wallet registered)
+         block 150077952, 2026-12-23 03:13:18 UTC
+  OK   sent by admin (0xa2bd166173925e5b8e640f091b0f3becbbbe15f8) to factory
+  OK   succeeded on-chain
+  OK   event VaultCreated from factory
+  2   0xfdf14ff1c3...  setup finalized: 1,000 eUSD/day vault limit, 100 eUSD/day per agent session, only the treasury allowed
+         block 150077990, 2026-12-23 03:13:35 UTC
+  OK   sent by admin (0xa2bd166173925e5b8e640f091b0f3becbbbe15f8) to vault
+  OK   succeeded on-chain
+  OK   event SetupFinalized from vault
+  3a  0x61c8cdf0e8...  session manager opens an AI-agent session (3 days)
+         block 150078024, 2026-12-23 03:13:50 UTC
+  OK   sent by sessionManager (0xbb99385fcf813f59d86d53f454755d48d019f862) to vault
+  OK   succeeded on-chain
+  OK   event SessionOpened from vault
+  3b  0xa9d1d1dfd7...  the agent pays 50 eUSD to the treasury on its own
+         block 150078028, 2026-12-23 03:13:52 UTC
+  OK   sent by agent (0xcc3b10e3fcbfc15a0b7942b6f06a7c5efb3fde16) to vault
+  OK   succeeded on-chain
+  OK   event Executed from vault
+  OK   event Outflow from vault, amounts 50 / 950 eUSD
+  OK   event Transfer from token, amounts 50 eUSD
+  4a  0x034c0af9b2...  agent pays 60 eUSD with 50 left in its budget
+         block 150078038, 2026-12-23 03:13:56 UTC
+  OK   sent by agent (0xcc3b10e3fcbfc15a0b7942b6f06a7c5efb3fde16) to vault
+  OK   rejected on-chain by revert, not out of gas (gas used 119,250 of 900,000)
+  OK   STRICT  saved trace (https://data-seed-prebsc-1-s1.binance.org:8545, 2026-12-23 03:13:58 UTC): this exact tx reverted with BudgetExceeded(token, 60 eUSD, 50.0046 eUSD)
+  4b  0x60940a2598...  agent pays to a non-allowlisted address
+         block 150078049, 2026-12-23 03:14:01 UTC
+  OK   sent by agent (0xcc3b10e3fcbfc15a0b7942b6f06a7c5efb3fde16) to vault
+  OK   rejected on-chain by revert, not out of gas (gas used 60,801 of 900,000)
+  OK   STRICT  saved trace (https://data-seed-prebsc-1-s1.binance.org:8545, 2026-12-23 03:14:03 UTC): this exact tx reverted with DestinationNotAllowed(0x000000000000000000000000000000000000dead)
+  4c  0x177c3a3d75...  agent calls approve (not in its envelope)
+         block 150078058, 2026-12-23 03:14:05 UTC
+  OK   sent by agent (0xcc3b10e3fcbfc15a0b7942b6f06a7c5efb3fde16) to vault
+  OK   rejected on-chain by revert, not out of gas (gas used 56,042 of 900,000)
+  OK   STRICT  saved trace (https://data-seed-prebsc-1-s1.binance.org:8545, 2026-12-23 03:14:07 UTC): this exact tx reverted with CallNotAllowed()
+  4d  0x1592364ef0...  batch signed by a key that is not the session key
+         block 150078068, 2026-12-23 03:14:10 UTC
+  OK   sent by agent (0xcc3b10e3fcbfc15a0b7942b6f06a7c5efb3fde16) to vault
+  OK   rejected on-chain by revert, not out of gas (gas used 70,412 of 900,000)
+  OK   STRICT  saved trace (https://data-seed-prebsc-1-s1.binance.org:8545, 2026-12-23 03:14:12 UTC): this exact tx reverted with BadSignature()
+  4e  0xb0d8d493e6...  a stranger submits the agent's valid signature
+         block 150078078, 2026-12-23 03:14:14 UTC
+  OK   sent by guardian2 (0xd1e73f683515d4a7a26d06ad6b0c64c62d4c7fa0) to vault
+  OK   rejected on-chain by revert, not out of gas (gas used 50,998 of 900,000)
+  OK   STRICT  saved trace (https://data-seed-prebsc-1-s1.binance.org:8545, 2026-12-23 03:14:16 UTC): this exact tx reverted with AgentNotAllowed()
+  5a  0xe847ca8393...  a guardian presses panic: everything stops at once
+         block 150078096, 2026-12-23 03:14:22 UTC
+  OK   sent by guardian1 (0xcd3951cdfab38c628a7396812c78c7f3d7c35f70) to vault
+  OK   succeeded on-chain
+  OK   event Paused from vault
+  OK   event EpochBumped from vault
+  5b  0xa292a854bf...  admin schedules unpause through the timelock (5 minutes on test networks)
+         block 150078099, 2026-12-23 03:14:24 UTC
+  OK   sent by admin (0xa2bd166173925e5b8e640f091b0f3becbbbe15f8) to vault
+  OK   succeeded on-chain
+  OK   event OperationScheduled from vault
+  6a  0x09da7f66c3...  admin executes the timelocked unpause (5 minutes after the panic)
+         block 150078816, 2026-12-23 03:19:47 UTC
+  OK   sent by admin (0xa2bd166173925e5b8e640f091b0f3becbbbe15f8) to vault
+  OK   succeeded on-chain
+  OK   event Unpaused from vault
+  OK   event OperationExecuted from vault
+  6b  0x5d63e57cb8...  session manager opens a new agent session
+         block 150078821, 2026-12-23 03:19:49 UTC
+  OK   sent by sessionManager (0xbb99385fcf813f59d86d53f454755d48d019f862) to vault
+  OK   succeeded on-chain
+  OK   event SessionOpened from vault
+  6c  0x86df0eedd8...  the agent pays 10 eUSD through the new session
+         block 150078825, 2026-12-23 03:19:51 UTC
+  OK   sent by agent (0xcc3b10e3fcbfc15a0b7942b6f06a7c5efb3fde16) to vault
+  OK   succeeded on-chain
+  OK   event Executed from vault
+  OK   event Outflow from vault, amounts 10 eUSD
+  OK   event Transfer from token, amounts 10 eUSD
+  6f  0x146ab16ce7...  the agent tries to pay through the old (pre-panic) session
+         block 150078835, 2026-12-23 03:19:55 UTC
+  OK   sent by agent (0xcc3b10e3fcbfc15a0b7942b6f06a7c5efb3fde16) to vault
+  OK   rejected on-chain by revert, not out of gas (gas used 43,409 of 900,000)
+  OK   STRICT  saved trace (https://data-seed-prebsc-1-s1.binance.org:8545, 2026-12-23 03:19:57 UTC): this exact tx reverted with PolicyInactive()
+  W1  0x68de7de512...  attacker with the stolen admin key schedules addDestination(0xBAD1)
+         block 150078900, 2026-12-23 03:20:25 UTC
+  OK   sent by admin (0xa2bd166173925e5b8e640f091b0f3becbbbe15f8) to vault
+  OK   succeeded on-chain
+  OK   event OperationScheduled from vault
+  W2  0x2abd0397fc...  the Watchtower (guardian2 key) cancels it, 8 blocks later
+         block 150078908, 2026-12-23 03:20:28 UTC
+  OK   sent by guardian2 (0xd1e73f683515d4a7a26d06ad6b0c64c62d4c7fa0) to vault
+  OK   succeeded on-chain
+  OK   event OperationCancelled from vault
+  W3  0x43ccf3f8a8...  attacker tries to execute the change anyway
+         block 150078943, 2026-12-23 03:20:44 UTC
+  OK   sent by admin (0xa2bd166173925e5b8e640f091b0f3becbbbe15f8) to vault
+  OK   rejected on-chain by revert, not out of gas (gas used 41,747 of 900,000)
+  OK   STRICT  saved trace (https://data-seed-prebsc-1-s1.binance.org:8545, 2026-12-23 03:20:46 UTC): this exact tx reverted with UnknownOperation()
+  E1  0x4bbad7e5a9...  attacker with the stolen admin key schedules setColdWallet(0xBAD2) — so that an evacuation would pay them
+         block 150078960, 2026-12-23 03:20:52 UTC
+  OK   sent by admin (0xa2bd166173925e5b8e640f091b0f3becbbbe15f8) to vault
+  OK   succeeded on-chain
+  OK   event OperationScheduled from vault
+  E2  0xb414de7da7...  the Watchtower (guardian2 key) cancels it, 14 blocks later
+         block 150078974, 2026-12-23 03:20:58 UTC
+  OK   sent by guardian2 (0xd1e73f683515d4a7a26d06ad6b0c64c62d4c7fa0) to vault
+  OK   succeeded on-chain
+  OK   event OperationCancelled from vault
+  E3  0x6ff58a92a4...  attacker tries to execute the cold-wallet change anyway
+         block 150079004, 2026-12-23 03:21:11 UTC
+  OK   sent by admin (0xa2bd166173925e5b8e640f091b0f3becbbbe15f8) to vault
+  OK   rejected on-chain by revert, not out of gas (gas used 41,747 of 900,000)
+  OK   STRICT  saved trace (https://data-seed-prebsc-1-s1.binance.org:8545, 2026-12-23 03:21:13 UTC): this exact tx reverted with UnknownOperation()
+  E4  0xe898aea7ff...  a guardian tries to evacuate — guardians stop, they never move funds
+         block 150079013, 2026-12-23 03:21:16 UTC
+  OK   sent by guardian1 (0xcd3951cdfab38c628a7396812c78c7f3d7c35f70) to vault
+  OK   rejected on-chain by revert, not out of gas (gas used 39,772 of 900,000)
+  OK   STRICT  saved trace (https://data-seed-prebsc-1-s1.binance.org:8545, 2026-12-23 03:21:17 UTC): this exact tx reverted with NotEvacuator()
+  E5  0x3b0f1e6c1a...  the owner's recovery key evacuates everything to the cold wallet registered at setup (and pauses the vault)
+         block 150079032, 2026-12-23 03:21:24 UTC
+  OK   sent by recovery (0x858cd2931f1b4afd83b4ef4f2b2cc6ea964ab41c) to vault
+  OK   succeeded on-chain
+  OK   event Paused from vault
+  OK   event EpochBumped from vault
+  OK   event Evacuated from vault, amounts 9940 eUSD
+  OK   event Transfer from token, amounts 9940 eUSD
+
+Checkpoints — the vault at fixed blocks
+  STATE  = historical state read from a node (most free nodes keep it only for recent blocks)
+  EVENTS = derived from event logs, when no node asked keeps the state
+  block 150077995: setup done, vault funded
+  OK   STATE (97.rpc.thirdweb.com) paused = False
+  OK   STATE (97.rpc.thirdweb.com) implementation = implementation
+  OK   STATE (97.rpc.thirdweb.com) vault eUSD balance = 10,000
+  OK   STATE (97.rpc.thirdweb.com) vault limit left today (eUSD) = 1,000
+  block 150078028: right after the agent's 50 eUSD payment
+  OK   STATE (97.rpc.thirdweb.com) paused = False
+  OK   STATE (97.rpc.thirdweb.com) implementation = implementation
+  OK   STATE (97.rpc.thirdweb.com) vault eUSD balance = 9,950
+  OK   STATE (97.rpc.thirdweb.com) vault limit left today (eUSD) = 950
+  OK   STATE (97.rpc.thirdweb.com) agent session budget left (eUSD) = 50
+  block 150078078: after all 5 attacks (nothing moved)
+  OK   STATE (97.rpc.thirdweb.com) paused = False
+  OK   STATE (97.rpc.thirdweb.com) implementation = implementation
+  OK   STATE (97.rpc.thirdweb.com) vault eUSD balance = 9,950
+  block 150078095: one block before the panic
+  OK   STATE (97.rpc.thirdweb.com) paused = False
+  OK   STATE (97.rpc.thirdweb.com) vault eUSD balance = 9,950
+  block 150078096: panic block
+  OK   STATE (97.rpc.thirdweb.com) paused = True
+  OK   STATE (97.rpc.thirdweb.com) implementation = implementation
+  OK   STATE (97.rpc.thirdweb.com) vault eUSD balance = 9,950
+  block 150078815: one block before the timelocked unpause
+  OK   STATE (97.rpc.thirdweb.com) paused = True
+  OK   STATE (97.rpc.thirdweb.com) vault eUSD balance = 9,950
+  block 150078816: unpause block
+  OK   STATE (97.rpc.thirdweb.com) paused = False
+  OK   STATE (97.rpc.thirdweb.com) implementation = implementation
+  OK   STATE (97.rpc.thirdweb.com) vault eUSD balance = 9,950
+  block 150078825: right after the new session's 10 eUSD payment
+  OK   STATE (97.rpc.thirdweb.com) paused = False
+  OK   STATE (97.rpc.thirdweb.com) implementation = implementation
+  OK   STATE (97.rpc.thirdweb.com) vault eUSD balance = 9,940
+  OK   STATE (97.rpc.thirdweb.com) agent session budget left (eUSD) = 90
+  block 150078835: after the old session's attempt (nothing moved)
+  OK   STATE (97.rpc.thirdweb.com) paused = False
+  OK   STATE (97.rpc.thirdweb.com) vault eUSD balance = 9,940
+  block 150078943: after the attacker's attempt (nothing moved, still unpaused)
+  OK   STATE (97.rpc.thirdweb.com) paused = False
+  OK   STATE (97.rpc.thirdweb.com) implementation = implementation
+  OK   STATE (97.rpc.thirdweb.com) vault eUSD balance = 9,940
+  block 150079013: after the guardian's evacuation attempt (nothing moved)
+  OK   STATE (97.rpc.thirdweb.com) paused = False
+  OK   STATE (97.rpc.thirdweb.com) implementation = implementation
+  OK   STATE (97.rpc.thirdweb.com) vault eUSD balance = 9,940
+  block 150079032: after the evacuation: everything in the owner's cold wallet, the vault paused
+  OK   STATE (97.rpc.thirdweb.com) paused = True
+  OK   STATE (97.rpc.thirdweb.com) implementation = implementation
+  OK   STATE (97.rpc.thirdweb.com) vault eUSD balance = 0
+
+Attack windows (vault balance before the first and after the last attack)
+  OK   STATE (97.rpc.thirdweb.com) attacks 4a-4e: blocks 150078028..150078078, 9,950 -> 9,950 eUSD, moved out: 0
+  OK   STATE (97.rpc.thirdweb.com) old-session attempt 6f: blocks 150078825..150078835, 9,940 -> 9,940 eUSD, moved out: 0
+  OK   STATE (97.rpc.thirdweb.com) stolen admin key W1-W3: blocks 150078899..150078943, 9,940 -> 9,940 eUSD, moved out: 0
+  OK   STATE (97.rpc.thirdweb.com) cold-wallet redirect and guardian evacuation E1-E4: blocks 150078959..150079013, 9,940 -> 9,940 eUSD, moved out: 0
+
+Demo vault now
+  implementation implementation (0x6fd530e72590f8860d5c66f95597e3685ef65e65), vaultVersion 20401
+  paused: True
+  eUSD balance: 0
+
+Rejection reasons proven by execution trace (STRICT): 9, by historical replay (REPLAY): 0
+Answers per node: bsc-testnet.bnbchain.org 83, 97.rpc.thirdweb.com 45, bsc-testnet-rpc.publicnode.com 0
+RESULT: 137 checks OK, 0 mismatches, 0 not checkable, 0 need an archive node (OLD: history no node asked still keeps) — everything checkable matches the evidence
+raw node answers archived: deployments/bsc-testnet/verification/2026-12-23-demo-rpc-snapshot.json (182 calls)

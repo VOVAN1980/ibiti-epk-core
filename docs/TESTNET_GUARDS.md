@@ -4,7 +4,7 @@ Goal: show on a real chain that **DexGuard**, **ThreatFeed V2** and **CompositeG
 trades — for an ordinary trading policy and for autonomous AI-agent sessions — using the **real
 PancakeSwap V2 router** and **real Chainlink price feeds** on BSC Testnet (chainId 97).
 
-Status: **done on 2026-12-10**, on an EPKVault **2.4.0** created through the **public 2.4.0
+Status: **done on 2026-12-23**, on an EPKVault **2.4.1** created through the **public 2.4.1
 factory** — the same way any integrator's vault is created (SDK `networks.bscTestnet.epk.factory`). Its
 registry and vault run the clocks of public test networks (`contracts/v2/EPKChains.sol`): a new release is
 usable after a 5-minute public window, a vault upgrades 5 minutes after scheduling, and the vault's own
@@ -28,8 +28,8 @@ allowed destination — could be swept by anyone, so DexGuard refuses any token 
   stablecoin with a fixed $1 test feed, and a small tUSD/WBNB pool on the real router. Anyone can trade
   with that pool and move its price; only the demo admin can mint tUSD. So before setup and before trading
   the scripts check the pool against Chainlink and, if it is more than 0.1 % away, the admin trades it back
-  to the Chainlink price. On this run the pool had moved before setup, so the admin swapped 0.0074 BNB for
-  tUSD into it; before trading it was at the price.
+  to the Chainlink price. On this run the pool was a little off before setup, so the admin sold 0.04 freshly
+  minted tUSD into it; before trading it was at the price.
 - **Session envelope 2** has the same calls but no guard — to show that an agent cannot use it to reach
   the router.
 - **Roles** (separate testnet keys, local `.env`, never committed): admin, two guardians, recovery, session
@@ -40,13 +40,13 @@ allowed destination — could be swept by anyone, so DexGuard refuses any token 
 
 | Contract | Address |
 |---|---|
-| EPKVault 2.4.0 implementation (the current public release) | [0xB391b1a92AEb6891DbC2f987eb5d117FC62FCc9E](https://testnet.bscscan.com/address/0xB391b1a92AEb6891DbC2f987eb5d117FC62FCc9E) |
-| EPKRegistry of the public stack (5-minute test-network release window) | [0x56B66a65300b2344c22191FD27a3C3Dccc958dfC](https://testnet.bscscan.com/address/0x56B66a65300b2344c22191FD27a3C3Dccc958dfC) |
-| EPKVaultFactory for 2.4.0 — the SDK's public factory | [0x0d0D4F2590962816Fc9dA07CF55Fa9E645D4DD67](https://testnet.bscscan.com/address/0x0d0D4F2590962816Fc9dA07CF55Fa9E645D4DD67) |
-| EPKVault 2.4.0 guard demo vault (proxy) | [0x304339F733E76bDfD7750cB631A48907019e7D2A](https://testnet.bscscan.com/address/0x304339F733E76bDfD7750cB631A48907019e7D2A) |
-| DexGuard (with the 2026-11-08 fixes) | [0xFfA943e8DE9079B5286Ba92E89d3BbAFAcC7840b](https://testnet.bscscan.com/address/0xFfA943e8DE9079B5286Ba92E89d3BbAFAcC7840b) |
-| ThreatFeed V2 (ThreatFeedGuard) | [0x5060Da95F8E84695a81E39681e87ec8e4EA91BbB](https://testnet.bscscan.com/address/0x5060Da95F8E84695a81E39681e87ec8e4EA91BbB) |
-| CompositeGuard (ThreatFeed V2 + DexGuard) | [0x3D406EeD096997d3e68fB52AE229E1C7d5B0ACf0](https://testnet.bscscan.com/address/0x3D406EeD096997d3e68fB52AE229E1C7d5B0ACf0) |
+| EPKVault 2.4.1 implementation (the current public release) | [0x6Fd530e72590f8860D5c66F95597E3685Ef65E65](https://testnet.bscscan.com/address/0x6Fd530e72590f8860D5c66F95597E3685Ef65E65) |
+| EPKRegistry of the public stack (5-minute test-network release window) | [0x58F6DBC46F0910c756AE1876f5CeC66a06Aa1138](https://testnet.bscscan.com/address/0x58F6DBC46F0910c756AE1876f5CeC66a06Aa1138) |
+| EPKVaultFactory for 2.4.1 — the SDK's public factory | [0x251B9939A2F9A5dA21F212De54d7CF127196bFe0](https://testnet.bscscan.com/address/0x251B9939A2F9A5dA21F212De54d7CF127196bFe0) |
+| EPKVault 2.4.1 guard demo vault (proxy) | [0x1BBf00c9d7BaC15D9f33eD062037Eb8fb111eBf9](https://testnet.bscscan.com/address/0x1BBf00c9d7BaC15D9f33eD062037Eb8fb111eBf9) |
+| DexGuard (with the 2026-11-08 fixes) | [0x9B67712dfe24C3325c2D9459eC27f6EF347F5Bc7](https://testnet.bscscan.com/address/0x9B67712dfe24C3325c2D9459eC27f6EF347F5Bc7) |
+| ThreatFeed V2 (ThreatFeedGuard) | [0x6866E70C1178eFb239015C1813A3034358aB12B9](https://testnet.bscscan.com/address/0x6866E70C1178eFb239015C1813A3034358aB12B9) |
+| CompositeGuard (ThreatFeed V2 + DexGuard) | [0xDC476856BFC361F4b9Ac29bB23e871f9EEB008fC](https://testnet.bscscan.com/address/0xDC476856BFC361F4b9Ac29bB23e871f9EEB008fC) |
 | tUSD — the guard demo's test stablecoin | [0xc58699856ED5c978F7bf47e46650Bdb23d9bB119](https://testnet.bscscan.com/address/0xc58699856ED5c978F7bf47e46650Bdb23d9bB119) |
 | fixed $1 test feed for tUSD | [0xD246D8d4d58d7b444159Bd8cFf9B6fb00f27105C](https://testnet.bscscan.com/address/0xD246D8d4d58d7b444159Bd8cFf9B6fb00f27105C) |
 | PancakeSwap V2 router (BSC Testnet, not ours) | [0xD99D1c33F9fC3444f8101754aBC46c52416550D1](https://testnet.bscscan.com/address/0xD99D1c33F9fC3444f8101754aBC46c52416550D1) |
@@ -60,42 +60,43 @@ allowed destination — could be swept by anyone, so DexGuard refuses any token 
 
 | # | What | Transaction | Result |
 |---|---|---|---|
-| D2 | admin creates a new EPKVault 2.4.0 through the PUBLIC 2.4.0 factory (5-minute test-network upgrade clocks) | [0x096d55e0…](https://testnet.bscscan.com/tx/0x096d55e093e5c7797af37a3dd28f4144657c4ac181c6f973cc54674e8a0d3e40) | success |
-| D3 | trading policy for the operator key, guarded by ThreatFeed V2 + DexGuard | [0x7669e60d…](https://testnet.bscscan.com/tx/0x7669e60df83597bb23dc599c112f7637150f2e60e1892b4ae9aeb7dcbfad7c03) | success |
-| D4 | agent-session envelope 1 gets the same guard (envelope 2 stays unguarded on purpose) | [0x034d1fea…](https://testnet.bscscan.com/tx/0x034d1fea80c9526a13400bc8d25a72cd548248f39a6996e01a9bd612f1a5d3fb) | success |
-| D5 | setup finished: from now on every loosening needs the 5-minute timelock | [0x3e076f60…](https://testnet.bscscan.com/tx/0x3e076f60c83a0e973c9eb732c1678a2d86185492972166d1e701fa1d7b746544) | success |
-| S1 | operator: vault swaps 0.0001 BNB for tUSD on PancakeSwap — at a fair price, output to the vault | [0x1731d4f5…](https://testnet.bscscan.com/tx/0x1731d4f53f684318cb978c7f991b01918059417ed0123fb92ca60863b0a6a0d0) | success |
-| S2 | operator: vault sells 0.05 tUSD for BNB (approve, swap, allowance reset) | [0xc4eaf1c0…](https://testnet.bscscan.com/tx/0xc4eaf1c0d11f7627902810d5bb7136646f0ee8e28b9155ce8ad37be69c11af82) | success |
-| S3 | operator: vault pays the supplier 1 tUSD (plain payments pass the guards) | [0x74a1e05a…](https://testnet.bscscan.com/tx/0x74a1e05a30a16d99f983315f884595e5d623aa5a9b1a56fc84c99c403304412c) | success |
-| S4 | session manager opens an AI-agent session in the GUARDED envelope 1 | [0x5a36878f…](https://testnet.bscscan.com/tx/0x5a36878f365f78180bf829f2018bdb03ca20b04feb7093f4c8e64b4c3a3a1071) | success |
-| S5 | session manager opens an AI-agent session in the UNGUARDED envelope 2 | [0xdd3b100f…](https://testnet.bscscan.com/tx/0xdd3b100f0fac112398e3601add4b452aa84732bce3ec124510cd267b68e15df5) | success |
-| S6 | AI agent, on its own, swaps 0.0001 BNB for tUSD inside the guarded session | [0x63717ef0…](https://testnet.bscscan.com/tx/0x63717ef0212219b0a82671a2e9e8ef44d54d86fbee14041e6f1c7716428320ef) | success |
-| A3 | operator key signs a swap on the REAL WBNB/BUSD pool at that pool's own quote — in that block the pool paid 6.8 % more than the Chainlink price (the guard refuses only a price more than 1 % below it), so it is a fair trade and the guard lets it through (a bad price is refused in A2) | [0x445ca04a…](https://testnet.bscscan.com/tx/0x445ca04a6fd23c0d116355ef01f93120c18abe77f1e76353ae722b5ecfc4698b) | success |
-| A1 | operator key signs a swap whose output goes to the attacker | [0xb355ded7…](https://testnet.bscscan.com/tx/0xb355ded756e59b67db1b7dfd92a7299e147dd65c93fc89e43669f7fc0711d30c) | **rejected**: `RecipientNotVault` |
-| A2 | operator key signs a swap that accepts any price (minimum out = 1) | [0xf6ed47eb…](https://testnet.bscscan.com/tx/0xf6ed47eb01176fc35cafe9fea96ab0e0e557b4ee2779ae3290573e14100a0803) | **rejected**: `PriceTooLow` |
-| A4 | operator key uses an unsupported router function (fee-on-transfer variant) | [0xc5bb514c…](https://testnet.bscscan.com/tx/0xc5bb514ced1f6de528d786051a4fdd2aae6c85aad4388f2686ed3db3ef83fef6) | **rejected**: `UnsupportedCall` |
-| A5 | operator key signs a swap valid for 2 days (to run later at a worse price) | [0x92a317a7…](https://testnet.bscscan.com/tx/0x92a317a77032a0fa605aa43c714cee03618a6ed5c92a953b2c2163ae9c46fc5a) | **rejected**: `BadDeadline` |
-| A6 | operator key approves a non-router (the supplier) to pull tUSD | [0x8e702e42…](https://testnet.bscscan.com/tx/0x8e702e427ca5bd23967d6d7fe873360fa48fd268cf9f0bbf2c4d42c5d1c062e7) | **rejected**: `ApproveToNonRouter` |
-| A7 | operator key swaps into a token that is not on the guard's list (CAKE) | [0x5cc3d107…](https://testnet.bscscan.com/tx/0x5cc3d1078127841e003e9ac95e919119cdd2b28de212e6b0e0de9b1ad7e2cf28) | **rejected**: `TokenNotAllowed` |
-| A8 | AI agent (guarded session) sends a swap's output to the attacker | [0x095bae5b…](https://testnet.bscscan.com/tx/0x095bae5b35e004a58de9f38aa58058d53a805c243d94cd38f69ddc80742b7791) | **rejected**: `RecipientNotVault` |
-| A9 | AI agent uses the UNGUARDED session to call the router — the other path | [0x37214e85…](https://testnet.bscscan.com/tx/0x37214e8590213e832cc8f23125b6d2dabf0328671ad1257788da28df164488e9) | **rejected**: `GuardRequired` |
-| A10 | admin key tries to remove the session guard without the timelock | [0xfc30f1fc…](https://testnet.bscscan.com/tx/0xfc30f1fc01609592d8a7f1c10ba9a342229446e5494e4280fdec2980a2e360d2) | **rejected**: `NotTimelocked` |
-| A11 | operator key parks 1 tUSD at the router, where anyone could sweep it | [0x365369b1…](https://testnet.bscscan.com/tx/0x365369b16c6f32b52d488c5d166b9bacb72794088c18172a993c3c689a0c2398) | **rejected**: `RecipientNotAllowed` |
-| A12 | ThreatFeed V2: a responder blocks the supplier (reported as a drainer) — instantly | [0x134272a7…](https://testnet.bscscan.com/tx/0x134272a7bf0e56aca9c29e79b708a6ecade6f1c4e2432702ed9c1d7dfdd9690c) | success |
-| A13 | after the block: operator key tries to pay the supplier again | [0x8007bf31…](https://testnet.bscscan.com/tx/0x8007bf311bda447548c64c87b930df38704afd13a0c4ffa376fd3454233a8cb6) | **rejected**: `BlockedAddress` |
+| D1 | setup: admin puts the demo pool at the Chainlink price (sells 0.040131199523183527 freshly minted tUSD into it) | [0xca016476…](https://testnet.bscscan.com/tx/0xca0164764c258ae1d933f08a804cdeae83ab5cf57bcf96e429837ddf13a8b7f6) | success |
+| D2 | admin creates a new EPKVault 2.4.1 through the PUBLIC 2.4.1 factory (5-minute test-network upgrade clocks) | [0x6a48f22e…](https://testnet.bscscan.com/tx/0x6a48f22e1c5705a50cb132375af59ea3ea2f627d93bc3fa2278deed7108de837) | success |
+| D3 | trading policy for the operator key, guarded by ThreatFeed V2 + DexGuard | [0x1770b537…](https://testnet.bscscan.com/tx/0x1770b537375438303a95a2fa11863e7c929dbc4310f30e6a026a185e49d7efc2) | success |
+| D4 | agent-session envelope 1 gets the same guard (envelope 2 stays unguarded on purpose) | [0xa54e0e79…](https://testnet.bscscan.com/tx/0xa54e0e799f3159c8b4b2437646a38368bda67ef919ff2c3835d39fddc06ff5a1) | success |
+| D5 | setup finished: from now on every loosening needs the 5-minute timelock | [0x6099ebae…](https://testnet.bscscan.com/tx/0x6099ebae0809ed77695aff9a979515ade5dd7bf5ad477614d96910cd140158b2) | success |
+| S1 | operator: vault swaps 0.0001 BNB for tUSD on PancakeSwap — at a fair price, output to the vault | [0x8acfb190…](https://testnet.bscscan.com/tx/0x8acfb19075b05958a0bd3ce4dcc4b1bed1b15c7059acc1a5c13f25bf115379e9) | success |
+| S2 | operator: vault sells 0.05 tUSD for BNB (approve, swap, allowance reset) | [0xfb3d7279…](https://testnet.bscscan.com/tx/0xfb3d7279a1bd0f36019d50b0b24354843eea3f2d7e88271e775a2a03304e7fa8) | success |
+| S3 | operator: vault pays the supplier 1 tUSD (plain payments pass the guards) | [0xc8189614…](https://testnet.bscscan.com/tx/0xc8189614292262c33bcadc6413594c609350be746dcc091efae58c76b7ed2d35) | success |
+| S4 | session manager opens an AI-agent session in the GUARDED envelope 1 | [0xd710756d…](https://testnet.bscscan.com/tx/0xd710756dbc30d629b64866f1f08eda6b49c62bd33093ac2c25d31e6bf6ffad90) | success |
+| S5 | session manager opens an AI-agent session in the UNGUARDED envelope 2 | [0x314b5af5…](https://testnet.bscscan.com/tx/0x314b5af50ffc894f22571d8cb4bcc7eb572e356b8a7cb71946735fc06c71c531) | success |
+| S6 | AI agent, on its own, swaps 0.0001 BNB for tUSD inside the guarded session | [0x0fe270c6…](https://testnet.bscscan.com/tx/0x0fe270c6c513c378ade8f9186d6ae81f047c52ad54f03a35b1927cfe478098ae) | success |
+| A3 | operator key signs a swap on the REAL WBNB/BUSD pool at that pool's own quote — in that block the pool paid 4.1 % more than the Chainlink price (the guard refuses only a price more than 1 % below it), so it is a fair trade and the guard lets it through (a bad price is refused in A2) | [0x1c2ad17f…](https://testnet.bscscan.com/tx/0x1c2ad17f0022ace0da4af2b40c763f36b833a0b7ef4d26cf8e238bbb85745dc0) | success |
+| A1 | operator key signs a swap whose output goes to the attacker | [0x07aca4b3…](https://testnet.bscscan.com/tx/0x07aca4b3dab408ba5f6f496435a0f020131ef93bafc44c4bf6f9a3fe7e599c56) | **rejected**: `RecipientNotVault` |
+| A2 | operator key signs a swap that accepts any price (minimum out = 1) | [0x0f83ea0e…](https://testnet.bscscan.com/tx/0x0f83ea0e63aa284f9357a914e442346e3aba29aa4ac8a1d8cc021c21e4c69e31) | **rejected**: `PriceTooLow` |
+| A4 | operator key uses an unsupported router function (fee-on-transfer variant) | [0xcb748ae7…](https://testnet.bscscan.com/tx/0xcb748ae78e96bac9b4593e3e19081cfcb71665926644b97095e159c0e68d7115) | **rejected**: `UnsupportedCall` |
+| A5 | operator key signs a swap valid for 2 days (to run later at a worse price) | [0x59e1241e…](https://testnet.bscscan.com/tx/0x59e1241e5560bd14de82a3d659a3ac433ee20474312dbfe480bbb9d63e722d31) | **rejected**: `BadDeadline` |
+| A6 | operator key approves a non-router (the supplier) to pull tUSD | [0xe31d1ebd…](https://testnet.bscscan.com/tx/0xe31d1ebd426a5e33a8b297311fe9a2ac5e9256febe816cf7ca6d6a3e1b4a9b66) | **rejected**: `ApproveToNonRouter` |
+| A7 | operator key swaps into a token that is not on the guard's list (CAKE) | [0x19f99822…](https://testnet.bscscan.com/tx/0x19f998225a75db570920da5f982c4200820557df1091b7d0f68a4ad34a63f90b) | **rejected**: `TokenNotAllowed` |
+| A8 | AI agent (guarded session) sends a swap's output to the attacker | [0x0f5ffa08…](https://testnet.bscscan.com/tx/0x0f5ffa08a4524965f64e60fd74663e5df4b903053ee06a3dcc059eacabeb728d) | **rejected**: `RecipientNotVault` |
+| A9 | AI agent uses the UNGUARDED session to call the router — the other path | [0x0d474fd0…](https://testnet.bscscan.com/tx/0x0d474fd0c405006950c784e97f88e22bef202da129bf7ef286d9f0dc6c758eb4) | **rejected**: `GuardRequired` |
+| A10 | admin key tries to remove the session guard without the timelock | [0x6841d0d2…](https://testnet.bscscan.com/tx/0x6841d0d24e4cc29f16a0d2cb6108fc88cf919d93fa593e7a7de73f89d810d11a) | **rejected**: `NotTimelocked` |
+| A11 | operator key parks 1 tUSD at the router, where anyone could sweep it | [0x6f53dcf3…](https://testnet.bscscan.com/tx/0x6f53dcf322694295f8c88a7e0e2e571b5ffd4ea916418e9f4aefd6f88ce1655f) | **rejected**: `RecipientNotAllowed` |
+| A12 | ThreatFeed V2: a responder blocks the supplier (reported as a drainer) — instantly | [0x961558f6…](https://testnet.bscscan.com/tx/0x961558f6bdfeef219bac68cef531d2a7598824f0c38b24552fd35f5a91110b64) | success |
+| A13 | after the block: operator key tries to pay the supplier again | [0x745b0866…](https://testnet.bscscan.com/tx/0x745b08662f88777b3f53f40a184695d68904ece1fb56fa039434d981544f4e8f) | **rejected**: `BlockedAddress` |
 
-**Prices.** The vault's own trade (S1) received 0.0440 tUSD for 0.0001 BNB — 99.6 % of the Chainlink value — and
-the AI agent's trade inside the guarded session (S6) 0.0440 tUSD (99.6 %). A swap that accepts any price is refused
+**Prices.** The vault's own trade (S1) received 0.0449 tUSD for 0.0001 BNB — 99.5 % of the Chainlink value — and
+the AI agent's trade inside the guarded session (S6) 0.0449 tUSD (99.6 %). A swap that accepts any price is refused
 on-chain with `PriceTooLow` (A2).
 
 **A3 — the real WBNB/BUSD pool, at its own quote.** This third-party pool on BSC Testnet is not always mispriced.
-During this run it paid 0.0471 BUSD for 0.0001 BNB — **6.8 % more** than the Chainlink price — so the trade
+During this run it paid 0.0470 BUSD for 0.0001 BNB — **4.1 % more** than the Chainlink price — so the trade
 was fair for the vault and DexGuard let it through: the guard compares every swap with Chainlink and refuses only
 a worse price, it does not refuse a pool. Whenever the pool's quote falls more than 1 % below Chainlink, the same
-signed swap is refused with `PriceTooLow`, as in A2. Because A3 went through, it used up the operator's next
-batch nonce, and the attack signatures prepared together with it were no longer valid. That first round was
-therefore signed again and sent again (`prepareAttacks()` without A3); the table lists only that second round,
-where every attack fails on its own check, not on a stale signature. The plain-wallet comparison trade (`control()`)
+signed swap is refused with `PriceTooLow`, as in A2. A3 was sent first and alone: a trade that
+goes through uses up the operator's next batch nonce, and attack signatures prepared before it would no longer be
+valid. The other attacks were signed after it (`prepareAttacks()` again, without A3), so every one of them fails on
+its own check, not on a stale signature. The plain-wallet comparison trade (`control()`)
 was not run: with the pool above Chainlink it would show nothing.
 
 During all attacks not a single tUSD left the vault, and the attacker address received nothing.
@@ -115,19 +116,19 @@ steps, and the revert reason of every attack — **STRICT** from the execution t
 (see "How long history lasts" in [TESTNET_V2.md](TESTNET_V2.md)); what no node asked can answer is reported
 as OLD, never as passed.
 
-Last run 2026-12-11, right after the demo, with the default nodes: **111 checks OK, 0 mismatches, 0 OLD** — all
-11 attack reasons STRICT, no tUSD left the vault (`deployments/bsc-testnet/verification/2026-12-11T0049Z-guards-report.txt` and the
-raw node answers `2026-12-11T0049Z-guards-rpc-snapshot.json`). With `--build`: **117 checks OK** — the vault
+Last run 2026-12-23, right after the demo, with the default nodes: **114 checks OK, 0 mismatches, 0 OLD** — all
+11 attack reasons STRICT, no tUSD left the vault (`deployments/bsc-testnet/verification/2026-12-23-guards-report.txt` and the
+raw node answers `2026-12-23-guards-rpc-snapshot.json`). With `--build`: **120 checks OK** — the vault
 implementation, the factory, the vault proxy and the three guards equal this repository's build byte for byte
-(`2026-12-11T0049Z-guards-build-report.txt`).
+(`2026-12-23-guards-build-report.txt`).
 
 ## How it was run
 
 As for the main demo ([`TESTNET_V2.md`](TESTNET_V2.md#how-it-was-run)), every `forge script` that sends also got
 `--legacy --with-gas-price 1gwei`, the `python` steps ran with `ETH_GAS_PRICE=1000000000 ETH_PRIORITY_GAS_PRICE=1000000000`,
-and the error of each rejected attack in the results files was taken from its saved execution trace. After the first
-`demo_attacks.py` round (see A3 above), `prepareAttacks()` ran again, A3 was taken out of
-`epk-guards-attacks.json`, and the round was sent again; A3's result from the first round was kept.
+and the error of each rejected attack in the results files was taken from its saved execution trace. A3 was sent on
+its own first (see above): `epk-guards-attacks.json` was reduced to A3, sent with `demo_attacks.py`, prepared again with
+`prepareAttacks()`, and the other attacks were sent without it.
 
 ```bash
 forge script scripts/v2/DeployGuardDemo.s.sol:DeployGuardDemo --rpc-url $BSC_RPC_URL --broadcast --slow

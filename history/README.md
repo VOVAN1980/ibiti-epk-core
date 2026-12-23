@@ -1,7 +1,7 @@
 # History
 
 Earlier BSC Testnet runs of EPK, kept for anyone curious about how the project started. They are not part of
-the current product; the current demos and proofs (on release 2.4.0) are in [`docs/TESTNET_V2.md`](../docs/TESTNET_V2.md),
+the current product; the current demos and proofs (on release 2.4.1) are in [`docs/TESTNET_V2.md`](../docs/TESTNET_V2.md),
 [`docs/TESTNET_GUARDS.md`](../docs/TESTNET_GUARDS.md), [`docs/TESTNET_OPBNB.md`](../docs/TESTNET_OPBNB.md) and
 [`docs/TESTNET_OPBNB_GUARDS.md`](../docs/TESTNET_OPBNB_GUARDS.md).
 
@@ -21,6 +21,9 @@ Each run is complete in the git commit named here (documents, evidence, traces, 
 | Guard demo on EPKVault 2.3.0 on BSC Testnet (incl. the real WBNB/BUSD pool then 37 % below Chainlink, refused) | 2026-11-08 | [`6433f0a`](https://github.com/VOVAN1980/ibiti-epk-core/tree/6433f0a3d57c87ff7de493bdd12203f6ef5e4871) — `docs/TESTNET_GUARDS.md` |
 | First opBNB Testnet deployment (a fresh 2.3.0 stack) and the demo on it | 2026-11-14 | [`6433f0a`](https://github.com/VOVAN1980/ibiti-epk-core/tree/6433f0a3d57c87ff7de493bdd12203f6ef5e4871) — `docs/TESTNET_OPBNB.md` |
 | Guard demo on EPKVault 2.3.0 on opBNB Testnet | 2026-11-15 | [`6433f0a`](https://github.com/VOVAN1980/ibiti-epk-core/tree/6433f0a3d57c87ff7de493bdd12203f6ef5e4871) — `docs/TESTNET_OPBNB_GUARDS.md` |
+| Release 2.4.0 (fast track for urgent security fixes) on BSC Testnet and opBNB Testnet: registries with a security council, opt-in upgrade through the SDK, public factories | 2026-11-18 | [`8c410e2`](https://github.com/VOVAN1980/ibiti-epk-core/tree/8c410e2eaf7bb9202b4a5a935705a4ffe4a7ed69) — `docs/TESTNET_RELEASE.md`, tag [`v2.4.0-testnet`](https://github.com/VOVAN1980/ibiti-epk-core/releases/tag/v2.4.0-testnet) |
+| Demos on EPKVault 2.4.0 on both networks: agent payment, attacks, panic, recovery, Watchtower, emergency evacuation | 2026-12-10 | [`8c410e2`](https://github.com/VOVAN1980/ibiti-epk-core/tree/8c410e2eaf7bb9202b4a5a935705a4ffe4a7ed69) — `docs/TESTNET_V2.md`, `docs/TESTNET_OPBNB.md` |
+| Guard demos on EPKVault 2.4.0 on both networks | 2026-12-10 | [`8c410e2`](https://github.com/VOVAN1980/ibiti-epk-core/tree/8c410e2eaf7bb9202b4a5a935705a4ffe4a7ed69) — `docs/TESTNET_GUARDS.md`, `docs/TESTNET_OPBNB_GUARDS.md` |
 
 ## Archived from `master` on 2026-11-10
 

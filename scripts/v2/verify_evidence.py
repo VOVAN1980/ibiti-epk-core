@@ -473,7 +473,10 @@ def main():
                     rep.line(None, f"could not ask {other['name']} for round {src['round']} of {src['feed']}: {e}")
         if build and c.get("artifact"):
             try:
-                art = json.load(open(c["artifact"], encoding="utf-8"))["deployedBytecode"]
+                path = c["artifact"]
+                if not os.path.exists(path):  # Foundry adds the profile to the name only when it built the contract twice
+                    path = path.replace(".v2-size.json", ".json")
+                art = json.load(open(path, encoding="utf-8"))["deployedBytecode"]
             except FileNotFoundError:
                 rep.line(None, f"no build artifact {c['artifact']} — run `forge build` first")
                 continue

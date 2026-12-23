@@ -95,8 +95,8 @@ jobs:
       - name: Settings for the public demo vault on BSC Testnet
         working-directory: watchtower
         run: |
-          sed 's/0x0000000000000000000000000000000000000001/0x3554E5388D2C4E61830A40D83523cD3b2e5E2AB8/' config.example.json > config.base.json
-          grep -q 0x3554E538 config.base.json
+          sed 's/0x0000000000000000000000000000000000000001/0x38bcCfD7C68feaC3440d28600A5Ec61378a4e1ec/' config.example.json > config.base.json
+          grep -q 0x0d6bE209 config.base.json
           echo 'WATCHTOWER_GUARDIAN_KEY=' > secrets.env
 
       - name: Docker

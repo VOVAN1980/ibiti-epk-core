@@ -1,6 +1,6 @@
 # Fast track for urgent security fixes (roadmap 6b)
 
-Status: **built and tested (2026-11-18) in the release registry and in vault release 2.4.0; on BSC Testnet and opBNB Testnet since 2026-11-18 ([`TESTNET_RELEASE.md`](TESTNET_RELEASE.md)); not audited, not on any mainnet.** A whole urgent cycle on-chain waits for the first real patch release; until then it runs in the tests.
+Status: **built, tested and used on BSC Testnet and opBNB Testnet: on 2026-12-23 release 2.4.1, a security patch, went through the whole urgent cycle on both networks — the registry owner alone was refused, the security council flagged it, and a vault took it through its own timelock ([`TESTNET_RELEASE.md`](TESTNET_RELEASE.md)); not audited, not on any mainnet.**
 
 ## The problem
 
@@ -40,7 +40,7 @@ Two more rules came with 2.4.1:
 
 These rules live in the registry. Registries deployed before 2.4.1 (on the test networks) do not have them, and a vault keeps the registry it was created with.
 
-From vault release **2.4.0**, a vault asks the registry whether a release is flagged urgent (`isUrgent`). For an urgent fix it waits only its **own timelock**, the one it uses for every other change, if that is shorter than the normal upgrade wait:
+A vault asks the registry whether a release is flagged urgent (`isUrgent`). For an urgent fix it waits only its **own timelock**, the one it uses for every other change, if that is shorter than the normal upgrade wait:
 
 - at least **1 hour** on mainnets (the shortest timelock a vault may have);
 - **5 minutes** on the test networks.
@@ -82,7 +82,7 @@ Two rules apply to whatever is chosen:
 
 ## Not covered
 
-- **Vaults keep the registry they were created with.** Registries deployed before this change have no council, so their vaults keep the normal path. On BSC Testnet and opBNB Testnet the vaults created before 2026-11-18, including the demo vaults, stay on those registries; new vaults from the SDK's public factories get a registry with a council.
+- **Vaults keep the registry they were created with.** Registries deployed before this change have no council, so their vaults keep the normal path. On BSC Testnet and opBNB Testnet the vaults created before 2026-11-18 stay on those registries; new vaults from the SDK's public factories get a registry with a council.
 - **Vaults below 2.4.0** still wait their normal 2 days on mainnet for a flagged fix: the shorter wait is part of the vault code.
 
 ## Tests

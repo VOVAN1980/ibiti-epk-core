@@ -1,139 +1,120 @@
-# EPKVault 2.4.0 on BSC Testnet and opBNB Testnet — urgent fixes, opt-in upgrade
+# EPKVault 2.4.1 on BSC Testnet and opBNB Testnet — the first urgent security fix
 
-Release 2.4.0 adds the vault side of the **fast track for urgent security fixes** (design and threat model:
-[`FAST_TRACK_v2.md`](FAST_TRACK_v2.md)):
+Release 2.4.1 is a security release. It closes two flaws reported privately by **Delynith Security** and two we found
+ourselves, and nothing else changes for a vault's owner. What was wrong and how it is fixed:
+[`SECURITY_REVIEW_v2.md` §1f](SECURITY_REVIEW_v2.md).
 
-- **A second key for "urgent".** A registry of releases can have a **security council**, a second key held apart
-  from the key that proposes releases. The council can flag a proposed **patch** release as an urgent fix, which
-  makes it usable at once. Alone it cannot list code, and the proposing key alone cannot flag anything.
-- **The owner still decides.** A 2.4.0 vault installs a flagged fix only when its owner schedules it, and then waits
-  only its own timelock: on mainnet at least **1 hour** instead of the 2-day upgrade wait; on test networks
-  **5 minutes**, as for every upgrade there. Guardians can veto, `panic` cancels it.
-- Everything else is 2.3.0: emergency evacuation to the owner's cold wallet, guards, sessions, Watchtower.
+No vault held real funds: EPK runs on test networks only and is **not independently audited**.
 
-It went out on 2026-11-18 on both test networks the way a release goes out on mainnet — deploy, list in the
-registry, each vault opts in through its own timelock — only with the minute-scale clocks of public test networks.
-Testnet only, test funds only, **not audited**.
+Because it is a real fix, it went out on 2026-12-23 the way an urgent fix would go out on a mainnet
+([`FAST_TRACK_v2.md`](FAST_TRACK_v2.md)), only with the minute-scale clocks of public test networks:
+
+1. The registry owner deploys the release and proposes it. Alone it cannot make it usable before the public window ends.
+2. The **security council**, a second key, flags the patch as urgent. Alone it cannot list any code.
+3. Each vault's owner decides, and the vault then waits its own timelock: at least **1 hour** on a mainnet instead of
+   the 2-day upgrade wait, **5 minutes** on test networks. Its guardians can veto.
+
+From 2.4.1 the registry's rules are stricter (a patch only on a usable release, the council never the owner). A vault
+keeps the registry it was created with, so new vaults get a new registry and factory.
 
 ## Contracts
 
-The code is the same on both networks. Each implementation deploys its own emergency module, so the addresses
-and code hashes differ (the module's address is an immutable in the vault code).
+The code is the same on both networks. Each implementation deploys its own emergency module, so the addresses and code
+hashes differ (the module's address is an immutable in the vault code).
 
 **BSC Testnet** (chainId 97, explorer [testnet.bscscan.com](https://testnet.bscscan.com))
 
 | Contract | Address |
 |---|---|
-| EPKVault 2.4.0 implementation (24,475 bytes) | [0xB391b1a92AEb6891DbC2f987eb5d117FC62FCc9E](https://testnet.bscscan.com/address/0xB391b1a92AEb6891DbC2f987eb5d117FC62FCc9E) |
-| EPKVaultEmergency — 2.4.0's emergency module (3,726 bytes) | [0xc6Eb413ddB07a19b0Bf69882074134873A2f4299](https://testnet.bscscan.com/address/0xc6Eb413ddB07a19b0Bf69882074134873A2f4299) |
-| EPKRegistry with a security council — genesis release 2.4.0; the registry of new vaults | [0x56B66a65300b2344c22191FD27a3C3Dccc958dfC](https://testnet.bscscan.com/address/0x56B66a65300b2344c22191FD27a3C3Dccc958dfC) |
-| EPKVaultFactory for 2.4.0 — the SDK's public factory (`networks.bscTestnet.epk.factory`) | [0x0d0D4F2590962816Fc9dA07CF55Fa9E645D4DD67](https://testnet.bscscan.com/address/0x0d0D4F2590962816Fc9dA07CF55Fa9E645D4DD67) |
-| EPKRegistry the existing vaults use (no council; 2.4.0 listed after its 5-minute window) | [0xe6475FF06BDb17b828B8411Ca12F5a657daCD9db](https://testnet.bscscan.com/address/0xe6475FF06BDb17b828B8411Ca12F5a657daCD9db) |
-| 5-minute demo vault: took every release since 2.1.0 at the same address, now 2.4.0, same 10 tUSD | [0x9248fb523dE74420b56c733fB9FA14917A054FEb](https://testnet.bscscan.com/address/0x9248fb523dE74420b56c733fB9FA14917A054FEb) |
-| A vault an outside integrator would create: SDK quickstart, straight on 2.4.0 | [0xF11eEa9130db938cEF0753C460283756854ee369](https://testnet.bscscan.com/address/0xF11eEa9130db938cEF0753C460283756854ee369) |
+| EPKVault 2.4.1 implementation (24,421 bytes) | [0x6Fd530e72590f8860D5c66F95597E3685Ef65E65](https://testnet.bscscan.com/address/0x6Fd530e72590f8860D5c66F95597E3685Ef65E65) |
+| EPKVaultEmergency — its emergency module (3,758 bytes) | [0x44B6465Db80725c5f93Bc65D9089Ec9Da3B42dc2](https://testnet.bscscan.com/address/0x44B6465Db80725c5f93Bc65D9089Ec9Da3B42dc2) |
+| EPKRegistry for new vaults — the 2.4.1 rules, security council, genesis release 2.4.1 | [0x58F6DBC46F0910c756AE1876f5CeC66a06Aa1138](https://testnet.bscscan.com/address/0x58F6DBC46F0910c756AE1876f5CeC66a06Aa1138) |
+| EPKVaultFactory — the SDK's public factory (`networks.bscTestnet.epk.factory`) | [0x251B9939A2F9A5dA21F212De54d7CF127196bFe0](https://testnet.bscscan.com/address/0x251B9939A2F9A5dA21F212De54d7CF127196bFe0) |
+| The registry in which the council fast-tracked 2.4.1; its vaults opt in the urgent way | [0x56B66a65300b2344c22191FD27a3C3Dccc958dfC](https://testnet.bscscan.com/address/0x56B66a65300b2344c22191FD27a3C3Dccc958dfC) |
+| The registry of the oldest vaults (no council): 2.4.1 is listed there too, the normal way | [0xe6475FF06BDb17b828B8411Ca12F5a657daCD9db](https://testnet.bscscan.com/address/0xe6475FF06BDb17b828B8411Ca12F5a657daCD9db) |
+| Upgrade demo vault: created on the release before, now 2.4.1, same address, same 10 eUSD | [0x72bEe38F82BaC85AAA98006Dd22c6FcC43309F9A](https://testnet.bscscan.com/address/0x72bEe38F82BaC85AAA98006Dd22c6FcC43309F9A) |
 
-Code hash of 2.4.0 on BSC Testnet: `0xc82618b36d15383b0d3bd892d1ce69912657cca43cac8f29a51d0ab0da13cde0`.
+Code hash on BSC Testnet: `0xef50c91a2454b7f64bb6901eecdffee51e8b82bcb1ce3bdf76d9c2bf52c31a19`.
 
 **opBNB Testnet** (chainId 5611, explorer [testnet.opbnbscan.com](https://testnet.opbnbscan.com))
 
 | Contract | Address |
 |---|---|
-| EPKVault 2.4.0 implementation (24,475 bytes) | [0xc389da518ee4597417E29d1686cE84d057a85FFD](https://testnet.opbnbscan.com/address/0xc389da518ee4597417E29d1686cE84d057a85FFD) |
-| EPKVaultEmergency — 2.4.0's emergency module (3,726 bytes) | [0x4f9930Ccac8Ad1af8ba317c13013EE57182A8bFb](https://testnet.opbnbscan.com/address/0x4f9930Ccac8Ad1af8ba317c13013EE57182A8bFb) |
-| EPKRegistry with a security council — genesis release 2.4.0; the registry of new vaults | [0x4e7A2d483FBd1f831344ef8472DE0eD680E004E5](https://testnet.opbnbscan.com/address/0x4e7A2d483FBd1f831344ef8472DE0eD680E004E5) |
-| EPKVaultFactory for 2.4.0 — the SDK's public factory (`networks.opbnbTestnet.epk.factory`) | [0xF0e8814072101e942Ab0c399305B406c5DCDF418](https://testnet.opbnbscan.com/address/0xF0e8814072101e942Ab0c399305B406c5DCDF418) |
-| EPKRegistry the existing vaults use (no council; 2.4.0 listed after its 5-minute window) | [0x81Ac99466291D2324bf459c7345F5506D9b90158](https://testnet.opbnbscan.com/address/0x81Ac99466291D2324bf459c7345F5506D9b90158) |
-| Upgrade demo vault: created on 2.3.0 for this release, now 2.4.0, same 10 eUSD | [0xbd2ad182A89a16C8c808F0A3369a3fA488663395](https://testnet.opbnbscan.com/address/0xbd2ad182A89a16C8c808F0A3369a3fA488663395) |
+| EPKVault 2.4.1 implementation (24,421 bytes) | [0x8b83BABACdC7E477F40Bd11c92CcBb8b692D4566](https://testnet.opbnbscan.com/address/0x8b83BABACdC7E477F40Bd11c92CcBb8b692D4566) |
+| EPKVaultEmergency — its emergency module (3,758 bytes) | [0xeD3e6286eD0cCc0d9852f91fFDffB506b5F40B0e](https://testnet.opbnbscan.com/address/0xeD3e6286eD0cCc0d9852f91fFDffB506b5F40B0e) |
+| EPKRegistry for new vaults — the 2.4.1 rules, security council, genesis release 2.4.1 | [0x3Bb2d763d6171b355F8110b7ad695773d9d1de92](https://testnet.opbnbscan.com/address/0x3Bb2d763d6171b355F8110b7ad695773d9d1de92) |
+| EPKVaultFactory — the SDK's public factory (`networks.opbnbTestnet.epk.factory`) | [0x54F86671760437E672CA555c6F429D75aBba5611](https://testnet.opbnbscan.com/address/0x54F86671760437E672CA555c6F429D75aBba5611) |
+| The registry in which the council fast-tracked 2.4.1; its vaults opt in the urgent way | [0x4e7A2d483FBd1f831344ef8472DE0eD680E004E5](https://testnet.opbnbscan.com/address/0x4e7A2d483FBd1f831344ef8472DE0eD680E004E5) |
+| The registry of the oldest vaults (no council): 2.4.1 is listed there too, the normal way | [0x81Ac99466291D2324bf459c7345F5506D9b90158](https://testnet.opbnbscan.com/address/0x81Ac99466291D2324bf459c7345F5506D9b90158) |
+| Upgrade demo vault: created on the release before, now 2.4.1, same address, same 10 eUSD | [0x8fbaC67d987A8524Bc2e18f26730543D6C58aA20](https://testnet.opbnbscan.com/address/0x8fbaC67d987A8524Bc2e18f26730543D6C58aA20) |
 
-Code hash of 2.4.0 on opBNB Testnet: `0x73e79221adb0062fd617cc8c4a3f541e7a5044476e9d24081127b8bdec9d2055`.
+Code hash on opBNB Testnet: `0x9356a66ecb3c4762894cc3d7521b9a70b2aa95dd6d2e5b8f8ad5698d6bf07cec`.
 
-Security council on both networks: the test key `0x714889FEae680E012302679130AE880B010b9560`, separate from the
-registry owner. Who holds the council keys on mainnet is not decided yet ([`FAST_TRACK_v2.md`](FAST_TRACK_v2.md)).
+The security council on both networks is the test key `0x714889FEae680E012302679130AE880B010b9560`, separate from the registry
+owner. Who holds the two multisigs on a mainnet is not decided yet ([`MAINNET_DEPLOYMENT.md`](MAINNET_DEPLOYMENT.md)).
 
-## What happened (2026-11-18, times UTC from the block)
-
-**opBNB Testnet**
-
-| Step | Time | Transaction |
-|---|---|---|
-| Upgrade demo vault created on 2.3.0 through the 2.3.0 factory, setup finalized, 10 eUSD deposited | 21:51:59 – 21:52:05 | [0x2de7afe5…](https://testnet.opbnbscan.com/tx/0x2de7afe5346f28c6b8897e773e6457984595e143d4c47313eafafb718123a60b), [0xb32c9393…](https://testnet.opbnbscan.com/tx/0xb32c939392c89110efaa23f97486dcf8b4d6d2e3aadf01a22b2555b359adf359), [0x42d42312…](https://testnet.opbnbscan.com/tx/0x42d423121b1581c800a1625df13a8bb6130cfa4781e079ee75e131ece2b209d5) |
-| EPKVault 2.4.0 deployed (its constructor creates the emergency module) | 21:52:39 | [0x2f88c156…](https://testnet.opbnbscan.com/tx/0x2f88c15642546dbf92677232aabac5f79b064582c59244262fcaa98d9ba91554) |
-| Proposed in the existing registry (public window: 5 minutes) | 21:52:41 | [0xbe21f49b…](https://testnet.opbnbscan.com/tx/0xbe21f49bae4ed3d7a4a4bb9967a85f594e41a03d2bad9a1a2901b771a440c470) |
-| SDK v2: the vault's admin schedules the upgrade, in parallel with the window | 21:53:08 | [0x1f2c940a…](https://testnet.opbnbscan.com/tx/0x1f2c940afdd3e4eecfffcd2c548d2d101518b51592dcb1c145699cf86d3854ed) |
-| SDK v2: upgrade executed — 2.3.0 → 2.4.0, same address, same 10 eUSD | 21:58:14 | [0x412e2cf1…](https://testnet.opbnbscan.com/tx/0x412e2cf1ecf6d313066b536321f2947be71c65796fd9f27dfdf5c4a47a6da8de) |
-| Registry with a security council (genesis 2.4.0) | 21:58:54 | [0x7645a71b…](https://testnet.opbnbscan.com/tx/0x7645a71b2aa7a47c5895f022c1a0dfe3532bf818f012a9e9e366549adf31b889) |
-| Public factory for 2.4.0 on it | 21:58:55 | [0x0be72b86…](https://testnet.opbnbscan.com/tx/0x0be72b86a5c7ecf22a075acdcb1feb59b2acf8d3224cf53f1c7190d928df611b) |
+## What happened (2026-12-23, times UTC)
 
 **BSC Testnet**
 
-| Step | Time | Transaction |
-|---|---|---|
-| EPKVault 2.4.0 deployed (its constructor creates the emergency module) | 21:53:05 | [0x1d288b7a…](https://testnet.bscscan.com/tx/0x1d288b7aca8f325f0cc30610aad8575dbb09f7a7cda88f5c6bfd6cbd8d10d149) |
-| Proposed in the existing registry (public window: 5 minutes) | 21:53:09 | [0x5d00670b…](https://testnet.bscscan.com/tx/0x5d00670ba17df83c9f77592bcab751e51e2a5de3a1450ee92746144f9006afd1) |
-| SDK v2: the 5-minute vault's admin schedules the upgrade, in parallel with the window | 21:53:29 | [0x61dc7079…](https://testnet.bscscan.com/tx/0x61dc707907f0491ae80602af085bc80349ec17d65f330e5083c722f7f0595cfe) |
-| SDK v2: upgrade executed — 2.3.0 → 2.4.0, same address, same 10 tUSD | 21:58:39 | [0x38594554…](https://testnet.bscscan.com/tx/0x385945544f9628fff722cf567ef768564f6af960f76c45dc478a262eaca88a2f) |
-| Registry with a security council (genesis 2.4.0) | 21:59:19 | [0x05e8067b…](https://testnet.bscscan.com/tx/0x05e8067b2aaa06f124765bf901c8aa835da7f980b98717b4d62835c8fd9137eb) |
-| Public factory for 2.4.0 on it | 21:59:22 | [0x920a81db…](https://testnet.bscscan.com/tx/0x920a81dbc2e8092a8f6282c864ad22b98bf1594cc850d8b166be28134763dda7) |
-| SDK quickstart with a separate integrator key: a new vault on 2.4.0 through the new factory (5-minute timelock), configured, funded; its bot pays, a "stolen" bot key is refused (`CallNotAllowed`, `LimitExceeded`) before any gas is spent | 22:03:23 (payment) | [0xc5deec6d…](https://testnet.bscscan.com/tx/0xc5deec6d69c4668dfa89af8706ef69e5ca08499c62098e0fcc812bd0c71cc428) |
+| Step | Who | Time | Transaction |
+|---|---|---|---|
+| A small vault on the release before, through the public factory; setup finished, 10 eUSD in it | vault owner | 02:47:28 – 02:47:32 | [0x551917c8…](https://testnet.bscscan.com/tx/0x551917c8c7927b1d664256b26e49f0fc0f18d60399233af3ac9bd64bebb0a042), [0xd3538cf7…](https://testnet.bscscan.com/tx/0xd3538cf769aeb47e33f0239e4c2710672c5df3cffafeb105a7ac597cf7a765b2) |
+| EPKVault 2.4.1 deployed (its constructor creates the emergency module) | registry owner | 02:48:14 | [0xead3539a…](https://testnet.bscscan.com/tx/0xead3539a4b2b20d3a1f5df0a612123650a4aaa49b902bdc8c3f1cf81f22ab625) |
+| Proposed in the registry with a council: a 5-minute public window starts | registry owner | 02:48:16 | [0xa854fe89…](https://testnet.bscscan.com/tx/0xa854fe89f9f0f83b54f247fb81859b100a70dd29c3d3d60baddcbe7a76d60610) |
+| Proposed in the older registry without a council | registry owner | 02:48:19 | [0x56ee7114…](https://testnet.bscscan.com/tx/0x56ee7114ab93ba3010524d9b627ab0e477295ce32710c3ee0d20267d1278bb64) |
+| **Flagged as an urgent fix: usable at once** | **security council** | 02:48:48 | [0x8db5f6e5…](https://testnet.bscscan.com/tx/0x8db5f6e5db0306db7918ed589f2d800bba5c77f5b68f6eddeac3ae9184f2b5c2) |
+| The vault's owner schedules the upgrade with the SDK | vault owner | 02:49:12 | [0x4e6c434f…](https://testnet.bscscan.com/tx/0x4e6c434fedd564b372c139d02af19ab48eafd7b12a8018d93b9e4e0c1d01a0e2) |
+| Upgrade executed after the vault's own timelock: same address, same 10 eUSD | vault owner | 02:54:30 | [0x4f6e7e00…](https://testnet.bscscan.com/tx/0x4f6e7e009c836fb0659df65f4282470d4b887882888bd205e4789e7cc8940c32) |
+| Registry with the 2.4.1 rules for new vaults | registry owner | 02:55:26 | [0xd0cc6deb…](https://testnet.bscscan.com/tx/0xd0cc6deba204a95fdd61be9a497daecaefa01f84c3a847891de16439d89339f7) |
+| Public factory on it | registry owner | 02:55:28 | [0x6a634a17…](https://testnet.bscscan.com/tx/0x6a634a17454a9838535fe66873ff26f4015e2bfad0d529935c591252c313a766) |
 
-Logs (the SDK's `EPKUpgrader` and `watchVault`, `sdk/examples/v2-upgrade.ts`, and `sdk/examples/v2-quickstart.ts`):
+**opBNB Testnet**
 
-- BSC Testnet: [`release/2026-11-18-sdk-upgrade-2.4.0.log`](../deployments/bsc-testnet/release/2026-11-18-sdk-upgrade-2.4.0.log),
-  [`release/2026-11-18-sdk-quickstart-2.4.0.log`](../deployments/bsc-testnet/release/2026-11-18-sdk-quickstart-2.4.0.log);
-- opBNB Testnet: [`release/2026-11-18-sdk-upgrade-2.4.0.log`](../deployments/opbnb-testnet/release/2026-11-18-sdk-upgrade-2.4.0.log).
+| Step | Who | Time | Transaction |
+|---|---|---|---|
+| A small vault on the release before, through the public factory; setup finished, 10 eUSD in it | vault owner | 02:34:59 – 02:35:03 | [0xf38016ba…](https://testnet.opbnbscan.com/tx/0xf38016ba5aa37201759d9797d3636f127dc64c6931f2949c72fde74d9c7b4553), [0x9640b34f…](https://testnet.opbnbscan.com/tx/0x9640b34fd6b09a7c84fe2bf48a9fc0d87eabb7417088ad9d9795afe31536bc63) |
+| EPKVault 2.4.1 deployed (its constructor creates the emergency module) | registry owner | 02:47:56 | [0xe8751d66…](https://testnet.opbnbscan.com/tx/0xe8751d66eb2dd3fca2ccc6b4681fc426299bd01491bdafc13558961ed6ce202a) |
+| Proposed in the registry with a council: a 5-minute public window starts | registry owner | 02:47:58 | [0xe0c365aa…](https://testnet.opbnbscan.com/tx/0xe0c365aa2e30b845c3ad173ec90e9a2b60ff1b8c765385a32a865f09a96ab420) |
+| Proposed in the older registry without a council | registry owner | 02:47:59 | [0xbf01a1c3…](https://testnet.opbnbscan.com/tx/0xbf01a1c3005359be388cac4e1f9c04dfc7753180edcd923a5e40c63255bae871) |
+| **Flagged as an urgent fix: usable at once** | **security council** | 02:48:45 | [0xb4bcb8a4…](https://testnet.opbnbscan.com/tx/0xb4bcb8a4ac59657d8bccc4de2f9efac20aadeec975aba1f27778efdd50abf272) |
+| The vault's owner schedules the upgrade with the SDK | vault owner | 02:49:12 | [0x9a8f062b…](https://testnet.opbnbscan.com/tx/0x9a8f062b6fb74790cef86be64c4acbd46c74c2c23b2f4998444fd3b2a0150529) |
+| Upgrade executed after the vault's own timelock: same address, same 10 eUSD | vault owner | 02:54:42 | [0xf36e1159…](https://testnet.opbnbscan.com/tx/0xf36e1159a6ff72dafe589341fbf1c67140e5784f6d6b4c61c36dc173a596ef8b) |
+| Registry with the 2.4.1 rules for new vaults | registry owner | 02:55:20 | [0x87a0fac6…](https://testnet.opbnbscan.com/tx/0x87a0fac60f199e9bcb9de10c2f71498090f475e2402a15d59aff7979361d2918) |
+| Public factory on it | registry owner | 02:55:22 | [0x157883ef…](https://testnet.opbnbscan.com/tx/0x157883ef1f99123133e6674a3256af6643c187158b44d69e290b6a8ac1913194) |
 
-Addresses: [`deployments/bsc-testnet/epk-release.json`](../deployments/bsc-testnet/epk-release.json),
-[`deployments/opbnb-testnet/epk-release.json`](../deployments/opbnb-testnet/epk-release.json).
+Logs of the upgrades by the SDK (`EPKUpgrader`, `watchVault`, `sdk/examples/v2-upgrade.ts`):
+[BSC Testnet](../deployments/bsc-testnet/release/2026-12-23-sdk-upgrade-2.4.1.log),
+[opBNB Testnet](../deployments/opbnb-testnet/release/2026-12-23-sdk-upgrade-2.4.1.log).
+An outside integrator's first steps on 2.4.1 (`sdk/examples/v2-quickstart.ts`):
+[log](../deployments/bsc-testnet/release/2026-12-23-sdk-quickstart-2.4.1.log).
 
-## The security council, live
+## Checked right after the release
 
-Read-only checks on both networks right after the release
-([BSC Testnet](../deployments/bsc-testnet/release/2026-11-18-release-2.4.0-checks.log),
-[opBNB Testnet](../deployments/opbnb-testnet/release/2026-11-18-release-2.4.0-checks.log)):
+Read-only checks on both networks ([BSC Testnet](../deployments/bsc-testnet/release/2026-12-23-release-2.4.1-checks.log),
+[opBNB Testnet](../deployments/opbnb-testnet/release/2026-12-23-release-2.4.1-checks.log)):
 
-- the new registry names the council and lists 2.4.0 as its approved genesis release; `isUrgent(2.4.0)` is false;
-- `fastTrack` simulated from the **registry owner** and from a **stranger** reverts with `NotCouncil()`: only the
-  second key can flag a release as urgent;
-- `fastTrack` simulated from the **council** on 2.4.0 reverts with `NotPending`: 2.4.0 is already active, there is
-  nothing to rush;
-- the registry the existing vaults use has no `council()`: registries from before the fast track have none, and
-  their vaults keep the normal path;
-- the demo vaults run 2.4.0 at the same address with the same test tokens.
+- in the registry of the upgraded vault, 2.4.1 is approved and `isUrgent(2.4.1)` is true;
+- `fastTrack` simulated from the **registry owner** and from a **stranger** reverts with `NotCouncil()`: only the second
+  key can flag a release as urgent;
+- in the new registry the owner cannot hand the ownership to the council: `CouncilIsOwner`;
+- the registry without a council has 2.4.1 the normal way, after its public window;
+- the upgraded vault runs 2.4.1 at the same address with the same test tokens.
 
-**Not shown live yet: a whole urgent cycle.** It needs a real patch release (2.4.1) to flag; none is made up for a
-demo. The first real fix will go through the council on both networks. Until then the whole cycle — flag, the
-vault's 1-hour wait on mainnet rules, guardian veto, refusals — runs in `test/v2/EPKRegistry.fastTrack.t.sol`.
-On test networks an urgent fix takes about 5 minutes, as any upgrade there.
-
-## Existing vaults and demos
-
-The main demo and the guard demo ran again on 2026-12-10 on new vaults created through the public 2.4.0
-factories of both networks ([`TESTNET_V2.md`](TESTNET_V2.md), [`TESTNET_GUARDS.md`](TESTNET_GUARDS.md),
-[`TESTNET_OPBNB.md`](TESTNET_OPBNB.md), [`TESTNET_OPBNB_GUARDS.md`](TESTNET_OPBNB_GUARDS.md); live checks in
-`docs/proof/`). The earlier demo runs on 2.3.0 are listed in [`history/README.md`](../history/README.md). A vault
-keeps the registry it was created with.
+The main demo and the guard demo ran again on new 2.4.1 vaults created through the public factories:
+[`TESTNET_V2.md`](TESTNET_V2.md), [`TESTNET_GUARDS.md`](TESTNET_GUARDS.md), [`TESTNET_OPBNB.md`](TESTNET_OPBNB.md),
+[`TESTNET_OPBNB_GUARDS.md`](TESTNET_OPBNB_GUARDS.md); live checks in the browser: `docs/proof/`. Earlier releases and
+runs are in [`history/README.md`](../history/README.md).
 
 ## Check it yourself (no keys needed)
 
 ```bash
-bash scripts/v2/check_release.sh bsc      # or: opbnb — registry, council, refusals, demo vault, as above
-git checkout 0ee45e0 && forge build      # the source these contracts were built from
+bash scripts/v2/check_release.sh bsc      # or: opbnb — registries, council, refusals, the upgraded vault, as above
+forge build
+python scripts/v2/release_manifest.py          # this repository's build is the recorded 2.4.1 code
 python scripts/v2/check_release_build.py bsc   # or: opbnb — release, emergency module, registry and factory
-                                               # equal this repository's build byte for byte (immutables masked)
+                                               # on the chain equal that build byte for byte (immutables masked)
 ```
 
-Reports of these checks on 2026-11-18: `deployments/<network>/verification/2026-11-18T2204Z-release-build-report.txt`.
-
-## Reproduce
-
-```bash
-# opBNB Testnet (RPC=https://opbnb-testnet-rpc.bnbchain.org): a small vault on the current release first
-forge script scripts/v2/ReleaseTestnet.s.sol:ReleaseTestnet --sig "prepare()" --rpc-url $RPC --broadcast --slow
-# both networks (BSC Testnet: RPC=$BSC_RPC_URL)
-forge script scripts/v2/ReleaseTestnet.s.sol:ReleaseTestnet --sig "start()"  --rpc-url $RPC --broadcast --slow
-cd sdk && npx tsx examples/v2-upgrade.ts [opbnb] && cd ..   # schedules, waits ~5 minutes, executes
-EPK_COUNCIL=<council address> forge script scripts/v2/ReleaseTestnet.s.sol:ReleaseTestnet --sig "finish()" --rpc-url $RPC --broadcast --slow
-cd sdk && npx tsx examples/v2-quickstart.ts          # any funded BSC Testnet key in ADMIN_PRIVATE_KEY
-```
-
-Earlier releases on test networks (2.1.x, 2.2.0, 2.3.0) are listed in [`history/README.md`](../history/README.md).
+Reports of the last check: [BSC Testnet](../deployments/bsc-testnet/verification/2026-12-23-release-build-report.txt),
+[opBNB Testnet](../deployments/opbnb-testnet/verification/2026-12-23-release-build-report.txt).

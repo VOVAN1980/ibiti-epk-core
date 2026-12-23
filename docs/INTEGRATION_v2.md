@@ -24,7 +24,7 @@ type-checks a TypeScript file against it and reads BSC Testnet through it.
 
 **Fastest start:** `sdk/examples/v2-quickstart.ts` creates your own vault from zero with one funded testnet
 key, configures it, lets a bot pay, and shows what a stolen bot key gets back — about 40 seconds
-([real run on 2.4.0](../deployments/bsc-testnet/release/2026-11-18-sdk-quickstart-2.4.0.log)):
+([real run](../deployments/bsc-testnet/release/2026-12-23-sdk-quickstart-2.4.1.log)):
 
 ```bash
 cd sdk && npm ci
@@ -197,7 +197,7 @@ Watchtower is running or whether two addresses belong to one person.
 - `EPKUpgrader` — opt into a newer release: `schedule`, `status`, `execute`. Test networks: ~5 minutes;
   mainnet: 7-day public release window with the vault's own wait running in parallel; an urgent patch the
   registry's security council flagged: only the vault's own timelock, at least 1 hour ([`FAST_TRACK_v2.md`](FAST_TRACK_v2.md))
-  (release 2.4.0 this way on BSC Testnet and opBNB Testnet: [`TESTNET_RELEASE.md`](TESTNET_RELEASE.md)).
+  (release 2.4.1 went this way on BSC Testnet and opBNB Testnet: [`TESTNET_RELEASE.md`](TESTNET_RELEASE.md)).
 
 ## 9. Checklist before real money
 
