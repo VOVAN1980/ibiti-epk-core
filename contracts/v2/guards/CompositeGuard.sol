@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: LicenseRef-IBITI-EPK-1.0
 pragma solidity ^0.8.24;
 
+import {Address} from "@openzeppelin/contracts/utils/Address.sol";
+
 import {IPolicyValidator} from "../IPolicyValidator.sol";
 import {IEPKGuard} from "./IEPKGuard.sol";
 
@@ -11,6 +13,8 @@ import {IEPKGuard} from "./IEPKGuard.sol";
 ///
 ///         Children are either EPK guards (`IEPKGuard`, called with the vault they act for) or legacy
 ///         validators (`IPolicyValidator`: `validate` only, never `afterBatch`).
+///         A legacy validator is called read-only: behind a composite it cannot tell vaults apart (it sees the
+///         composite as the caller, and anyone may call a composite), so one that writes state is refused.
 ///         A composite must be used by vaults directly — composites inside composites are not supported,
 ///         so per-batch guard state can only ever be written for the vault that is actually executing.
 contract CompositeGuard is IEPKGuard {
@@ -87,7 +91,11 @@ contract CompositeGuard is IEPKGuard {
         uint256 n = _children.length;
         for (uint256 i = 0; i < n; i++) {
             if (_legacy[i]) {
-                IPolicyValidator(_children[i]).validate(policyId, signer, agent, target, value, data);
+                // slither-disable-next-line low-level-calls
+                (bool ok, bytes memory ret) = _children[i].staticcall(
+                    abi.encodeCall(IPolicyValidator.validate, (policyId, signer, agent, target, value, data))
+                );
+                Address.verifyCallResult(ok, ret);
             } else {
                 IEPKGuard(_children[i]).validateFor(vault, policyId, signer, agent, target, value, data);
             }

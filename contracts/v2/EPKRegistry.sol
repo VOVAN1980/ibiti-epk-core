@@ -20,7 +20,7 @@ import {EPKChains} from "./EPKChains.sol";
 contract EPKRegistry is IEPKRegistry {
     struct Release {
         uint64 version; // read from the implementation's own vaultVersion(); 0 = not listed
-        uint64 activeAt;
+        uint64 activeAt; // NEVER once it is revoked inside its public window
         bool revoked;
         bytes32 codehash; // pinned at proposal time
     }
@@ -31,21 +31,23 @@ contract EPKRegistry is IEPKRegistry {
     /// @notice Largest version jump per release (one major version), so the version space cannot be
     ///         exhausted by a single malicious proposal.
     uint64 public constant MAX_VERSION_STEP = 10_000;
+    /// @dev `activeAt` of a release revoked before its public window ended: it never had one.
+    uint64 internal constant NEVER = type(uint64).max;
 
     /// @notice Security council (a multisig, held apart from the owner key); address(0) = no fast track.
     ///         Fixed at creation. Never the owner: one key must not both list code and flag it urgent.
     address public immutable council;
     address public owner;
     address public pendingOwner;
+    /// @notice The version of the first release; nothing older is ever listed here.
+    uint64 public immutable genesisVersion;
+    /// @notice The highest version listed so far, revoked ones included, and its release.
     uint64 public latestVersion;
-    mapping(address => Release) public releases;
-    /// @notice The latest version listed before each release: a fast-tracked release must be a patch of it.
-    mapping(address => uint64) public previousVersionOf;
-    /// @notice The release listed before each release (its address): a fast-tracked patch must sit on a
-    ///         release that is itself usable, so it can never carry code that skipped its own public window.
-    mapping(address => address) public previousReleaseOf;
-    /// @notice The release listed last.
     address public latestRelease;
+    mapping(address => Release) public releases;
+    /// @notice The release that holds a version number. A revoked release gives its number back, so a junk
+    ///         listing (a stolen owner key) cannot use up the numbers an honest fix needs.
+    mapping(uint64 => address) public releaseOf;
     /// @notice Releases the security council fast-tracked as urgent fixes: from vault release 2.4.0 a vault
     ///         installs them after its own timelock (1 hour minimum on mainnets) instead of the 2-day upgrade wait.
     mapping(address => bool) public override isUrgent;
@@ -62,15 +64,16 @@ contract EPKRegistry is IEPKRegistry {
     error NoCode(address implementation);
     error DelegatedCode(address implementation);
     error NotAVault(address implementation);
-    error VersionNotHigher(uint64 latest, uint64 proposed);
+    error VersionTooOld(uint64 genesis, uint64 proposed);
+    error VersionTaken(uint64 version, address holder);
     error VersionStepTooLarge(uint64 latest, uint64 proposed);
     error AlreadyListed(address implementation);
     error UnknownRelease(address implementation);
     error NotCouncil();
     error NotOwnerOrCouncil();
     error NotPending(address implementation);
-    error NotAPatch(uint64 previous, uint64 version);
-    error PreviousNotApproved(address previous);
+    error NotAPatch(uint64 base, uint64 version);
+    error BaseNotReviewed(address base);
     error CouncilIsOwner(address account);
 
     modifier onlyOwner() {
@@ -90,10 +93,12 @@ contract EPKRegistry is IEPKRegistry {
         council = council_;
         owner = owner_;
         emit OwnershipTransferred(address(0), owner_);
-        _list(genesisImplementation, uint64(block.timestamp), true);
+        genesisVersion = _list(genesisImplementation, uint64(block.timestamp), true);
     }
     // slither-disable-end missing-zero-check
 
+    /// @notice List a release; usable after `approvalDelay()`. Versions need not arrive in order: an urgent 2.4.2 can
+    ///         be listed while 2.5.0 is still in its public window. (A vault only ever moves to a higher version.)
     function proposeRelease(address implementation) external onlyOwner {
         _list(implementation, uint64(block.timestamp + approvalDelay()), false);
     }
@@ -109,26 +114,27 @@ contract EPKRegistry is IEPKRegistry {
         if (msg.sender != owner && (msg.sender != council || council == address(0))) revert NotOwnerOrCouncil();
         Release storage r = releases[implementation];
         if (r.version == 0) revert UnknownRelease(implementation);
+        // revoked inside its window: it can never serve as the reviewed base of a patch
+        if (!r.revoked && block.timestamp < r.activeAt) r.activeAt = NEVER;
         r.revoked = true;
         emit ReleaseRevoked(implementation, r.version);
     }
 
     // slither-disable-start timestamp
     // timestamp: the release window is 7 days; a few seconds of validator skew are irrelevant.
-    /// @notice Security council only: make an already-proposed, not yet usable PATCH release (same major and
-    ///         minor version as the release listed before it) usable now, skipping the public window.
-    ///         The release listed before it must itself be usable (past its window or fast-tracked, not
-    ///         revoked), so a patch can never carry a minor or major release that skipped its own window.
+    /// @notice Security council only: make an already-proposed, not yet usable PATCH release usable now, skipping the
+    ///         public window. `base` is the release it patches: a lower version of the same major.minor that has itself
+    ///         been through the window (or was fast-tracked), so a patch can never carry a minor or major release that
+    ///         skipped its own. The base may have been revoked since, e.g. because of the very flaw this patch fixes.
     ///         Vaults still opt in themselves through their own upgrade wait, which guardians can veto.
-    function fastTrack(address implementation) external {
+    function fastTrack(address implementation, address base) external {
         if (msg.sender != council || council == address(0)) revert NotCouncil();
         Release storage r = releases[implementation];
         if (r.version == 0) revert UnknownRelease(implementation);
         if (r.revoked || block.timestamp >= r.activeAt) revert NotPending(implementation);
-        uint64 previous = previousVersionOf[implementation];
-        if (r.version / 100 != previous / 100) revert NotAPatch(previous, r.version);
-        address previousRelease = previousReleaseOf[implementation];
-        if (!_isApproved(previousRelease)) revert PreviousNotApproved(previousRelease);
+        Release storage b = releases[base];
+        if (b.version == 0 || block.timestamp < b.activeAt) revert BaseNotReviewed(base);
+        if (r.version / 100 != b.version / 100 || r.version <= b.version) revert NotAPatch(b.version, r.version);
         r.activeAt = uint64(block.timestamp);
         isUrgent[implementation] = true;
         emit ReleaseFastTracked(implementation, r.version);
@@ -141,10 +147,6 @@ contract EPKRegistry is IEPKRegistry {
     // sentinel and `codehash ==` is the pin that must match exactly.
     /// @notice True if a vault may run / upgrade to `implementation` right now.
     function isApproved(address implementation) external view override returns (bool) {
-        return _isApproved(implementation);
-    }
-
-    function _isApproved(address implementation) internal view returns (bool) {
         Release memory r = releases[implementation];
         return r.version != 0 && block.timestamp >= r.activeAt && !r.revoked
             && implementation.codehash == r.codehash;
@@ -174,31 +176,37 @@ contract EPKRegistry is IEPKRegistry {
     // slither-disable-start timestamp
     // timestamp: false positive — only the "listed" sentinel (`version`) is compared; Slither taints
     // the whole Release struct because it also stores `activeAt`.
-    function _list(address implementation, uint64 activeAt, bool genesis) internal {
+    function _list(address implementation, uint64 activeAt, bool genesis) internal returns (uint64 version) {
         bytes memory code = implementation.code;
         if (code.length == 0) revert NoCode(implementation);
         // EIP-7702 delegated accounts (0xEF0100…) can change "their" code at any time
         if (code[0] == 0xEF) revert DelegatedCode(implementation);
         if (releases[implementation].version != 0) revert AlreadyListed(implementation);
 
-        uint64 version = 0;
         try IVersionedVault(implementation).vaultVersion() returns (uint64 v) {
             version = v;
         } catch {
             revert NotAVault(implementation);
         }
-        if (version <= latestVersion) revert VersionNotHigher(latestVersion, version);
-        if (!genesis && version - latestVersion > MAX_VERSION_STEP) {
-            revert VersionStepTooLarge(latestVersion, version);
+        if (!genesis) {
+            if (version <= genesisVersion) revert VersionTooOld(genesisVersion, version);
+            if (version > latestVersion && version - latestVersion > MAX_VERSION_STEP) {
+                revert VersionStepTooLarge(latestVersion, version);
+            }
+            address holder = releaseOf[version];
+            if (holder != address(0) && !releases[holder].revoked) revert VersionTaken(version, holder);
+        } else if (version == 0) {
+            revert NotAVault(implementation);
         }
 
         bytes32 codehash = implementation.codehash;
         releases[implementation] =
             Release({version: version, activeAt: activeAt, revoked: false, codehash: codehash});
-        previousVersionOf[implementation] = latestVersion;
-        latestVersion = version;
-        previousReleaseOf[implementation] = latestRelease;
-        latestRelease = implementation;
+        releaseOf[version] = implementation;
+        if (version >= latestVersion) {
+            latestVersion = version;
+            latestRelease = implementation;
+        }
         emit ReleaseProposed(implementation, version, activeAt, codehash);
     }
     // slither-disable-end timestamp

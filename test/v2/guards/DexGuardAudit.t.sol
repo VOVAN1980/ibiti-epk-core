@@ -136,10 +136,18 @@ contract DexGuardAuditTest is GuardBase {
         assertEq(wbnb.balanceOf(address(vault)), before + 1 ether);
     }
 
-    /// F2: routers are allowlisted destinations (they must be, to receive approvals), but tokens sent
-    /// to a router can be swept by anyone (V3 `sweepToken`, V2 `removeLiquidity...SupportingFeeOnTransfer`).
+    /// F2: tokens sent to a router can be swept by anyone (V3 `sweepToken`, V2 `removeLiquidity...
+    /// SupportingFeeOnTransfer`). A router is a spender, not a destination, so the vault refuses; on a vault whose
+    /// owner still lists it as a destination the guard does.
     function test_transferToRouterIsRefused() public {
         bytes memory payRouter = abi.encodeCall(IERC20.transfer, (address(v3), 50_000e6));
+        _execFailsWith(pid, OP_PK, _one(address(usdt), 0, payRouter), EPKVault.DestinationNotAllowed.selector);
+        bytes memory add = abi.encodeCall(EPKVault.addDestination, (address(v3)));
+        vm.prank(admin);
+        vault.schedule(add, 0);
+        vm.warp(_now() + DELAY);
+        vm.prank(admin);
+        vault.executeScheduled(add, 0);
         _execFailsWith(pid, OP_PK, _one(address(usdt), 0, payRouter), DexGuard.RecipientNotAllowed.selector);
         // had it gone through, this is all the attacker would need:
         vm.prank(attacker);

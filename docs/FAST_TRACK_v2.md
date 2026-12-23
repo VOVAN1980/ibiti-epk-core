@@ -29,16 +29,16 @@ The release registry gets one more role: a **security council**, a multisig. Its
 | Vault owner (admin) | decide whether to upgrade their own vault (`scheduleUpgrade`) | upgrade without their vault's own timelock |
 | Guardians, recovery key | veto the pending upgrade (`cancel`); `panic` cancels it too | — |
 
-A **patch** has the same major and minor version as the release listed before it. For example, 2.4.1 after 2.4.0 is a patch; 2.5.0 is not and always keeps its full window.
+The council names the release the patch builds on, its **base**. A **patch** has the same major and minor version as its base and a higher number: 2.4.5 on base 2.4.4 is a patch, 2.5.0 is not and always keeps its full window.
 
-Two more rules came with 2.4.1:
-
-- **A patch only on a release that is itself usable.** The release listed before the patch must be past its own window (or fast-tracked) and not revoked. Otherwise a new minor release still in its window (2.5.0) could reach vaults at once inside "its" patch (2.5.1).
+- **The base has been reviewed itself.** It must have been through its own public window (or been fast-tracked). Otherwise a new minor release still in its window (2.5.0) could reach vaults at once inside "its" patch (2.5.1). A release revoked inside its window never counts as reviewed.
+- **The base may have been revoked since**, for example because of the very flaw the patch fixes. So the order of revoking and fixing does not matter.
+- **Another release is never in the way.** Releases are listed by number, not in order of arrival: while 2.5.0 waits in its public week, an urgent 2.4.x can be listed and flagged. A revoked release gives its number back, so junk listed with a stolen key uses up nothing.
 - **The council is never the registry owner**, neither at creation nor after a transfer of ownership (`CouncilIsOwner`). One address in both roles could list code and flag it urgent alone.
 
-**A chain of urgent patches.** A fast-tracked patch is a usable release, so a second urgent patch may follow it at once. The check looks at the release before the patch at the moment of the fast track. If that earlier release is revoked *afterwards*, later patches on top of it stay approved: revocation is per release. So when a patch turns out to be bad, revoke **every** release that contains the bad code, one by one.
+**When a patch turns out to be bad**, revoke **every** release that contains the bad code, one by one: revocation is per release. Then list the correction and flag it, on the bad patch or on the release before it.
 
-These rules live in the registry. Registries deployed before 2.4.1 (on the test networks) do not have them, and a vault keeps the registry it was created with.
+These rules live in the registry, and a vault keeps the registry it was created with. Registries deployed on the test networks with releases 2.4.0 and 2.4.1 have older rules: there the base is always the release listed just before, and it must not be revoked, so a waiting or revoked release does close the urgent path.
 
 A vault asks the registry whether a release is flagged urgent (`isUrgent`). For an urgent fix it waits only its **own timelock**, the one it uses for every other change, if that is shorter than the normal upgrade wait:
 
@@ -69,6 +69,8 @@ Two rules apply to whatever is chosen:
 
 - **The registry owner's (IBITI's) key is stolen.**
   - The attacker can propose a release but cannot skip the window. The council revokes it at once.
+  - Junk releases neither close the urgent path nor use up version numbers once they are revoked.
+  - The attacker can also revoke good releases, which blocks new vaults and upgrades but touches no vault that exists. Only the owner key itself can end this, so it is a multisig on a mainnet.
   - Vault owners have 7 days to notice on mainnet, and they would also have to opt in themselves.
 - **The registry owner's key and two council keys are stolen.**
   - The attacker's "patch" becomes usable at once. Every vault owner must still opt in, and then wait their vault's own timelock — at least 1 hour on mainnet.

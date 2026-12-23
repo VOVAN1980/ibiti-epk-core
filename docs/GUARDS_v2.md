@@ -64,7 +64,7 @@ batch, and every swap that went through returned at least the fair value minus t
 
 Stated openly, so integrators can plan around it:
 
-- **MEV inside the allowed slippage.** Each trade can still lose up to `maxSlippageBps` of its value.
+- **MEV inside the allowed slippage.** Each trade can still lose up to `maxSlippageBps` of its value, and each hop of a chain again. A batch never buys back what it has sold (`BuysBackWhatItSold`): the vault charges the net outflow of a batch, so trades there and back would otherwise turn a whole daily limit into slippage. One way, a trade counts in full, so the loss per day stays near the slippage limit times the daily limit of each asset sold.
 - **The oracle itself.** The guard trusts the configured Chainlink feeds within their staleness limit and
   price bounds. A wrong feed inside those bounds is not detected.
 - **Unsupported trading venues are refused, not inspected:** Universal Router command streams,
@@ -83,11 +83,14 @@ Stated openly, so integrators can plan around it:
 - **ThreatFeed as the only envelope guard** lifts `GuardRequired`: sessions may then make every allowlisted
   call uninspected. Put it in a CompositeGuard together with DexGuard.
 - **The feed owner** can remove blockers at once, so a stolen owner key can open a blocked address after
-  `unblockDelay`. Keep the owner key cold (a multisig).
+  `unblockDelay`. Keep the owner key cold (a multisig). A scheduled unblock nobody finishes lapses after 14 days.
 - **Validators with `validate` only**: the vault also calls `afterBatch` on a policy's
-  validator, so such a validator makes every batch revert. Wrap it in a CompositeGuard with `legacy = true`.
+  validator, so such a validator makes every batch revert. Wrap it in a CompositeGuard with `legacy = true`. There it is
+  called read-only: one that keeps state of its own is refused, because behind a composite it cannot tell vaults apart.
 - **Older DexGuard deployments** (such as `0x5A00…4209`) predate the 2026-11-08 fixes (rows 15–17): deploy a
   fresh guard (`deployDexGuard` in the SDK) for any new setup. The current demos use guards with these fixes.
+- **`wrappedNative = address(0)`** refuses native swaps, and with them the rules for wrapping: tokens sent to WBNB / WETH are
+  then not refused. Leave that contract off the vault's lists.
 - **Immutable configuration**: a mistake in a guard's settings means deploying a new guard and switching
   to it through the timelock.
 - Not audited yet.
@@ -123,7 +126,7 @@ During setup the admin does this directly; after `finalizeSetup()` it goes throu
 delay → `executeScheduled(...)` (guardians and the Watchtower can cancel).
 
 ```solidity
-vault.addDestination(PANCAKE_V2_ROUTER);                 // the router may receive approvals / native coin
+IEPKVaultEmergency(address(vault)).setSpender(PANCAKE_V2_ROUTER, true); // approvals and calls, never a plain transfer
 vault.setAsset(USDT, maxPerDay, 1 days, coSignAbove);    // every traded token is tracked and limited
 
 // an ordinary trading policy

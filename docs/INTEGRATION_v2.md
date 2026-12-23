@@ -151,9 +151,15 @@ const dex = await deployDexGuard(adminWallet, publicClient, {
   routers: [{ router: networks.bscTestnet.dex.pancakeV2Router, kind: "V2" }],
   tokens: [{ token: WBNB, feed: networks.bscTestnet.chainlink["BNB/USD"], maxAge: 3_600, maxAmountIn: parseEther("1"), minPrice: 10n ** 8n, maxPrice: 10n ** 13n }, /* … */],
 });
+// the router takes tokens through approvals: a spender, never a destination
+await admin.apply([vaultActions.addSpender(networks.bscTestnet.dex.pancakeV2Router)]);
 const plan = await planGuardedSwap({ publicClient, guard: dex, router, vault, path: [WBNB, USDT], amountIn, native: true });
 // plan.calls → signBatch / execute as in §4. planGuardedSwap throws if the pool is off the Chainlink price.
 ```
+
+**Never put a router on the list of destinations.** Anything that lies in a router can be taken by anyone, so a key that may
+only pay could send tokens there for a thief to collect. `addSpender` lets the router take tokens through an approval, and
+nothing else. `getVaultHealth` warns about a known router among the destinations.
 
 What DexGuard blocks and what it does not cover: [`GUARDS_v2.md`](GUARDS_v2.md). Live proof:
 [`TESTNET_GUARDS.md`](TESTNET_GUARDS.md).
@@ -167,6 +173,7 @@ const guardian = new EPKEmergency(vault, publicClient, guardianWallet);
 await guardian.pause();                          // no payments; everything else stays
 await guardian.panic();                          // pause, and end every policy, session and pending change
 await guardian.cancel(operationId);              // veto one scheduled change
+await guardian.removeEvacuator();                // the evacuator's key was stolen: gone at once
 
 const rescue = new EPKEmergency(vault, publicClient, recoveryWallet);
 await rescue.recoverAdmin(newAdmin, salt);       // the admin key is lost or stolen; takes 2 × the delay
@@ -205,7 +212,7 @@ Watchtower is running or whether two addresses belong to one person.
 - [ ] Limits sized to **half** of what you can afford to lose in the first window (§3); per-session budgets smaller still.
 - [ ] `getVaultHealth` reports nothing in `danger` or `warning` that you cannot explain.
 - [ ] A cold wallet is registered, and you have tried its key.
-- [ ] Only your own addresses as destinations; every trading policy / envelope has a guard.
+- [ ] Only your own addresses as destinations, routers as spenders; every trading policy / envelope has a guard.
 - [ ] The Watchtower (or your own monitor) runs as a guardian on a server that is always on, and alerts a human.
 - [ ] You rehearsed `pause` / `panic`, recovery and an evacuation (`npm run example:v2-lifecycle`, then on testnet).
 - [ ] EPK has been independently audited (not yet) and you hold a commercial license for production use.

@@ -166,6 +166,11 @@ export const compositeGuardAbi = [
   },
   {
     "type": "error",
+    "name": "FailedCall",
+    "inputs": []
+  },
+  {
+    "type": "error",
     "name": "NotVault",
     "inputs": []
   }

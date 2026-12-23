@@ -25,8 +25,14 @@ interface IEPKVaultEmergency {
     /// The owner's cold wallet (0 = off). After setup: timelocked, max(3 x delay, 2 days); 3 x delay on test
     /// networks; any guardian or the recovery key can cancel it, a `panic` kills it.
     function setColdWallet(address wallet) external;
-    /// Optional extra key that may trigger `evacuate` (e.g. a Watchtower); 0 = none. Timelocked.
+    /// Optional extra key that may trigger `evacuate` (e.g. a Watchtower); 0 = none. Setting one is timelocked;
+    /// removing it is instant for the admin and any guardian: the key is a hot one and may be stolen.
     function setEvacuator(address newEvacuator) external;
+    /// A contract that may take approvals and be called with native value (e.g. a DEX router), but never
+    /// receives a plain transfer: what lies in a router can be taken by anyone. Payees are destinations, routers
+    /// are spenders. Allowing is timelocked; removing is instant for the admin and any guardian.
+    function setSpender(address spender, bool allowed) external;
+    function isSpender(address spender) external view returns (bool);
 }
 
 interface IERC1271 {
@@ -142,6 +148,9 @@ abstract contract EPKVaultLayout {
     //        admin). Only one of each may be pending, so a stolen key cannot bury the guardians in changes that a
     //        panic does not end.
     mapping(address => bytes32) internal exemptOperation;
+
+    // Contracts that may be approved and called with value, but receive no plain transfers (see setSpender).
+    mapping(address => bool) internal spenders;
 }
 
 /// @title EPKVault emergency module (release 2.3.0): evacuation to the owner's cold wallet
@@ -157,8 +166,10 @@ contract EPKVaultEmergency is EPKVaultLayout, IEPKVaultEmergency {
     event ColdWalletSet(address indexed coldWallet);
     event EvacuatorSet(address indexed evacuator);
     event Evacuated(address indexed token, uint256 amount, address indexed to, address indexed by);
+    event SpenderSet(address indexed spender, bool allowed);
 
     error NotTimelocked();
+    error SetupNotFinished();
     error Reentrancy();
     error BadRole(address account);
     error UntrackedAsset(address token);
@@ -175,24 +186,35 @@ contract EPKVaultEmergency is EPKVaultLayout, IEPKVaultEmergency {
         if (_locked) revert Reentrancy(); // the vault's own lock, shared with execute / executeScheduled
         _locked = true;
         if (msg.sender != admin && msg.sender != recovery && msg.sender != evacuator) revert NotEvacuator();
+        if (!setupDone) revert SetupNotFinished(); // no funds move during setup
         address to = coldWallet;
         if (to == address(0)) revert NoColdWallet();
         // 2.4.1: the key that triggers is never the key that receives, however the roles were set.
         if (to == msg.sender) revert BadRole(to);
-        paused = true;
-        emit Paused(msg.sender);
-        uint64 e = epoch + 1;
-        epoch = e;
-        emit EpochBumped(e, msg.sender);
+        // Like `panic`, but only once: evacuating a vault that is paused already ends no pending change, so a stolen
+        // recovery key or evacuator cannot keep ending its own removal. The admin may (it can `panic` anyway).
+        if (!paused || msg.sender == admin) {
+            paused = true;
+            emit Paused(msg.sender);
+            uint64 e = epoch + 1;
+            epoch = e;
+            emit EpochBumped(e, msg.sender);
+        }
         address[] memory list = tokens;
         if (list.length == 0) list = _trackedAssets;
         for (uint256 i = 0; i < list.length; i++) {
             address token = list[i];
             if (!assets[token].tracked) revert UntrackedAsset(token);
-            uint256 amount = token == NATIVE ? address(this).balance : IERC20Minimal(token).balanceOf(address(this));
-            if (amount == 0) continue;
             bool ok;
             bytes memory ret;
+            uint256 amount = address(this).balance;
+            if (token != NATIVE) {
+                // a token that cannot say its balance is named, so the owner can evacuate the others without it
+                (ok, ret) = token.staticcall(abi.encodeCall(IERC20Minimal.balanceOf, (address(this))));
+                if (!ok || ret.length < 32) revert TokenCallFailed(token);
+                amount = abi.decode(ret, (uint256));
+            }
+            if (amount == 0) continue;
             if (token == NATIVE) {
                 (ok,) = to.call{value: amount}("");
             } else {
@@ -214,10 +236,26 @@ contract EPKVaultEmergency is EPKVaultLayout, IEPKVaultEmergency {
     }
 
     function setEvacuator(address newEvacuator) external {
-        _onlyTimelocked();
+        _checkChange(newEvacuator != address(0));
         _requireSeparateKey(newEvacuator);
         evacuator = newEvacuator;
         emit EvacuatorSet(newEvacuator);
+    }
+
+    function setSpender(address spender, bool allowed) external {
+        _checkChange(allowed);
+        if (spender == address(0) || spender == address(this)) revert BadRole(spender);
+        spenders[spender] = allowed;
+        emit SpenderSet(spender, allowed);
+    }
+
+    function isSpender(address spender) external view returns (bool) {
+        return spenders[spender];
+    }
+
+    /// @dev Loosening: the timelock. Tightening: also the admin or any guardian, at once.
+    function _checkChange(bool loosening) internal view {
+        if (loosening || (msg.sender != admin && !isGuardian[msg.sender])) _onlyTimelocked();
     }
 
     /// @dev Same rule as the vault: the vault itself after setup (the timelock), the admin during setup.
@@ -322,6 +360,7 @@ contract EPKVault is EPKVaultLayout, Initializable, UUPSUpgradeable, IVersionedV
     event ColdWalletSet(address indexed coldWallet);
     event EvacuatorSet(address indexed evacuator);
     event Evacuated(address indexed token, uint256 amount, address indexed to, address indexed by);
+    event SpenderSet(address indexed spender, bool allowed);
     event SessionOpened(
         uint256 indexed policyId, uint256 indexed envelopeId, address signer, address indexed agent, uint48 validUntil
     );
@@ -586,7 +625,8 @@ contract EPKVault is EPKVaultLayout, Initializable, UUPSUpgradeable, IVersionedV
         assembly ("memory-safe") {
             mstore(0x00, sel)
             mstore(0x04, newImplementation)
-            if and(staticcall(gas(), reg, 0x00, 0x24, 0x00, 0x20), gt(returndatasize(), 0x1f)) {
+            // the size is read after the call: arguments are evaluated from the last to the first
+            if and(gt(returndatasize(), 0x1f), staticcall(gas(), reg, 0x00, 0x24, 0x00, 0x20)) {
                 if mload(0x00) { wait := d }
             }
         }
@@ -736,8 +776,8 @@ contract EPKVault is EPKVaultLayout, Initializable, UUPSUpgradeable, IVersionedV
     // Emergency evacuation (2.3.0, docs/EVACUATION_v2.md)
     // ---------------------------------------------------------------------
 
-    /// @notice IEPKVaultEmergency (`evacuate`, `setColdWallet`, `setEvacuator`): any selector the vault does not
-    ///         have runs this release's EPKVaultEmergency code on the vault's own storage (same layout, same
+    /// @notice IEPKVaultEmergency (`evacuate`, `setColdWallet`, `setEvacuator`, `setSpender`, `isSpender`): any
+    ///         selector the vault does not have runs this release's EPKVaultEmergency code on the vault's own storage (same layout, same
     ///         release); the module has no other functions, so everything else still reverts. Not payable.
     // delegatecall only to `_emergency`: an immutable deployed by this implementation's own constructor.
     // slither-disable-next-line assembly,controlled-delegatecall
@@ -889,7 +929,7 @@ contract EPKVault is EPKVaultLayout, Initializable, UUPSUpgradeable, IVersionedV
 
     // slither-disable-start timestamp
     // timestamp: checks that the requested expiry lies within the envelope's max TTL (seconds-to-days).
-    /// @notice Open an agent session instantly (admin or session manager), inside an active envelope.
+    /// @notice Open an agent session instantly (session manager only), inside an active envelope.
     ///         The session may make the envelope's calls, with its own budget per asset, until
     ///         `validUntil`; it dies with `panic`/`revokeAll` and can be closed with `revokePolicy`.
     /// @param signer session key that signs batches (can be the agent's own key)
@@ -1327,7 +1367,8 @@ contract EPKVault is EPKVaultLayout, Initializable, UUPSUpgradeable, IVersionedV
 
         if (c.value > 0) {
             if (!assets[NATIVE].tracked) revert UntrackedAsset(NATIVE);
-            if (!isDestination[target]) revert DestinationNotAllowed(target);
+            // a spender takes value only with a call; a plain native transfer needs a destination
+            if (sel == NATIVE_TRANSFER_SELECTOR || !spenders[target]) _requireDestination(target);
         }
         if (c.data.length < 4) return address(0);
         spender = _checkTokenCall(target, sel, c.data);
@@ -1344,9 +1385,9 @@ contract EPKVault is EPKVaultLayout, Initializable, UUPSUpgradeable, IVersionedV
         } else if (sel == _SEL_APPROVE || sel == _SEL_INCREASE_ALLOWANCE) {
             // every approval is recorded and must be gone after the batch — also amount 0: for ERC-721,
             // approve(x, 0) approves token #0 (an NFT then fails the allowance check: fails closed)
-            // (an approval to address(0) is refused: it is never a destination)
+            // (an approval to address(0) is refused: it is never a destination or a spender)
             spender = _addressArg(data, 0);
-            _requireDestination(spender);
+            if (!spenders[spender]) _requireDestination(spender);
             if (_uintArg(data, 1) != 0 && !assets[target].tracked) revert UntrackedAsset(target);
         } else if (sel == _SEL_SET_APPROVAL_FOR_ALL) {
             if (_uintArg(data, 1) != 0) revert ForbiddenApproval();

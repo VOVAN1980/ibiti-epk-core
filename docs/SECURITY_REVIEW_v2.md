@@ -142,6 +142,33 @@ even a policy's own signer are accepted. A co-signer adds a second approval only
 machine; the batch still needs the operator's signature, and the limits hold either way. The SDK's `getVaultHealth`
 reports such overlaps.
 
+### 1g. Seventh round (2026-12-23) — our own audit before the independent one
+
+Three reviewers with separate copies of the code, plus our own reading, Slither and long random attacks (1,350,000 actions on
+the vault, 675,000 on guarded swaps). Every finding below was reproduced with a test before it was fixed. No way was found to
+take money beyond the limits; no vault held real funds.
+
+| ID | Severity | Finding | Status | Regression test |
+|---|---|---|---|---|
+| R7-1 | High where an evacuator is set (off by default) | Every `evacuate` ended all pending changes, also the removal of the key that called it: one stolen evacuator key could keep a vault frozen for good (tracked assets were safe in the cold wallet) | **Fixed**: the admin or any guardian removes the evacuator at once; evacuating a vault that is paused already ends nothing | `test_stolenEvacuatorIsRemovedAtOnce`, `test_stolenEvacuatorCannotEndOtherChangesForEver` |
+| R7-2 | Medium | The same with a stolen recovery key: it could end its own replacement (A5-3 was open again) | **Fixed**, as R7-1 | `test_stolenRecoveryKeyCannotEndItsOwnReplacement` |
+| R7-3 | Medium | The urgent path was closed while the release listed last was waiting or revoked: a feature release in its public week, a revoked bad patch, or junk listed with a stolen owner key delayed an urgent fix by 7 days | **Fixed**: releases are listed by number, a revoked one gives its number back, and the council names the base of a patch | `test_urgentFixWhileAFeatureReleaseWaits`, `test_correctionOfARevokedPatchIsStillUrgent`, `test_baseMayBeRevokedBeforeTheFixIsFlagged`, `test_junkReleasesDoNotBurnVersionNumbers` |
+| R7-4 | Low | The length check of the `isUrgent` answer looked at the call before it, so an empty answer counted as "urgent" (our registry always answers properly) | **Fixed** | `test_emptyAnswerIsNotUrgent` |
+| R7-5 | Medium | A router had to be a destination, so a payments key without a guard could send tokens to it, where anyone takes them (A5-2 was fixed only inside DexGuard) | **Fixed**: spenders are a list of their own and never receive a transfer | `test_aSpenderNeverReceivesATransfer` |
+| R7-6 | Medium | Swaps there and back in one batch cost the daily limit only their loss: a stolen trading key could burn the whole limit as slippage (99,276 of 100,000 in a test, instead of about 1,000) | **Fixed** in DexGuard: a batch never buys back what it has sold | `test_thereAndBackIsRefused`, `test_nativeAndWrappedCountAsOne`, `test_lossUntilTheLimitIsUsedUp` |
+| R7-7 | Low | A swap path off the word boundary hid a blocked token from ThreatFeed | **Fixed** in DexGuard | `test_misalignedPathIsRefused` |
+| R7-8 | Low | Behind a CompositeGuard a legacy validator with state counted all vaults, and strangers, as one | **Fixed**: called read-only | `test_legacyChildThatWritesIsRefused` |
+| R7-9 | Low | A tracked token that cannot say its balance stopped "evacuate everything" without being named; it stops every batch until it is untracked | **Named** by the evacuation; the rest is documented (§3) | `test_E9_tokenWithoutABalanceIsNamedAndCanBeLeftOut` |
+| R7-10 | Low | ERC-404 hybrids: an approval of one NFT outlives the batch unseen | **Documented** as not supported | — |
+| R7-11 | Low | One guardian plus the recovery key can protect each other from removal | **Documented** (§3.5) | — |
+| R7-12 | Info | Evacuation before the end of the setup; unblocks that never lapse; numbers blocked as addresses; a price exactly at its bound; the mainnet script did not look for Safe modules and wrote its record before the transactions were mined | **Fixed** | `test_noEvacuationBeforeTheSetupIsFinished`, `test_forgottenUnblockLapses`, `test_smallNumbersCannotBeBlocked`, `test_multisigsWithModulesAreRefused` |
+| R7-13 | High (operations) | Watchtower: with the admin key alone, thousands of cheap events in a few blocks made the nodes refuse the event list, and a change hidden among them was never seen | **Fixed**: the events that matter are then asked for alone, down to single blocks; the flood itself raises an alarm | `test_a_flood_of_cheap_events_hides_nothing`, `test_what_is_due_is_done_even_when_no_events_can_be_read` |
+| R7-14 | High (operations) | Watchtower: one lying node kept it busy with invented events, and the cancel never went out | **Fixed**: cancels come first, each node gets its turn, two nodes are believed before one | `test_new_inventions_on_every_read_do_not_delay_a_cancel`, `test_a_node_that_invents_events_is_not_believed_alone`, `test_a_full_list_loses_nothing` |
+| R7-15 | High (operations) | Watchtower: it believed a single node that said "mined": "STOPPED" was reported, nothing was cancelled, and all later transactions waited behind a gap | **Fixed**: two nodes must confirm, and a wrong transaction number heals | `test_mined_only_when_a_second_node_says_so`, `test_a_wrong_nonce_heals` |
+| R7-16 | Medium (operations) | Watchtower: one node answering "nonce too low" cost up to 20 transactions for one cancel | **Fixed** | `test_one_node_saying_nonce_too_low_costs_nothing` |
+| R7-17 | Medium (operations) | Watchtower: the second look at older blocks left out the node in use, which may be the only one that serves events | **Fixed** | `test_the_only_node_with_events_is_read_again_too` |
+| R7-18 | Low (operations) | Watchtower: a node that answers drop by drop left a thread and a connection behind every time | **Fixed** | `test_a_dripping_node_leaves_nothing_behind` |
+
 ## 2. Verified as sound by the review
 
 - No path around `onlyTimelocked`: no delegatecall; `execute`/`setCall` reject the vault as target; `execute` and `executeScheduled` share one reentrancy lock; timelocked functions make no external calls.
@@ -155,17 +182,19 @@ reports such overlaps.
 
 1. **Generic calls**: only `transfer`, `transferFrom`, `approve`, `increaseAllowance`, `setApprovalForAll` are inspected. Any other allowlisted `(target, selector)` can direct its effect anywhere (swaps with a `to` argument, lending `withdraw(…, to)`, bridges, `Permit2.approve`, ERC-777 operators, multicall routers). For tracked assets the outflow limit still bounds the loss. **Allowlist such calls only with a validator that checks their arguments.**
 2. **Only the vault's own balances of tracked assets are measured**: positions in other tokens (aTokens, LP/vault shares), debt, untracked tokens and NFTs are not limited. Track every asset the vault holds.
-3. **Net accounting per batch**: inflows in the same batch offset outflows. Tokens with privileged movers (issuer seizure, blacklist burns, rebasing) move funds outside the vault's control.
+3. **Net accounting per batch**: inflows in the same batch offset outflows, so trades there and back cost the limit only their loss. DexGuard refuses to buy back what a batch has sold; a validator of your own must do the same. Tokens with privileged movers (issuer seizure, blacklist burns, rebasing) move funds outside the vault's control.
 4. **`coSignAbove` applies per `execute`**: a payment can be split into several calls; only the window limit bounds the total.
-5. **Colluding guardians**: two rogue guardians can protect each other from removal and keep the vault frozen (denial of service, never theft). Choose guardians on independent infrastructure.
+5. **Colluding guardians**: two rogue guardians, or one guardian together with the recovery key, can protect each other from removal and keep the vault frozen (denial of service, never theft; an evacuation by the admin still works if a cold wallet was registered before). Choose guardians on independent infrastructure.
 6. **Admin + all guardians compromised**: rules can be loosened after the delay. Lost admin + no recovery key = no recovery; lost admin + a rogue guardian vetoing recovery = stuck.
-7. **Before `finalizeSetup`** the admin has instant full control of the configuration (no funds can move yet). Operations scheduled during setup still run after it.
+7. **Before `finalizeSetup`** the admin has instant full control of the configuration (no funds can move yet, also not by an evacuation). Operations scheduled during setup still run after it.
 8. **After a panic every policy is dead** for good; re-creating policies, agents and calls takes at least one delay.
 9. **An agent can front-run a panic** and spend what is left in the current window.
 10. **One operator key shared across vaults** means one compromise hits all of them (each within its own limit).
-11. **A stolen recovery key can veto changes for up to 3× delay** (2.2.0; before 2.2.0 it could veto everything, including its own replacement — A5-3). Replace it through the timelock; guardians, not the recovery key, decide.
+11. **A stolen recovery key can veto changes until it is replaced**, which takes 3× delay, plus the time until the first evacuation if it evacuates meanwhile (that one ends pending changes, later ones do not). Replace it through the timelock; guardians, not the recovery key, decide.
 12. **`revokeAll` does not stop a compromised session manager**: it can reopen sessions in the new epoch — remove it with `setSessionManager(address(0))` (instant).
 13. **An already-pending loosening can undo an instant tightening** of the same setting once its delay passes: cancel pending operations (or `panic`) when tightening in an incident.
+14. **An asset that is untracked and tracked again** brings its old session budgets back: set them to 0 first.
+15. **A tracked token that cannot say its balance** stops every batch until it is untracked; ERC-404 hybrids are not supported ([SPEC §10](SPEC_v2.md)).
 
 ## 4. Test evidence
 

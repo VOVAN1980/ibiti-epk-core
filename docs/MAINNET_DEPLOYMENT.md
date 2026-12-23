@@ -17,7 +17,9 @@ So the registry owner and the council must be right on the first day. The script
   is also the council, at creation and in every later transfer;
 - each needs **at least two signatures** and has at least one signer more than it needs, so one stolen key does
   nothing and one lost key stops nothing (for example 2 of 3);
-- the people who sit in both cannot reach both thresholds on their own.
+- the people who sit in both cannot reach both thresholds on their own;
+- neither Safe has a module: a module acts without the owners' signatures. (Owners that are Safes themselves are not looked
+  into: use people's own addresses.)
 
 People change inside the multisigs (a Safe swaps its own signers), so neither address ever has to.
 
@@ -50,7 +52,11 @@ forge script scripts/v2/DeployMainnet.s.sol:DeployMainnet --rpc-url $MAINNET_RPC
 
 It deploys the vault implementation (its constructor deploys the emergency module), the registry with that
 implementation as its first release, and the public factory; then it checks versions, roles and the 7-day release
-window, and writes `deployments/<network>/epk-v2.json`.
+window. When every transaction is mined, write the record. It reads the three contracts from the chain and sends nothing:
+
+```bash
+forge script scripts/v2/DeployMainnet.s.sol:DeployMainnet --sig "record(address,address,address)" <implementation> <registry> <factory> --rpc-url $MAINNET_RPC
+```
 
 ## After
 

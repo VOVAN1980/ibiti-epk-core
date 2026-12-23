@@ -4,7 +4,7 @@ pragma solidity ^0.8.24;
 import "forge-std/Test.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
-import {EPKVault} from "../../../contracts/v2/EPKVault.sol";
+import {EPKVault, IEPKVaultEmergency} from "../../../contracts/v2/EPKVault.sol";
 import {EPKVaultFactory} from "../../../contracts/v2/EPKVaultFactory.sol";
 import {EPKRegistry} from "../../../contracts/v2/EPKRegistry.sol";
 import {DexGuard, IChainlinkFeed} from "../../../contracts/v2/guards/DexGuard.sol";
@@ -100,7 +100,7 @@ contract DexGuardForkTest is Test {
         vault.setAsset(address(0), 100 ether, 1 days, type(uint128).max);
         vault.setAsset(BUSD, 1_000_000e18, 1 days, type(uint128).max);
         vault.setAsset(address(fusd), 1_000_000e18, 1 days, type(uint128).max);
-        vault.addDestination(address(ROUTER));
+        IEPKVaultEmergency(address(vault)).setSpender(address(ROUTER), true);
         guarded = vault.createPolicy(vm.addr(OP_PK), 0, 10 ether, address(guard));
         unguarded = vault.createPolicy(vm.addr(OP_PK), 0, 10 ether, address(0));
         uint256[2] memory pids = [guarded, unguarded];

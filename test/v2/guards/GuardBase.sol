@@ -4,7 +4,7 @@ pragma solidity ^0.8.24;
 import "forge-std/Test.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
-import {EPKVault} from "../../../contracts/v2/EPKVault.sol";
+import {EPKVault, IEPKVaultEmergency} from "../../../contracts/v2/EPKVault.sol";
 import {EPKVaultFactory} from "../../../contracts/v2/EPKVaultFactory.sol";
 import {EPKRegistry} from "../../../contracts/v2/EPKRegistry.sol";
 import {DexGuard} from "../../../contracts/v2/guards/DexGuard.sol";
@@ -148,8 +148,8 @@ abstract contract GuardBase is Test {
         vault.setAsset(address(wbnb), 1_000e18, 1 days, type(uint128).max);
         vault.setAsset(address(cake), 1_000_000e18, 1 days, type(uint128).max);
         vault.setAsset(address(0), 100 ether, 1 days, type(uint128).max);
-        vault.addDestination(address(v2));
-        vault.addDestination(address(v3));
+        IEPKVaultEmergency(address(vault)).setSpender(address(v2), true); // routers: approvals and calls, no transfers
+        IEPKVaultEmergency(address(vault)).setSpender(address(v3), true);
         vault.addDestination(friend);
 
         (address[] memory targets, bytes4[] memory sels) = _tradingCalls();

@@ -12,6 +12,8 @@ import {EPKRegistry} from "../../contracts/v2/EPKRegistry.sol";
 interface IMultisig {
     function getThreshold() external view returns (uint256);
     function getOwners() external view returns (address[] memory);
+    /// Modules act without the owners' signatures; the list starts at address(1).
+    function getModulesPaginated(address start, uint256 pageSize) external view returns (address[] memory array, address next);
 }
 
 /// @title Mainnet deployment of the audited EPK release (docs/MAINNET_DEPLOYMENT.md)
@@ -19,12 +21,15 @@ interface IMultisig {
 ///         vault's registry are fixed for life, so this script checks before it deploys that
 ///         - the compiled code is byte for byte the release recorded in deployments/release-<version>.json;
 ///         - the registry owner and the security council are two different multisigs, each needs at least two
-///           signatures and still works after one lost key, and the same people cannot act for both alone;
+///           signatures and still works after one lost key, the same people cannot act for both alone, and neither
+///           has a module that could act without signatures;
 ///         - the operator typed the confirmation phrase.
 ///         No private key is read: sign with a hardware wallet or a keystore (--ledger / --account).
 ///
 ///         Rehearsal, sends nothing (a fork of the live chain):
 ///   EPK_OWNER=0x… EPK_COUNCIL=0x… forge script scripts/v2/DeployMainnet.s.sol:DeployMainnet --rpc-url $MAINNET_RPC
+///         After the real run, once every transaction is mined, `record(implementation, registry, factory)` checks the
+///         three contracts on the chain and writes deployments/<network>/epk-v2.json (it sends nothing).
 contract DeployMainnet is Script {
     string public constant CONFIRMATION = "The audit of this EPK release is finished and IBITI Labs approves this deployment";
 
@@ -41,6 +46,7 @@ contract DeployMainnet is Script {
     error WeakMultisig(string role, uint256 threshold, uint256 signers);
     error SameSigners(uint256 shared);
     error SameAddress(address account);
+    error HasModules(string role, address module);
 
     function run() external returns (Deployed memory d) {
         address owner = vm.envAddress("EPK_OWNER");
@@ -49,8 +55,7 @@ contract DeployMainnet is Script {
         if (live && keccak256(bytes(vm.envOr("EPK_MAINNET_CONFIRM", string("")))) != keccak256(bytes(CONFIRMATION))) {
             revert NotConfirmed();
         }
-        string memory record = string.concat(network(), "/epk-v2.json");
-        require(!vm.exists(record), "EPK: this network already has a record");
+        require(!vm.exists(string.concat(network(), "/epk-v2.json")), "EPK: this network already has a record");
 
         check(owner, council);
         vm.startBroadcast();
@@ -61,8 +66,21 @@ contract DeployMainnet is Script {
         console2.log("EPKVault", d.implementation.vaultVersion(), address(d.implementation));
         console2.log("registry", address(d.registry));
         console2.log("factory", address(d.factory));
-        if (live) _write(record, d, owner, council);
-        else console2.log("rehearsal: nothing was sent or recorded");
+        console2.log(live ? "when all of it is mined: record(implementation, registry, factory)" : "rehearsal: nothing was sent");
+    }
+
+    /// @notice The record of a deployment, from what is really on the chain: a broadcast that stopped half way leaves
+    ///         no record of contracts that do not exist.
+    function record(address implementation, address registry, address factory) external {
+        string memory file = string.concat(network(), "/epk-v2.json");
+        require(!vm.exists(file), "EPK: this network already has a record");
+        address owner = vm.envAddress("EPK_OWNER");
+        address council = vm.envAddress("EPK_COUNCIL");
+        check(owner, council);
+        Deployed memory d =
+            Deployed(EPKVault(payable(implementation)), EPKRegistry(registry), EPKVaultFactory(factory));
+        verify(d, owner, council);
+        _write(file, d, owner, council);
     }
 
     /// @notice deployments/<network> of a supported mainnet; any other chain reverts.
@@ -126,9 +144,15 @@ contract DeployMainnet is Script {
         signers = IMultisig(account).getOwners();
         // at least two signatures, and one lost key must not end it
         if (needs < 2 || signers.length <= needs) revert WeakMultisig(role, needs, signers.length);
+        // a module acts without any of these signatures
+        try IMultisig(account).getModulesPaginated(address(1), 1) returns (address[] memory modules, address) {
+            if (modules.length != 0) revert HasModules(role, modules[0]);
+        } catch {
+            revert NotAMultisig(role, account);
+        }
     }
 
-    function _write(string memory record, Deployed memory d, address owner, address council) internal {
+    function _write(string memory file, Deployed memory d, address owner, address council) internal {
         vm.createDir(network(), true);
         string memory o = "mainnet";
         vm.serializeUint(o, "chainId", block.chainid);
@@ -139,6 +163,6 @@ contract DeployMainnet is Script {
         vm.serializeAddress(o, "registry", address(d.registry));
         vm.serializeAddress(o, "owner", owner);
         vm.serializeAddress(o, "council", council);
-        vm.writeJson(vm.serializeAddress(o, "factory", address(d.factory)), record);
+        vm.writeJson(vm.serializeAddress(o, "factory", address(d.factory)), file);
     }
 }

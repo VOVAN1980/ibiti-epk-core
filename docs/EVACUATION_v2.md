@@ -78,14 +78,14 @@ job. If the extra role costs too much code size (§6), fall back to A, not B.
 | E1 | an agent / session / policy key | call `evacuate`, or put `evacuate` / `setColdWallet` in a batch | refused (`NotProtectiveRole`; `BadTarget` for the batch) |
 | E2 | the admin key | set the cold wallet to their own address and evacuate | the change waits max(3 × delay, 2 days); the Watchtower or any guardian cancels it; a `panic` kills it; evacuation meanwhile goes only to the old cold wallet |
 | E3 | the admin key | evacuate to grief the owner | funds land in the owner's cold wallet; the vault is paused — disruption, no loss |
-| E4 | a guardian key (option B only) / the evacuator key (option C) | evacuate repeatedly | as E3; the owner removes the key through the timelock |
+| E4 | the evacuator key, or the recovery key | evacuate again and again, so that every pending change dies — also the removal of that very key | only the evacuation that pauses the vault ends pending changes; later ones end nothing (the admin's always do, like `panic`). The admin or any guardian removes the evacuator **at once**; a new recovery key takes its 3 × delay |
 | E5 | the cold wallet key only | get funds out | nothing: the cold wallet cannot trigger evacuation |
 | E6 | the cold wallet key **and** a trigger key | steal everything | possible by design — this is why the cold wallet must be offline (hardware or multisig) and never share a key with a vault role (§2) |
 | E7 | the recovery key | redirect the cold wallet | cannot schedule it (admin only); can only cancel |
 | E8 | a malicious cold wallet contract | re-enter the vault while receiving coin | refused by the shared reentrancy lock |
-| E9 | a token that reverts or charges fees | block the evacuation of other assets | the call names the token; evacuate the rest with an explicit list; fee tokens: no third party gains |
+| E9 | a token that reverts, charges fees or cannot say its balance | block the evacuation of other assets | the call names the token; evacuate the rest with an explicit list; fee tokens: no third party gains |
 | E10 | an attacker racing the owner | schedule a cold-wallet change right after a panic | the change is a normal (not panic-exempt) operation: the next `panic` or any guardian kills it |
-| E11 | anyone | evacuate when no cold wallet is set | refused (`NoColdWallet`) |
+| E11 | anyone | evacuate when no cold wallet is set, or before the setup is finished | refused (`NoColdWallet`, `SetupNotFinished`) |
 | E12 | the admin key, after an upgrade | rely on a cold-wallet change scheduled under the previous release | dies with the upgrade (ordinary operations are bound to the release that scheduled them) |
 
 ## 6. Engineering constraint: code size

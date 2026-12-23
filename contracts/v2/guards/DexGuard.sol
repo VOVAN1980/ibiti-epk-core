@@ -38,6 +38,10 @@ interface IERC20Decimals {
 ///         touched must end with at least the guaranteed net change (minimum outputs in, maximum inputs
 ///         out). A router or token that delivers less than promised fails the whole batch.
 ///
+///         A batch never buys back what it has sold (native coin and its wrapped token count as one). The vault
+///         charges a batch's NET outflow, so trades there and back would cost the daily limit only their loss,
+///         and a stolen key could turn the whole limit into slippage. One way, a trade is charged in full.
+///
 ///         No price, a stale price or a price outside the configured bounds rejects the swap.
 ///         Nothing here can be changed after deployment: new rules are a new guard, switched in through
 ///         the vault's timelock.
@@ -79,6 +83,7 @@ contract DexGuard is IEPKGuard {
         address asset; // NATIVE = address(0)
         uint256 before; // vault balance before the batch ran
         int256 minDelta; // guaranteed net change: + minimum outputs, - maximum inputs
+        bool sold; // a swap of this batch pays with it: no later swap may buy it back
     }
 
     // Uniswap V3 SwapRouter parameter structs (with deadline)
@@ -190,6 +195,7 @@ contract DexGuard is IEPKGuard {
     error BalanceCheckFailed(address asset, int256 actual, int256 required);
     error PriceLimitNotAllowed();
     error RecipientNotAllowed(address recipient);
+    error BuysBackWhatItSold(address asset);
 
     // slither-disable-start missing-zero-check,calls-loop
     // missing-zero-check: wrappedNative_ = 0 is a valid setting (no native swaps; they are then refused).
@@ -298,8 +304,8 @@ contract DexGuard is IEPKGuard {
             // wrapped native token is a wrap: book it, so it cannot hide a short swap output.
             if (target == wrappedNative && value != 0 && _postCheckEnabled(vault)) {
                 Pending[] storage list = _pending[_key(caller, vault)];
-                _add(list, vault, NATIVE, -value.toInt256());
-                _add(list, vault, wrappedNative, value.toInt256());
+                _add(list, vault, NATIVE, -value.toInt256(), false);
+                _add(list, vault, wrappedNative, value.toInt256(), false);
             }
             return;
         }
@@ -331,6 +337,7 @@ contract DexGuard is IEPKGuard {
         if (s.recipient != vault) revert RecipientNotVault(s.recipient);
         if (s.deadline < block.timestamp || s.deadline > block.timestamp + maxDeadline) revert BadDeadline(s.deadline);
         if (s.amount == 0 || s.limit == 0) revert BadAmount();
+        if (s.tokenIn == s.tokenOut) revert BuysBackWhatItSold(s.tokenOut);
 
         if (s.exactIn) {
             _requireMaxIn(s.tokenIn, s.amount);
@@ -382,7 +389,8 @@ contract DexGuard is IEPKGuard {
         if (answeredInRound < roundId) revert StalePrice(token);
         if (answer <= 0) revert BadPrice(token);
         uint256 p = uint256(answer);
-        if (p < t.minPrice || p > t.maxPrice) revert BadPrice(token);
+        // a feed that is clamped reports exactly its bound, so the bounds themselves are refused
+        if (p <= t.minPrice || p >= t.maxPrice) revert BadPrice(token);
         return p * 10 ** (18 - t.feedDecimals);
     }
     // slither-disable-end timestamp,unused-return
@@ -420,6 +428,8 @@ contract DexGuard is IEPKGuard {
             revert UnsupportedCall(router, sel);
         }
         if (!nativeIn && value != 0) revert NativeNotAllowed();
+        // the path starts on a word boundary, so a ThreatFeedGuard next to this guard sees every token in it
+        if (uint256(bytes32(data[nativeIn ? 36 : 68:])) % 32 != 0) revert BadPath();
 
         uint256 n = path.length;
         if (n < 2 || n > MAX_V2_PATH) revert BadPath();
@@ -520,19 +530,29 @@ contract DexGuard is IEPKGuard {
         Pending[] storage list = _pending[_key(caller, vault)];
         uint256 maxIn = s.exactIn ? s.amount : s.limit;
         uint256 minOut = s.exactIn ? s.limit : s.amount;
-        _add(list, vault, s.assetIn, -maxIn.toInt256());
-        _add(list, vault, s.assetOut, minOut.toInt256());
+        uint256 n = list.length;
+        for (uint256 i = 0; i < n; i++) {
+            if (list[i].sold && _priced(list[i].asset) == s.tokenOut) revert BuysBackWhatItSold(s.assetOut);
+        }
+        _add(list, vault, s.assetIn, -maxIn.toInt256(), true);
+        _add(list, vault, s.assetOut, minOut.toInt256(), false);
     }
 
-    function _add(Pending[] storage list, address vault, address asset, int256 delta) internal {
+    /// @dev The token an asset is priced as: the native coin is its wrapped token.
+    function _priced(address asset) internal view returns (address) {
+        return asset == NATIVE ? wrappedNative : asset;
+    }
+
+    function _add(Pending[] storage list, address vault, address asset, int256 delta, bool sold) internal {
         uint256 n = list.length;
         for (uint256 i = 0; i < n; i++) {
             if (list[i].asset == asset) {
                 list[i].minDelta += delta;
+                if (sold) list[i].sold = true;
                 return;
             }
         }
-        list.push(Pending(asset, _balance(asset, vault), delta));
+        list.push(Pending(asset, _balance(asset, vault), delta, sold));
     }
 
     // slither-disable-start calls-loop

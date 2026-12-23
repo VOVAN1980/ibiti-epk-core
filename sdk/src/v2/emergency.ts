@@ -1,4 +1,4 @@
-import { type Account, type Address, type Chain, type Hex, type Transport, type WalletClient, encodeFunctionData } from "viem";
+import { type Account, type Address, type Chain, type Hex, type Transport, type WalletClient, encodeFunctionData, zeroAddress } from "viem";
 import type { AnyPublicClient } from "./client.js";
 
 import { epkVaultAbi } from "./abi/epkVaultAbi.js";
@@ -13,6 +13,7 @@ import { hashOperation } from "./vault.js";
  * | Method                                                | Admin | Guardian | Recovery key | Evacuator | Session manager |
  * |---|---|---|---|---|---|
  * | `pause`, `panic`, `revokeAll`, `removeDestination`, `lowerAssetLimit`, `disallowCall`, `revokeAgent`, `bumpNonce` | yes | yes | – | – | – |
+ * | `removeSpender`, `removeEvacuator`                    | yes   | yes      | –            | –         | –               |
  * | `revokePolicy`                                        | yes   | yes      | –            | –         | its sessions    |
  * | `evacuate`                                            | yes   | –        | yes          | yes       | –               |
  * | `cancel`                                              | yes   | yes      | yes          | –         | –               |
@@ -92,6 +93,16 @@ export class EPKEmergency {
     return this.send("removeDestination", [destination]);
   }
 
+  /** Stop a contract (a router) from taking tokens within batches. */
+  removeSpender(spender: Address): Promise<Hex> {
+    return this.send("setSpender", [spender, false]);
+  }
+
+  /** Take the evacuator's right away: it is a hot key on a server and may be stolen. */
+  removeEvacuator(): Promise<Hex> {
+    return this.send("setEvacuator", [zeroAddress]);
+  }
+
   /** Lower an asset's limit and / or its co-sign threshold. Neither value may go up. */
   lowerAssetLimit(token: Address, newMaxPerWindow: bigint, newCoSignAbove: bigint): Promise<Hex> {
     return this.send("lowerAssetLimit", [token, newMaxPerWindow, newCoSignAbove]);
@@ -106,7 +117,7 @@ export class EPKEmergency {
 
   /**
    * Send the vault's whole balance of `tokens` (default: every tracked asset) to the owner's cold wallet, and
-   * pause it. The address was registered in advance (`vaultActions.setColdWallet`); nobody can choose another.
+   * pause it; pending changes end, as with `panic`, unless the vault was paused already. The address was registered in advance (`vaultActions.setColdWallet`); nobody can choose another.
    * If one token refuses to move, everything reverts: evacuate the others by naming them.
    */
   evacuate(tokens: readonly Address[] = []): Promise<Hex> {

@@ -561,6 +561,17 @@ export const dexGuardAbi = [
   },
   {
     "type": "error",
+    "name": "BuysBackWhatItSold",
+    "inputs": [
+      {
+        "name": "asset",
+        "type": "address",
+        "internalType": "address"
+      }
+    ]
+  },
+  {
+    "type": "error",
     "name": "NativeNotAllowed",
     "inputs": []
   },

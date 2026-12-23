@@ -61,7 +61,8 @@ function mock(over: Record<string, unknown> = {}, logs: (from: bigint, to: bigin
     vaultVersion: 20_401n, setupDone: true, paused: false, delay: 86_400n, registry: REGISTRY, trackedAssets: [], nextPolicyId: 1n, epoch: 3n, guardianCount: 2n,
     admin: A(1), recovery: A(2), sessionManager: zeroAddress, coSigner: A(5), coldWallet: A(6), evacuator: zeroAddress, isGuardian: false,
     policies: [A(5), true, 0, 2n, 0n, zeroAddress, 0n, 0], // signed by the co-signer, but ended by a panic (epoch 2)
-    isApproved: true, versionOf: 20_401n, latestVersion: 20_401n, latestRelease: IMPL, ...over,
+    isApproved: true, versionOf: 20_401n, latestVersion: 20_401n, latestRelease: IMPL,
+    releaseOf: zeroAddress, isUrgent: false, isDestination: false, ...over,
   };
   const answer = async (a: { functionName: string; args?: readonly unknown[] }) => {
     const x = vault[a.functionName];
@@ -87,8 +88,25 @@ test("the vault check says nothing it has not read", async () => {
   // releases
   assert.equal((await finding(mock({ latestVersion: 20_500n, latestRelease: A(9), isApproved: (x: Hex) => x === IMPL }), "release"))?.level, "info");
   assert.equal((await finding(mock({ latestVersion: 20_500n, latestRelease: A(9) }), "release"))?.level, "warning");
+  // an urgent patch is found although a newer feature release is the latest one, and a revoked patch is not offered
+  const listed = { latestVersion: 20_500n, latestRelease: A(9), releaseOf: (v: bigint) => (v === 20_403n ? A(8) : v === 20_404n ? A(7) : zeroAddress) };
+  const urgent = await finding(mock({ ...listed, isApproved: (x: Hex) => x === IMPL || x === A(8), isUrgent: (x: Hex) => x === A(8) }), "release");
+  assert.equal(urgent?.level, "danger");
+  assert.match(urgent!.text, /2\.4\.3 is ready to install and is an URGENT/);
+  assert.equal((await finding(mock({ ...listed, isApproved: (x: Hex) => x === IMPL }), "release"))?.level, "info");
+  // registries of 2.4.1 and before have no releaseOf
+  assert.equal((await finding(mock({ releaseOf: new Error("no such function") }), "release"))?.level, "ok");
   assert.match((await finding(mock({ versionOf: 0n, isApproved: false }), "release"))!.text, /not listed/);
   assert.match((await finding(mock({ isApproved: false }), "release"))!.text, /revoked/);
+});
+
+test("a router among the payees is reported", async () => {
+  const router = A(0x77);
+  const health = await getVaultHealth(mock({ isDestination: (x: Hex) => x === router }), VAULT, undefined, [router, A(0x78)]);
+  const f = health.findings.find((x) => x.id === "router-destination");
+  assert.equal(f?.level, "danger");
+  assert.ok(f!.text.includes(router) && !f!.text.includes(A(0x78)));
+  assert.equal(await finding(mock(), "router-destination"), undefined);
 });
 
 test("pending changes: missing history is an error, a rate limit is only a pause", async () => {

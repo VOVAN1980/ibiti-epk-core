@@ -551,7 +551,7 @@ contract EPKVaultUpgradeTest is UpgradeBase {
         registry.proposeRelease(address(v21));
 
         vm.startPrank(registryOwner);
-        vm.expectRevert(abi.encodeWithSelector(EPKRegistry.VersionNotHigher.selector, 20_401, 20_401));
+        vm.expectRevert(abi.encodeWithSelector(EPKRegistry.VersionTooOld.selector, 20_401, 20_401));
         registry.proposeRelease(address(same));
         vm.expectRevert(abi.encodeWithSelector(EPKRegistry.VersionStepTooLarge.selector, 20_401, 90_000));
         registry.proposeRelease(address(far));

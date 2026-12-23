@@ -101,10 +101,28 @@ export const epkRegistryAbi = [
         "name": "implementation",
         "type": "address",
         "internalType": "address"
+      },
+      {
+        "name": "base",
+        "type": "address",
+        "internalType": "address"
       }
     ],
     "outputs": [],
     "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "genesisVersion",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint64",
+        "internalType": "uint64"
+      }
+    ],
+    "stateMutability": "view"
   },
   {
     "type": "function",
@@ -198,44 +216,6 @@ export const epkRegistryAbi = [
   },
   {
     "type": "function",
-    "name": "previousReleaseOf",
-    "inputs": [
-      {
-        "name": "",
-        "type": "address",
-        "internalType": "address"
-      }
-    ],
-    "outputs": [
-      {
-        "name": "",
-        "type": "address",
-        "internalType": "address"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
-    "name": "previousVersionOf",
-    "inputs": [
-      {
-        "name": "",
-        "type": "address",
-        "internalType": "address"
-      }
-    ],
-    "outputs": [
-      {
-        "name": "",
-        "type": "uint64",
-        "internalType": "uint64"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
     "name": "proposeRelease",
     "inputs": [
       {
@@ -246,6 +226,25 @@ export const epkRegistryAbi = [
     ],
     "outputs": [],
     "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "releaseOf",
+    "inputs": [
+      {
+        "name": "",
+        "type": "uint64",
+        "internalType": "uint64"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "stateMutability": "view"
   },
   {
     "type": "function",
@@ -446,6 +445,17 @@ export const epkRegistryAbi = [
   },
   {
     "type": "error",
+    "name": "BaseNotReviewed",
+    "inputs": [
+      {
+        "name": "base",
+        "type": "address",
+        "internalType": "address"
+      }
+    ]
+  },
+  {
+    "type": "error",
     "name": "CouncilIsOwner",
     "inputs": [
       {
@@ -482,7 +492,7 @@ export const epkRegistryAbi = [
     "name": "NotAPatch",
     "inputs": [
       {
-        "name": "previous",
+        "name": "base",
         "type": "uint64",
         "internalType": "uint64"
       },
@@ -537,17 +547,6 @@ export const epkRegistryAbi = [
   },
   {
     "type": "error",
-    "name": "PreviousNotApproved",
-    "inputs": [
-      {
-        "name": "previous",
-        "type": "address",
-        "internalType": "address"
-      }
-    ]
-  },
-  {
-    "type": "error",
     "name": "UnknownRelease",
     "inputs": [
       {
@@ -559,7 +558,7 @@ export const epkRegistryAbi = [
   },
   {
     "type": "error",
-    "name": "VersionNotHigher",
+    "name": "VersionStepTooLarge",
     "inputs": [
       {
         "name": "latest",
@@ -575,10 +574,26 @@ export const epkRegistryAbi = [
   },
   {
     "type": "error",
-    "name": "VersionStepTooLarge",
+    "name": "VersionTaken",
     "inputs": [
       {
-        "name": "latest",
+        "name": "version",
+        "type": "uint64",
+        "internalType": "uint64"
+      },
+      {
+        "name": "holder",
+        "type": "address",
+        "internalType": "address"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "VersionTooOld",
+    "inputs": [
+      {
+        "name": "genesis",
         "type": "uint64",
         "internalType": "uint64"
       },

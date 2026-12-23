@@ -3,6 +3,7 @@ import type { AnyPublicClient } from "./client.js";
 
 import { epkRegistryAbi } from "./abi/epkRegistryAbi.js";
 import { epkVaultAbi } from "./abi/epkVaultAbi.js";
+import { networks } from "./networks.js";
 import { describeScheduledCall, scheduledCallLabels } from "./watch.js";
 
 /** `danger`: act now. `warning`: fix it before the vault holds real money. `info`: worth knowing. */
@@ -172,8 +173,9 @@ async function pendingOf(client: AnyPublicClient, vault: Address, scheduled: Log
  * addresses belong to one person, or whether a key is kept safely: those stay the owner's job.
  *
  * @param fromBlock the vault's creation block (or earlier): also lists the guardians and the pending changes.
+ * @param routers routers and pools your vault uses, besides those in `networks`: none of them may be a payee.
  */
-export async function getVaultHealth(client: AnyPublicClient, vault: Address, fromBlock?: bigint): Promise<VaultHealth> {
+export async function getVaultHealth(client: AnyPublicClient, vault: Address, fromBlock?: bigint, routers: readonly Address[] = []): Promise<VaultHealth> {
   const findings: CheckFinding[] = [];
   const add = (id: string, level: CheckLevel, text: string) => findings.push({ id, level, text });
 
@@ -211,9 +213,19 @@ export async function getVaultHealth(client: AnyPublicClient, vault: Address, fr
     ask<Address>("latestRelease"), // registries from before 2.4.1 cannot say
   ]);
   const newestUsable = newest === undefined ? undefined : await ask<boolean>("isApproved", [newest]);
+  // a patch of the vault's own version may be usable while a newer feature release still waits (registries that list by number)
+  const patches = await Promise.all(
+    Array.from({ length: Math.min(10, 99 - (version % 100)) }, async (_, i) => {
+      const at = await ask<Address>("releaseOf", [BigInt(version + 1 + i)]);
+      if (at === undefined || at === zeroAddress || !(await ask<boolean>("isApproved", [at]))) return undefined;
+      return { version: version + 1 + i, urgent: (await ask<boolean>("isUrgent", [at])) === true };
+    }),
+  );
+  const patch = patches.filter((p) => p !== undefined).at(-1);
   if (usable === undefined || listed === undefined || latest === undefined) add("release", "warning", "The vault's release registry did not answer.");
   else if (listed === 0n) add("release", "danger", "The code this vault runs is not listed in its registry at all.");
   else if (!usable) add("release", "danger", `The registry no longer approves the code this vault runs (${v(version)}): it was revoked. Read the release notes and upgrade.`);
+  else if (patch) add("release", patch.urgent ? "danger" : "warning", `The vault runs ${v(version)}; ${v(patch.version)} is ready to install${patch.urgent ? " and is an URGENT security fix" : ""}.`);
   else if (latest > version && newestUsable === false) add("release", "info", `The vault runs ${v(version)}. The registry also lists ${v(latest)}, which is not usable: still in its public window, or revoked.`);
   else if (latest > version) add("release", "warning", `The vault runs ${v(version)}; the registry lists ${v(latest)}.`);
   else add("release", "ok", `The vault runs ${v(version)}, the newest release its registry lists.`);
@@ -244,6 +256,13 @@ export async function getVaultHealth(client: AnyPublicClient, vault: Address, fr
   });
   if (overlaps.length) add("separate-keys", "danger", `One key holds two roles: ${overlaps.join("; ")}. Give each role its own key.`);
   else add("separate-keys", "ok", "Every role has its own address.");
+
+  // ---- routers as payees: what lies in a router can be taken by anyone
+  const known = [...Object.values(networks).flatMap((n) => (n.chainId === chainId && "dex" in n ? [n.dex.pancakeV2Router as Address] : [])), ...routers];
+  const payees = (await Promise.all(known.map(async (r) => ((await read<boolean>(client, vault, "isDestination", [r])) ? [r] : [])))).flat();
+  if (payees.length) {
+    add("router-destination", "danger", `A router is on the list of payees (${payees.join(", ")}): a key that may pay can send tokens there, and anyone can take them. Allow it with addSpender, then removeDestination.`);
+  }
 
   // ---- co-signer: independent of the keys that sign payments?
   const count = nextPolicyId < MAX_POLICIES_READ ? nextPolicyId : MAX_POLICIES_READ;

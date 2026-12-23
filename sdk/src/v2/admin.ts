@@ -47,8 +47,13 @@ export const vaultActions = {
    */
   setAsset: (token: Address, maxPerWindow: bigint, windowSeconds: number, coSignAbove: bigint = maxUint128) =>
     act("setAsset", [token, maxPerWindow, windowSeconds, coSignAbove], `track ${token === NATIVE ? "native coin" : token}: ${maxPerWindow} per ${windowSeconds}s`),
-  /** Allow payments / approvals / native value to this address (e.g. your treasury, a router). */
+  /** Allow payments to this address (e.g. your treasury). Not for a router: what lies in one can be taken by anyone, use `addSpender`. */
   addDestination: (destination: Address) => act("addDestination", [destination], `allow payments to ${destination}`),
+  /**
+   * Allow a contract that takes tokens through an approval, or native value with a call, within a batch: a DEX router, a
+   * lending pool. It never receives a plain transfer. Taking it off the list works at once: `EPKEmergency.removeSpender`.
+   */
+  addSpender: (spender: Address) => act("setSpender", [spender, true], `allow ${spender} to take tokens within a batch`),
   /** A policy for a bot / operator key. `guard`: an EPK guard (DexGuard, CompositeGuard…) or zero. Returns its id via VaultAdmin. */
   createPolicy: (signer: Address, validUntil: number, maxValuePerCall: bigint, guard: Address = NATIVE) =>
     act("createPolicy", [signer, validUntil, maxValuePerCall, guard], `create a policy for signer ${signer}`),
@@ -83,7 +88,10 @@ export const vaultActions = {
    * key with no other role. Vault 2.3.0+.
    */
   setColdWallet: (coldWallet: Address) => act("setColdWallet", [coldWallet], `set the cold wallet ${coldWallet}`),
-  /** Optional extra key that may trigger the evacuation, e.g. a monitoring service (NATIVE = none). Vault 2.3.0+. */
+  /**
+   * Optional extra key that may trigger the evacuation, e.g. a monitoring service (NATIVE = none). Vault 2.3.0+. A stolen
+   * one is removed at once with `EPKEmergency.removeEvacuator`.
+   */
   setEvacuator: (evacuator: Address) => act("setEvacuator", [evacuator], `set the evacuator ${evacuator}`),
   /** Hand the vault to another admin key. If the admin key is lost, use `EPKEmergency.recoverAdmin` instead. */
   setAdmin: (newAdmin: Address) => act("setAdmin", [newAdmin], `change the admin to ${newAdmin}`),

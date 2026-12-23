@@ -28,7 +28,8 @@ that is always on ([below](#run-it-around-the-clock)).
 | A change would remove another guardian | raises a **GUARDIAN REMOVAL** alarm and cancels it (a panic does not end such a change) |
 | A change would remove this very guardian | raises the alarm and presses `panic()` once. The vault does not let a guardian cancel its own removal, so another guardian or the owner must |
 | A node fails, lags behind or answers for another chain | moves to the next node in the config, sends an alert |
-| No node can be read 5 times in a row | sends an alert (the vault is not being watched) |
+| Thousands of small events in a few blocks, too many for a node to list (one stolen key can do that for a few dollars, to hide a change) | asks for the changes alone, down to single blocks, cancels them as usual, and sends an alert: a key may be stolen |
+| No node can be read 5 times in a row | sends an alert (the vault is not being watched); what it knows already is still cancelled |
 | The guardian key is almost out of gas, or is no longer a guardian of the vault | sends an alert (checked every hour) |
 
 It only uses a guardian's own buttons, `cancel(id)` and `panic()`. A guardian can never move funds,
@@ -78,6 +79,7 @@ are in those files. The Docker files have not been tried on a live server yet.
 | What can go wrong | What it does |
 |---|---|
 | A node goes down, lags, limits requests or answers nonsense | List **three** or more in `rpcs`, from different providers, and at least two that serve events (`eth_getLogs`): many free addresses do not, or only a few requests a minute, and then you get the alert "no other node could confirm". A free API key of a provider usually solves it. Reads move to the next one, all of them are compared every half minute, and a signed response goes out through all of them at once |
+| **One node lies**: invents events, hides events, or says "mined" when nothing was mined | What two nodes report comes first, then one report of each node in turn, so inventions cannot delay a cancel; after five nobody else confirms, a node is not believed alone for an hour. "STOPPED" is said only when two nodes have the transaction (one, if the others do not answer at all). A wrong transaction number heals within a minute |
 | A node shows an old state of the vault | Whether a change is still waiting is asked at one exact block; a node that does not have it does not count. The majority counts, and an event that would lead to a panic must be confirmed by a second node. If the nodes disagree, it looks again instead of pressing panic |
 | A node leaves out an event, or the chain reorganises | The last 200 blocks are read again on every poll, the last 3,000 every 3 minutes from the other nodes (`overlapBlocks`, `recheckBlocks`, `recheckMinutes`). Nothing is handled twice. If no other node can confirm, you get an alert |
 | A response is not mined | Sent again with a higher fee, up to `maxGasPriceGwei`; a panic outbids a cancel that is stuck. Every unexpected change stays on a list, checked in the vault's own storage, until it is really gone. A panic is checked too: is the vault paused? |

@@ -16,6 +16,7 @@ export function describeScheduledCall(data: Hex): { functionName: string; args: 
 /** Plain-language labels for the vault's timelocked functions (same wording as the Watchtower). */
 export const scheduledCallLabels: Record<string, string> = {
   addDestination: "allow payments to a new address",
+  setSpender: "allow or forbid a contract that may take tokens within a batch (e.g. an exchange)",
   setAsset: "track an asset / raise its limit",
   untrackAsset: "stop tracking an asset",
   createPolicy: "create a policy",

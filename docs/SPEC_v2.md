@@ -48,9 +48,9 @@ EPK avoids this by construction: **every customer gets their own vault**. Funds 
 2. policy exists, active, created in the current `epoch`; policy TTL; `deadline` set and in the future; agent allowed + agent TTL;
 3. for **every** call:
    - `target` is not the vault itself; `(target, selector)` allowlisted (empty calldata = selector `0x00000000`, a plain native transfer; non-empty calldata may never use the zero selector);
-   - `value ≤ maxValuePerCall`; native value only to allowlisted destinations;
-   - ERC-20 `transfer` / `transferFrom` recipient must be allowlisted and the token tracked;
-   - `approve` / `increaseAllowance`: the spender must be allowlisted (for every amount); a non-zero allowance is **recorded and must be back to zero when the batch ends**;
+   - `value ≤ maxValuePerCall`; a plain native transfer only to a **destination**; native value with a call also to a **spender**;
+   - ERC-20 `transfer` / `transferFrom`: the recipient must be a destination and the token tracked;
+   - `approve` / `increaseAllowance`: the spender must be a spender or a destination (for every amount); a non-zero allowance is **recorded and must be back to zero when the batch ends**;
    - `setApprovalForAll(…, true)` is forbidden;
 4. EIP-712 signature of the policy signer over policy, **agent**, calls, nonce and deadline (ECDSA, or ERC-1271 for contract signers);
 5. optional policy validator for every call (`IPolicyValidator`, reverts bubble);
@@ -74,6 +74,7 @@ Per tracked asset (`NATIVE = address(0)` for the native coin): `maxPerWindow`, `
 | `pause`, `revokeAll`, `panic` | `unpause` |
 | `revokePolicy` (also kills queued signatures), `revokeAgent`, `disallowCall`, `bumpNonce` | `createPolicy`, `updatePolicy`, `setPolicyActive`, `setAgent`, `setCall` |
 | `removeDestination` | `addDestination` |
+| `setSpender(…, false)`, `setEvacuator(0)` | `setSpender(…, true)`, `setEvacuator` |
 | `lowerAssetLimit` (values may only go down) | `setAsset`, `untrackAsset` |
 | `cancel(operationId)` | `setCoSigner`, `setGuardian`, `replaceGuardian`, `setDelay`, `setAdmin`, `setRecovery` |
 
@@ -101,9 +102,12 @@ Per tracked asset (`NATIVE = address(0)` for the native coin): `maxPerWindow`, `
 
 See [SECURITY_REVIEW_v2.md §3](SECURITY_REVIEW_v2.md#3-residual-risks-and-design-limitations). The most important for integrators:
 
+- **Destinations and spenders are two lists.** A destination is a payee. A spender is a contract that takes tokens through an approval, or native value with a call, within a batch (a DEX router, a lending pool); it never receives a plain transfer. What lies in a router can be taken by anyone, so a router on the list of payees would let a stolen payments key hand tokens to the thief. `isSpender` tells what is listed.
+- **ERC-404 and similar hybrids are not supported**: their `approve` may approve one NFT while `allowance` stays 0, so the check at the end of the batch would not see it. Do not track such a token or allow its `approve`.
+- **A tracked token that cannot say its balance stops every batch** (the vault measures all tracked balances) until it is untracked through the timelock. An evacuation names it, and the other assets can be evacuated without it.
 - For call types other than transfer / transferFrom / approve / increaseAllowance / setApprovalForAll, recipients inside the calldata are **not** checked — outflow limits still apply to tracked assets. Allowlist such calls (swaps, lending, bridges, Permit2) only together with a validator that checks their arguments.
 - Track every asset the vault holds; untracked assets, positions in other tokens and NFTs are not limited.
-- External validators must key their state by `msg.sender` (the vault) and should be immutable — a validator's own owner could otherwise change its rules outside the vault timelock.
+- External validators must key their state by `msg.sender` (the vault), so a validator with state of its own is used by the vault directly: inside a `CompositeGuard` it is called read-only. They should be immutable — a validator's own owner could otherwise change its rules outside the vault timelock.
 - Guardians can cause denial of service (never theft); two colluding guardians can keep the vault frozen.
 
 ## 10b. Agent sessions (instant, bounded delegation for AI agents)

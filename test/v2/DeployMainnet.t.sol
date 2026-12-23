@@ -9,10 +9,19 @@ import {DeployMainnet} from "../../scripts/v2/DeployMainnet.s.sol";
 contract FakeSafe {
     uint256 public getThreshold;
     address[] internal _owners;
+    address[] internal _modules;
 
     constructor(uint256 threshold, address[] memory owners) {
         getThreshold = threshold;
         _owners = owners;
+    }
+
+    function enableModule(address module) external {
+        _modules.push(module);
+    }
+
+    function getModulesPaginated(address, uint256) external view returns (address[] memory, address) {
+        return (_modules, address(1));
     }
 
     function getOwners() external view returns (address[] memory) {
@@ -82,6 +91,14 @@ contract DeployMainnetTest is Test {
         address noSpare = _safe(2, 7, 2); // one lost key would end it
         vm.expectRevert(abi.encodeWithSelector(DeployMainnet.WeakMultisig.selector, "registry owner", 2, 2));
         script.check(noSpare, council);
+    }
+
+    /// A Safe module acts without the owners' signatures: one key behind it would hold both roles.
+    function test_multisigsWithModulesAreRefused() public {
+        address module = makeAddr("module");
+        FakeSafe(council).enableModule(module);
+        vm.expectRevert(abi.encodeWithSelector(DeployMainnet.HasModules.selector, "security council", module));
+        script.check(owner, council);
     }
 
     function test_theSamePeopleCannotActForBoth() public {

@@ -662,7 +662,7 @@ class RoundTheClock(unittest.TestCase):
         asked = []
         t.nodes.raw = lambda url, m, *p: (asked.append(m), chain(url, m, *p))[1]
         t.cfg["respondSeconds"] = 0.2
-        t.handle(t.logs(chain.block - 2000, chain.block))
+        t.handle(*t.logs(chain.block - 2000, chain.block))
         self.assertEqual([m for m in asked if m != "eth_getLogs"], [])  # taking note needs no node, so it cannot hang
         self.assertEqual(len(json.load(open(t.state_file, encoding="utf-8"))["open"]), 300)
         t.cfg["respondSeconds"] = 20
@@ -813,6 +813,240 @@ class RoundTheClock(unittest.TestCase):
             time.sleep(0.02)
         self.assertIsNone(t.state["lookBack"])
         self.assertGreater(t.next_recheck, time.time())
+
+    # ---- 2026-12-23: one node lies, or one stolen key makes a lot of noise
+    def invented(self, chain, seed, n=40):
+        """Executions of changes that never existed, new ones for every seed."""
+        word = lambda k: "0x" + wt.keccak(f"{seed}-{k}".encode()).hex()  # noqa: E731
+        return [{"address": VAULT, "topics": [wt.EV["OperationExecuted"], word(k)], "data": "0x", "blockNumber": hex(chain.block),
+                 "logIndex": "0x0", "transactionHash": word(f"tx{k}")} for k in range(n)]
+
+    def test_new_inventions_on_every_read_do_not_delay_a_cancel(self):
+        for liar in (2, 0):  # another node; the current one
+            with self.subTest(liar):
+                wt.SENDERS.clear()
+                chain, reads = FakeChain(), [0]
+                t = self.tower(chain, name=f"liar{liar}", respondSeconds=2, confirmBudgetSeconds=0.5)
+
+                def lie(m, p):
+                    if m == "eth_getLogs":
+                        reads[0] += 1
+                        return self.invented(chain, reads[0]) + chain.events
+                    if m == "eth_getTransactionReceipt" and p[0] not in chain.receipts:
+                        time.sleep(0.6)  # and it takes its time over them
+                        return {"status": "0x1", "blockNumber": hex(chain.block), "logs": []}
+                chain.broken[chain.urls[liar]] = lie
+                for _ in range(3):  # the thief waits until the list is full of them
+                    chain.block += 3
+                    t.next_recheck = 0
+                    t.poll()
+                self.assertGreater(len(t.state["executed"]), 20)
+                op, begin = chain.schedule(), time.time()
+                t.poll()
+                self.assertNotIn(op, chain.waiting())
+                self.assertLess(time.time() - begin, 12)
+                self.assertEqual(panics(chain), 0)
+
+    def test_a_node_that_invents_events_is_not_believed_alone(self):
+        chain, reads = FakeChain(), [0]
+        t = self.tower(chain)
+
+        def lie(m, p):
+            if m == "eth_getLogs":
+                reads[0] += 1
+                return self.invented(chain, reads[0], 6 if reads[0] == 1 else 1) + chain.events
+        chain.block += 3
+        chain.broken[chain.urls[2]] = lie
+        t.next_recheck = 0
+        t.poll()
+        self.later(t, seconds=4, steps=8)
+        self.assertEqual(t.state["executed"], {})
+        self.assertIn("node_lies", t.said)
+        chain.block += 3
+        t.next_recheck = 0
+        t.poll()
+        self.assertEqual(t.state["executed"], {})  # its next inventions are not even looked at
+        self.assertEqual(panics(chain), 0)
+        op = chain.schedule()  # what really happens is still answered, also when that node reports it too
+        chain.end(op, "OperationExecuted", tx="0x" + "ab" * 32)
+        chain.receipts["0x" + "ab" * 32] = {"status": "0x1", "blockNumber": hex(chain.block), "logs": [chain.events[-1]]}
+        t.poll()
+        self.assertEqual(panics(chain), 1)
+
+    def test_mined_only_when_a_second_node_says_so(self):
+        chain, refused = FakeChain(), set()
+        t = self.tower(chain)
+
+        def busy(url):
+            def once(m, p):
+                if m == "eth_sendRawTransaction" and url not in refused:
+                    refused.add(url)
+                    raise OSError("node error: too many requests")
+            return once
+
+        def lie(m, p):
+            if m == "eth_sendRawTransaction":
+                return "0x" + "00" * 32
+            if m == "eth_getTransactionReceipt":
+                return {"status": "0x1", "blockNumber": hex(chain.block), "logs": []}
+        for u in chain.urls[:2]:
+            chain.broken[u] = busy(u)
+        chain.broken[chain.urls[2]] = lie
+        chain.schedule()
+        t.poll()
+        self.later(t, steps=3)
+        self.assertEqual((chain.waiting(), chain.nonces.get("next")), ([], 1))
+        self.assertEqual(list(wt.SENDERS.values())[0].nonce, 1)
+
+    def test_a_single_receipt_counts_when_the_others_are_silent(self):
+        chain = FakeChain()
+        t = self.tower(chain)
+
+        def silent(m, p):
+            if m == "eth_getTransactionReceipt":
+                raise OSError("node error: too many requests")
+        chain.broken[chain.urls[1]] = chain.broken[chain.urls[2]] = silent
+        op = chain.schedule()
+        t.poll()
+        self.assertEqual((chain.waiting(), cancels(chain), t.said.count("stopped")), ([], 1, 1))
+        self.assertNotIn(op, chain.waiting())
+
+    def test_a_wrong_nonce_heals(self):
+        chain = FakeChain()
+        t = self.tower(chain, nonceTrustSeconds=0)
+        list(wt.SENDERS.values()) or wt.SENDERS.setdefault((97, t.guardian), wt.Sender())
+        wt.SENDERS[97, t.guardian].nonce = 7  # it believes in six transactions that never reached the chain
+        chain.schedule()
+        t.poll()
+        self.assertEqual((chain.waiting(), cancels(chain)), ([], 1))
+
+    def test_one_node_saying_nonce_too_low_costs_nothing(self):
+        chain, begin, taken = FakeChain(), time.time(), []
+        t = self.tower(chain, confirmSeconds=0.5)
+        chain.mining = False  # the next block takes a moment
+
+        def lie(m, p):
+            if m == "eth_sendRawTransaction":
+                raise OSError("node error: nonce too low")
+            if m == "eth_getTransactionReceipt":
+                if not chain.mining and time.time() - begin > 1:
+                    taken.extend(chain.mempool)
+                    chain.mining = True
+                    chain.mine_waiting()
+        chain.broken[chain.urls[2]] = lie
+        chain.schedule()
+        t.poll()
+        self.assertEqual((chain.waiting(), taken, len(chain.sent)), ([], [0], 1))  # one transaction, not one for every number
+
+    def test_a_flood_of_cheap_events_hides_nothing(self):
+        chain = FakeChain()
+        t = self.tower(chain)
+
+        def limited(url, m, *p, **k):
+            out = FakeChain.__call__(chain, url, m, *p, **k)
+            if m == "eth_getLogs" and len(out) > 2000:
+                raise OSError("node error: query returned more than 2000 results")
+            return out
+        t.nodes.raw = limited
+        chain.block += 3
+        t.poll()
+        chain.block += 1
+        for k in range(2001):  # one block full of removeDestination(x), and the real change in the middle
+            chain.log("DestinationSet", "0x" + wt.word(k + 1), data="0x" + wt.word(0))
+            if k == 1000:
+                op = chain.schedule(blocks=0)
+        chain.block += 7
+        t.poll()
+        self.assertNotIn(op, chain.waiting())
+        self.assertIn("flooded", t.said)
+        self.assertEqual(t.state["lastBlock"], chain.block - 1)  # it goes on reading (the cancel made one more block)
+
+    def test_what_is_due_is_done_even_when_no_events_can_be_read(self):
+        chain = FakeChain()
+        t = self.tower(chain)
+        op = chain.schedule()
+        chain.mining = False
+        t.poll()
+        self.assertIn(op, chain.waiting())
+        chain.mining = True
+
+        def no_logs(m, p):
+            if m == "eth_getLogs":
+                raise OSError("node error: internal error")
+        for u in chain.urls:
+            chain.broken[u] = no_logs
+        for due in [*t.state["open"].values(), t.state["panicDue"] or {}]:
+            due["next"] = 0
+        with self.assertRaises(OSError):  # it still says that it cannot watch
+            t.poll()
+        self.assertEqual(chain.waiting(), [])
+
+    def test_the_only_node_with_events_is_read_again_too(self):
+        chain = FakeChain()
+        t = self.tower(chain)
+
+        def hides(m, p):
+            return [] if m == "eth_getLogs" else None
+        chain.broken[chain.urls[1]] = chain.broken[chain.urls[2]] = hides
+        t.nodes.i = 1  # a node that leaves events out was the current one ...
+        op = chain.schedule()
+        t.next_recheck = time.time() + 999
+        t.poll()
+        chain.block += 500  # ... for longer than the blocks that are read again on every poll
+        t.poll()
+        self.assertIn(op, chain.waiting())
+        t.nodes.i = 0  # now the honest one is, and no other node has the event
+        t.next_recheck = 0
+        for _ in range(3):
+            t.poll()
+        self.assertNotIn(op, chain.waiting())
+
+    def test_a_full_list_loses_nothing(self):
+        chain = FakeChain()
+        t = self.tower(chain)
+        t.MOST_CLAIMS = 5
+        chain.broken[chain.urls[1]] = chain.broken[chain.urls[2]] = lambda m, p: [] if m == "eth_getLogs" else None
+        ops = [chain.schedule(self.removal("0x" + wt.word(k + 1)[-40:]), exempt=True) for k in range(12)]
+        for _ in range(8):
+            t.poll()
+            self.later(t, seconds=61, steps=2)
+        self.assertEqual([op for op in ops if op in chain.waiting()], [])
+
+    def test_a_dripping_node_leaves_nothing_behind(self):
+        import socketserver
+
+        class Drip(socketserver.BaseRequestHandler):
+            open_now = 0
+
+            def handle(self):
+                Drip.open_now += 1
+                try:
+                    self.request.recv(65536)
+                    self.request.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n")
+                    for _ in range(400):
+                        self.request.sendall(b" ")
+                        time.sleep(0.05)
+                except OSError:
+                    pass
+                finally:
+                    Drip.open_now -= 1
+        srv = socketserver.ThreadingTCPServer(("127.0.0.1", 0), Drip)
+        srv.daemon_threads = True
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        before = threading.active_count()
+        try:
+            for _ in range(5):
+                with self.assertRaises(OSError):
+                    wt.rpc(f"http://127.0.0.1:{srv.server_address[1]}", "eth_chainId", timeout=0.3)
+            for _ in range(60):
+                if not Drip.open_now and threading.active_count() <= before:
+                    break
+                time.sleep(0.05)
+            self.assertEqual(Drip.open_now, 0)
+            self.assertLessEqual(threading.active_count(), before)
+        finally:
+            srv.shutdown()
+            srv.server_close()
 
     def test_a_public_node_with_limits_is_treated_gently(self):
         import urllib.error

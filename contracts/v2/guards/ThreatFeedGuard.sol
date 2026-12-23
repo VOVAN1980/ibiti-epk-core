@@ -9,7 +9,7 @@ import {IEPKGuard} from "./IEPKGuard.sol";
 ///
 ///         - Blocking is INSTANT: the owner or any blocker (fast responders) can block.
 ///         - Unblocking is SLOW: only the owner can schedule it, it waits `unblockDelay`, and any
-///           blocker can cancel it meanwhile. The owner can also remove blockers at once, so a stolen
+///           blocker can cancel it meanwhile. An unblock nobody finishes within `UNBLOCK_WINDOW` lapses. The owner can also remove blockers at once, so a stolen
 ///           owner key can still open a blocked address after `unblockDelay`: keep the owner cold.
 ///         - The feed can only stop calls, never move funds (the same trust level as a vault guardian).
 ///
@@ -21,6 +21,8 @@ import {IEPKGuard} from "./IEPKGuard.sol";
 contract ThreatFeedGuard is IEPKGuard {
     uint256 public constant MIN_UNBLOCK_DELAY = 1 hours;
     uint256 public constant MAX_BATCH = 256;
+    /// @notice A scheduled unblock must be finished within this time once its delay has passed.
+    uint256 public constant UNBLOCK_WINDOW = 14 days;
 
     uint256 public immutable unblockDelay;
 
@@ -47,6 +49,8 @@ contract ThreatFeedGuard is IEPKGuard {
     error NotBlocked(address account);
     error NotScheduled(address account);
     error NotReady(address account, uint256 readyAt);
+    error Lapsed(address account, uint256 readyAt);
+    error NotAnAddress(address account);
     error BlockedAddress(address account);
 
     constructor(address initialOwner, uint256 unblockDelay_) {
@@ -75,6 +79,8 @@ contract ThreatFeedGuard is IEPKGuard {
         for (uint256 i = 0; i < accounts.length; i++) {
             address a = accounts[i];
             if (a == address(0)) revert ZeroAddress();
+            // small numbers (amounts, lengths, offsets) are scanned as addresses too: blocking one would stop honest calls
+            if (uint160(a) <= type(uint32).max) revert NotAnAddress(a);
             blocked[a] = true;
             unblockReadyAt[a] = 0;
             emit Blocked(a, msg.sender, reason);
@@ -115,6 +121,7 @@ contract ThreatFeedGuard is IEPKGuard {
             uint256 readyAt = unblockReadyAt[a];
             if (readyAt == 0) revert NotScheduled(a);
             if (block.timestamp < readyAt) revert NotReady(a, readyAt);
+            if (block.timestamp > readyAt + UNBLOCK_WINDOW) revert Lapsed(a, readyAt);
             blocked[a] = false;
             unblockReadyAt[a] = 0;
             emit Unblocked(a);

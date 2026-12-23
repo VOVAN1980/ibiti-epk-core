@@ -6,7 +6,7 @@ import "forge-std/console2.sol";
 
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
-import {EPKVault} from "../../contracts/v2/EPKVault.sol";
+import {EPKVault, IEPKVaultEmergency} from "../../contracts/v2/EPKVault.sol";
 import {EPKVaultFactory} from "../../contracts/v2/EPKVaultFactory.sol";
 import {DexGuard, IChainlinkFeed} from "../../contracts/v2/guards/DexGuard.sol";
 import {ThreatFeedGuard} from "../../contracts/v2/guards/ThreatFeedGuard.sol";
@@ -286,7 +286,7 @@ contract DeployGuardDemo is GuardDemoPool {
         vault.setAsset(address(0), uint128(VAULT_BNB), 1 days, type(uint128).max);
         vault.setAsset(m.tusd, 20e18, 1 days, type(uint128).max);
         if (!opbnb) vault.setAsset(m.busd, 20e18, 1 days, type(uint128).max);
-        vault.addDestination(router);
+        IEPKVaultEmergency(address(vault)).setSpender(router, true);
         vault.addDestination(r.supplier);
         vault.setSessionManager(r.manager);
 

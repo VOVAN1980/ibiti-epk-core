@@ -67,7 +67,7 @@ Tests: `test/v2/EPKVault.upgrade.t.sol`. Storage snapshots of every release: `do
 ## 5. Upgrade flow
 
 1. IBITI deploys the new implementation (e.g. `EPKVault 2.4.2`), publishes source, audit report and storage-layout diff.
-2. IBITI calls `registry.proposeRelease(impl)`. The registry reads the version from `impl.vaultVersion()` (must be higher than the latest, by at most one major step) and pins the codehash. The release is **usable only after 7 days** (public review window).
+2. IBITI calls `registry.proposeRelease(impl)`. The registry reads the version from `impl.vaultVersion()` (not taken by another release that is still valid, higher than the first release, at most one major step above the highest) and pins the codehash. The release is **usable only after 7 days** (public review window).
 3. A customer who wants it: admin calls `vault.scheduleUpgrade(impl, salt)` — this may happen **during** the release window: both clocks run in parallel, so a new release reaches a vault in 7 days, not 7 + 2.
    - Rejected immediately if the release is not listed or not newer than the current version.
    - Waits **max(2 × vault delay, 2 days)** — the floor holds even if the delay was lowered first. Visible as `OperationScheduled`.
@@ -122,6 +122,7 @@ Things that are **impossible**: calling `upgradeToAndCall` directly (any caller)
 | Admin poisons the recovery target (e.g. makes it a guardian first) | that change is itself timelocked; any guardian or the recovery key can veto it |
 | Registry swapped for a fake one | not possible: the registry is fixed per vault |
 | Release whose code lies about its version | the registry reads the version from the code itself |
+| Numbers used up, or the urgent path closed, by junk releases (stolen owner key) | releases are listed by number, a revoked one gives its number back, and an urgent patch names its own base ([`FAST_TRACK_v2.md`](FAST_TRACK_v2.md)) |
 | Version space exhausted by one proposal | at most one major step (`MAX_VERSION_STEP = 10_000`) per release |
 | Bricking via a non-UUPS release | OZ `upgradeToAndCall` requires the new implementation's `proxiableUUID`; every release must keep `UUPSUpgradeable` |
 | Malicious or buggy approved release | audit before listing, 7-day public window, instant revocation, per-vault opt-in with ≥ 2 days and veto, `panic`; an urgent patch skips the window only with the security council's flag and still needs the per-vault opt-in, the vault's own delay (≥ 1 hour) and veto |
