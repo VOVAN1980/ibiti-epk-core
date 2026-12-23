@@ -187,6 +187,18 @@ take money beyond the limits; no vault held real funds.
 | R7-30 | Medium (operations) | Watchtower: an execution the other nodes could not know yet was dropped; one wrong time stamp ended the look into the past; a flood delayed the alarms a person must act on; a redirect or a late connection left threads behind; a wrong clock stopped the retries | **Fixed** | `test_an_execution_the_other_nodes_cannot_know_yet`, `test_each_node_is_asked_how_far_to_look_back`, `test_what_matters_most_is_delivered_first`, `test_a_node_that_sends_us_elsewhere`, `test_a_clock_that_was_wrong` |
 | R7-31 | Medium (operations) | Watchtower: with a stolen recovery key, three `recoverAdmin` in an hour made it press `panic()`, which ended the approved replacement of that very key, again and again | **Fixed**: a proposed new admin is cancelled, but never a reason for a panic | `test_a_stolen_recovery_key_cannot_use_it_to_stay` |
 
+**And once more** (Watchtower only; found by a third reviewer with a laboratory in virtual time, all in code that was never released
+or, where noted, in 1.2 as well):
+
+| ID | Severity | Finding | Status | Regression test |
+|---|---|---|---|---|
+| R7-32 | High (operations) | One node could name the thief's own transaction before it was mined, or repeat a reported change with false blocks: the real event then counted as handled, or its entry was replaced again and again, and it was never cancelled | **Fixed**: every event remembers who reported it; one node never marks anything as done and never replaces anything | `test_an_event_announced_before_it_happens`, `test_one_node_cannot_replace_what_others_reported` |
+| R7-33 | High (operations) | A block number of thousands of digits from one node stopped every poll; made-up future blocks used up the time for the real change | **Fixed** | `test_an_absurd_number_stops_nothing`, `test_made_up_blocks_do_not_hold_up_the_look` |
+| R7-34 | High (operations, no attacker) | After about a day off it stayed blind for good | **Fixed**: the present first, then what is missing | `test_off_for_two_days` |
+| R7-35 | Medium (operations) | The alarm that this very guardian is being removed could drown in others; alarms on one node's word could bury real ones; Telegram's limit lost alarms | **Fixed** | `test_the_removal_of_this_guardian_is_said_first_and_again`, `test_what_one_node_alone_says`, `test_a_channel_that_asks_for_patience` |
+| R7-36 | Medium (operations) | A wrong clock, or honest nodes that had run into their request limit, left one lying node to decide alone | **Fixed** | `test_a_wrong_clock_hands_nothing_to_one_node`, `test_a_node_with_too_many_requests_is_not_gone` |
+| R7-37 | Medium (operations) | A failure of one second put a node aside for ten minutes; a block padded beyond the size limit was only reported; the look into the past ended too early with a false all-clear; the state grew without end | **Fixed** | `test_a_short_failure_is_a_short_rest`, `test_a_block_full_of_changes_does_not_stop_the_reading`, `test_looking_back_through_one_node_is_no_all_clear`, `test_the_state_does_not_grow_without_end` |
+
 ## 2. Verified as sound by the review
 
 - No path around `onlyTimelocked`: the only delegatecall leads to the vault's own emergency module, an immutable of the same release; `execute`/`setCall` reject the vault as target; `execute` and `executeScheduled` share one reentrancy lock; timelocked functions make no external calls.
