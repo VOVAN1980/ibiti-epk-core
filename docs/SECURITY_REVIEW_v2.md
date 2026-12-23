@@ -187,7 +187,7 @@ Results on 2026-12-23 (release 2.4.1, the code recorded in `deployments/release-
 - Fast track for urgent patches, and the council never the owner: 22 tests (`test/v2/EPKRegistry.fastTrack.t.sol`).
 - Reentrancy and native transfers: 5 tests (`test/v2/EPKVault.reentrancy.t.sol`); test vs production clocks: 7 tests (`test/v2/EPKChains.t.sol`).
 - Mainnet deployment script: 4 tests (`test/v2/DeployMainnet.t.sol`).
-- Around the contracts: 94 Watchtower tests, one of them two real processes against a vault on a local chain; 24 SDK tests, one of them the whole life of a vault.
+- Around the contracts: 96 Watchtower tests, one of them two real processes against a vault on a local chain; 24 SDK tests, one of them the whole life of a vault.
 - Guard modules: DexGuard 11 unit + 22 with a vault + 7 from the fifth review + 3 stateful invariants (+3 fork tests, skipped without an RPC); ThreatFeedGuard and CompositeGuard 12.
 - v2 stateful invariants of the vault: 4 passing, 64 runs × depth 60 (3 840 attacker actions each), with a check that the attacker achieved successful executions in every run:
   - `invariant_outflowNeverExceedsTheLimit`

@@ -77,7 +77,7 @@ are in those files. The Docker files have not been tried on a live server yet.
 
 | What can go wrong | What it does |
 |---|---|
-| A node goes down, lags, limits requests or answers nonsense | List **three** or more in `rpcs`, from different providers. Reads move to the next one, all of them are compared every half minute, and a signed response goes out through all of them at once |
+| A node goes down, lags, limits requests or answers nonsense | List **three** or more in `rpcs`, from different providers, and at least two that serve events (`eth_getLogs`): many free addresses do not, or only a few requests a minute, and then you get the alert "no other node could confirm". A free API key of a provider usually solves it. Reads move to the next one, all of them are compared every half minute, and a signed response goes out through all of them at once |
 | A node shows an old state of the vault | Whether a change is still waiting is asked at one exact block; a node that does not have it does not count. The majority counts, and an event that would lead to a panic must be confirmed by a second node. If the nodes disagree, it looks again instead of pressing panic |
 | A node leaves out an event, or the chain reorganises | The last 200 blocks are read again on every poll, the last 3,000 every 3 minutes from the other nodes (`overlapBlocks`, `recheckBlocks`, `recheckMinutes`). Nothing is handled twice. If no other node can confirm, you get an alert |
 | A response is not mined | Sent again with a higher fee, up to `maxGasPriceGwei`; a panic outbids a cancel that is stuck. Every unexpected change stays on a list, checked in the vault's own storage, until it is really gone. A panic is checked too: is the vault paused? |

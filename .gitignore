@@ -45,3 +45,4 @@ watchtower/.state-*.tmp
 watchtower/data/
 watchtower/config.json
 watchtower/secrets.env
+watchtower/config.base.json

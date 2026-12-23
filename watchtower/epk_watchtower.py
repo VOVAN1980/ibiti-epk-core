@@ -1091,7 +1091,8 @@ class Watchtower:
                            cfg.get("maxLagBlocks", 120), on_switch=self.node_switched)
         self.overlap = cfg.get("overlapBlocks", 200)           # read again on every poll (reorganisations, slow nodes)
         self.recheck = cfg.get("recheckBlocks", 3000)          # read again from the other nodes every recheckMinutes
-        self.range_of = {}                                     # block range each node accepts, learnt on the way
+        # learnt on the way, for each node: the block range it accepts, its limit for an hour, and until when it is asked last
+        self.range_of, self.limit_of, self.resting = {}, {}, {}
         self.stop = threading.Event()
         self.last_heartbeat = time.time()
         self.next_recheck = time.time() + 60 * cfg.get("recheckMinutes", 3)
@@ -1498,34 +1499,52 @@ class Watchtower:
             self.cancel(op_id)
 
     # -- reading the vault -----------------------------------------------------------------------
-    def logs_from(self, url, start, end, kinds=None):
-        """Events of the vault from one node; a range it refuses is split (public nodes allow different ranges)."""
-        out, topics = [], [EV[k] for k in kinds] if kinds else list(EV.values())
+    def logs_from(self, url, start, end, kinds=None, patient=False):
+        """Events of the vault from one node. A range it refuses is split, and what it accepts is remembered (public
+        nodes differ). `patient`: when it asks for fewer requests, wait a little; otherwise let another node answer."""
+        out, topics, waits = [], [EV[k] for k in kinds] if kinds else list(EV.values()), [1, 2, 4] if patient else []
+        most = self.cfg.get("logRangeBlocks", 5000)
         while start <= end:
-            step = self.range_of.get(url, self.cfg.get("logRangeBlocks", 5000))
+            step = self.range_of.get(url, most)
             stop = min(start + step - 1, end)
             self.beat = time.monotonic()
             try:
                 part = self.nodes.ask(url, "eth_getLogs", {"address": self.vault, "fromBlock": hex(start), "toBlock": hex(stop),
                                                            "topics": [topics]})
                 out += [(num(lg["blockNumber"]), num(lg["logIndex"]), lg) for lg in part if well_formed(lg)]
-                self.range_of[url] = min(2 * step, self.cfg.get("logRangeBlocks", 5000))  # a refusal may have been a hiccup
-            except Exception:  # noqa: BLE001 - too much for this node, or it does not serve logs at all
+                limit, until = self.limit_of.get(url, (most, 0))
+                self.range_of[url] = min(2 * step, limit if time.monotonic() < until else most)
+            except Exception as e:  # noqa: BLE001 - too much for this node, or it does not serve logs at all
+                if getattr(e, "code", None) == 429:  # too many requests: smaller ones would only be more of them
+                    if waits:
+                        self.stop.wait(waits.pop(0))
+                        continue
+                    self.resting[url] = time.monotonic() + 60
+                    raise
                 if stop - start < 50:
                     self.range_of.pop(url, None)
+                    self.limit_of.pop(url, None)
+                    self.resting[url] = time.monotonic() + 600  # it is asked last for a while
                     raise
                 self.range_of[url] = (stop - start + 1) // 2
+                self.limit_of[url] = self.range_of[url], time.monotonic() + 3600
                 continue
             start = stop + 1
         return [lg for _, _, lg in sorted(out, key=lambda x: x[:2])]
 
+    def log_nodes(self):
+        """The nodes in the order in which they are asked for events: the current one first, those that have just refused
+        to serve events last."""
+        n = len(self.nodes.urls)
+        return sorted((self.nodes.urls[(self.nodes.i + k) % n] for k in range(n)),
+                      key=lambda u: time.monotonic() < self.resting.get(u, 0))
+
     def logs(self, start, end, kinds=None):
         """Events in a block range, oldest first: from the current node, or from another one that has all these blocks."""
         last = None
-        for k in range(len(self.nodes.urls)):
-            url = self.nodes.urls[(self.nodes.i + k) % len(self.nodes.urls)]
+        for url in self.log_nodes():
             try:
-                if k and self.nodes.newest(url)[0] < end:
+                if url != self.nodes.current and self.nodes.newest(url)[0] < end:
                     raise OSError("stale: behind")
                 return self.logs_from(url, start, end, kinds)
             except Exception as e:  # noqa: BLE001
@@ -1620,12 +1639,14 @@ class Watchtower:
         """Read the recent blocks again from every other node, each up to its own newest block: an event the first one
         left out is still found, also when the nodes do not agree where the chain is."""
         confirmed = len(self.nodes.urls) == 1
-        for url in [u for u in self.nodes.urls if u != self.nodes.current] or [self.nodes.current]:
+        for url in [u for u in self.log_nodes() if u != self.nodes.current] or [self.nodes.current]:
+            if confirmed and len(self.nodes.urls) > 1 and time.monotonic() < self.resting.get(url, 0):
+                continue
             try:
                 top = self.nodes.newest(url)[0]
                 if self.ceiling() is not None and top > self.ceiling():
                     continue
-                self.handle(self.logs_from(url, max(0, min(top, latest) - self.recheck), top))
+                self.handle(self.logs_from(url, max(0, min(top, latest) - self.recheck), top, patient=True))
                 confirmed |= abs(top - latest) <= self.nodes.max_lag
             except Exception as e:  # noqa: BLE001 - only a cross-check
                 say(f"  (cross-check through {host_of(url)} failed: {self.nodes.why(e)})")
@@ -1658,9 +1679,11 @@ class Watchtower:
                 first = max(todo["until"], todo["next"] - 4999)
                 # from two nodes: some public ones drop old events without saying so
                 read, last, n = 0, None, len(self.nodes.urls)
-                for k in range(n):
+                for url in self.log_nodes():
+                    if read and time.monotonic() < self.resting.get(url, 0):
+                        break  # the others do not serve events right now; the alert below says so
                     try:
-                        self.handle(self.logs_from(self.nodes.urls[(self.nodes.i + k) % n], first, todo["next"], ["OperationScheduled"]))
+                        self.handle(self.logs_from(url, first, todo["next"], ["OperationScheduled"], patient=True))
                         read += 1
                     except Exception as e:  # noqa: BLE001
                         last = e

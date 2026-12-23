@@ -84,3 +84,47 @@ jobs:
         env:
           BSC_TESTNET_FORK_RPC: https://bsc-testnet-rpc.publicnode.com
         run: forge test --match-path "test/v2/guards/DexGuard.fork.t.sol" -vv
+
+  # the files an owner uses to run the Watchtower on a server, used the way their comments say (it only watches: no key)
+  watchtower-on-a-server:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Settings for the public demo vault on BSC Testnet
+        working-directory: watchtower
+        run: |
+          sed 's/0x0000000000000000000000000000000000000001/0x3554E5388D2C4E61830A40D83523cD3b2e5E2AB8/' config.example.json > config.base.json
+          grep -q 0x3554E538 config.base.json
+          echo 'WATCHTOWER_GUARDIAN_KEY=' > secrets.env
+
+      - name: Docker
+        working-directory: watchtower
+        run: |
+          sed 's#"secrets.env"#"/run/secrets/watchtower"#; s#"stateFolder": "data"#"stateFolder": "/data"#' config.base.json > config.json
+          docker compose up -d --build
+          health() { docker compose exec -T watchtower python /app/epk_watchtower.py --config /config/config.json --health; }
+          for i in $(seq 1 30); do health && break; sleep 5; done
+          docker compose logs --tail 30
+          health
+          docker compose restart && sleep 20 && health
+          docker compose down
+          docker compose logs --tail 5 || true
+
+      - name: systemd
+        working-directory: watchtower
+        run: |
+          sed 's#"stateFolder": "data"#"stateFolder": "/var/lib/epk-watchtower"#' config.base.json > config.json
+          sudo useradd --system --home /var/lib/epk-watchtower --create-home epk-watchtower
+          sudo install -D -m 644 epk_watchtower.py /opt/epk-watchtower/epk_watchtower.py
+          sudo install -D -m 640 -g epk-watchtower config.json /etc/epk-watchtower/config.json
+          sudo install -m 600 secrets.env /etc/epk-watchtower/secrets.env
+          sudo cp epk-watchtower.service /etc/systemd/system/
+          sudo systemctl enable --now epk-watchtower
+          health() { sudo -u epk-watchtower python3 /opt/epk-watchtower/epk_watchtower.py --config /etc/epk-watchtower/config.json --health; }
+          for i in $(seq 1 30); do health && break; sleep 5; done
+          sudo journalctl -u epk-watchtower --no-pager | tail -20
+          health
+          sudo systemctl kill -s KILL epk-watchtower && sleep 25 && health   # it comes back by itself
+          sudo systemctl stop epk-watchtower

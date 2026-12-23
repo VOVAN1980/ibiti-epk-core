@@ -787,6 +787,47 @@ class RoundTheClock(unittest.TestCase):
             t.logs(0, 5000)
         self.assertEqual(t.range_of[chain.urls[0]], 5000)
 
+    def test_a_public_node_with_limits_is_treated_gently(self):
+        import urllib.error
+        chain = FakeChain()
+        chain.block = 60_000
+        t = self.tower(chain, start=False)
+        t.stop.wait = lambda s: None
+        asked, refused = [], []
+
+        def limited(m, p):  # at most 1,000 blocks at once, and every fourth request is one too many
+            if m == "eth_getLogs":
+                size = int(p[0]["toBlock"], 16) - int(p[0]["fromBlock"], 16) + 1
+                asked.append(size)
+                if len(asked) % 4 == 0:
+                    raise urllib.error.HTTPError("u", 429, "Too Many Requests", None, None)
+                if size > 1000:
+                    refused.append(size)
+                    raise OSError("node error: Maximum allowed number of requested blocks is 1000")
+        t.nodes.raw = lambda url, m, *p: limited(m, p) or chain(url, m, *p)
+        t.latest = chain.block
+        for a in range(0, 30_000, 5000):
+            t.logs_from(chain.urls[0], a, a + 4999, patient=True)
+        self.assertEqual(refused, [5000, 2500, 1250])  # learnt once, not tried again and again
+        self.assertLess(len(asked), 75)
+
+    def test_a_node_that_serves_no_events_is_asked_last(self):
+        chain = FakeChain()
+        t = self.tower(chain)
+        count = []
+
+        def none(m, p):
+            if m == "eth_getLogs":
+                count.append(1)
+                raise OSError("node error: limit exceeded")
+        chain.broken[chain.urls[0]] = none
+        for _ in range(10):
+            t.poll()
+        self.assertLess(len(count), 12)
+        chain.schedule()
+        t.poll()
+        self.assertEqual(chain.waiting(), [])
+
     def test_made_up_events(self):
         for n, bad in enumerate(([], ["0x12"], [wt.EV["OperationScheduled"], "0x" + "11" * 32, "0x" + "22" * 32])):
             wt.SENDERS.clear()
