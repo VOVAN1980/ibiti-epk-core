@@ -294,14 +294,16 @@ MESSAGES = {
     "cancelled_by": {"en": "change {id} cancelled by {by}", "ru": "изменение {id} отменил {by}"},
     "paused_by": {"en": "vault PAUSED by {by}", "ru": "сейф ПОСТАВЛЕН НА ПАУЗУ, кем: {by}"},
     "unpaused": {"en": "vault unpaused", "ru": "пауза сейфа снята"},
-    "epoch_bumped": {"en": "all policies, sessions and pending changes revoked (epoch bumped)",
-                     "ru": "все политики, сессии и ожидающие изменения отозваны (новая эпоха)"},
+    "epoch_bumped": {"en": "all policies and sessions revoked, and the pending changes a panic ends (epoch bumped)",
+                     "ru": "отозваны все политики и сессии и те ожидающие изменения, которые отменяет паника (новая эпоха)"},
     "admin_changed": {"en": "vault admin changed to {admin}", "ru": "администратор сейфа сменён на {admin}"},
     "setting_changed": {"en": "vault setting changed: {kind}", "ru": "изменена настройка сейфа: {kind}"},
     "already_gone": {"en": "change {id} is already gone: another guardian or the owner was faster",
                      "ru": "изменения {id} уже нет: другой хранитель или владелец успел раньше"},
     "cancel_failed_panicked": {"en": "cancel of {id} failed; vault already panicked",
                                "ru": "отменить {id} не удалось; паника в сейфе уже нажата"},
+    "cancel_failed_again": {"en": "cancel of {id} FAILED — trying again: another guardian or the owner should cancel it too",
+                            "ru": "отменить {id} НЕ УДАЛОСЬ — пробую ещё: пусть его отменит и другой хранитель или владелец"},
     "cancel_failed": {"en": "cancel of {id} FAILED — pressing panic", "ru": "отменить {id} НЕ УДАЛОСЬ — нажимаю панику"},
     "reason_burst": {"en": "{n} unexpected changes within an hour", "ru": "{n} неожиданных изменения(й) за час"},
     "reason_unapproved": {"en": "an unapproved change was executed", "ru": "выполнено неодобренное изменение"},
@@ -467,6 +469,11 @@ def decide(log, expected, state, now, policy, me=None):
             if not state["panicked"]:
                 acts.append(("panic", Msg("reason_own_removal"), [op["id"]]))
             return acts
+        if new_admin(op["data"]):
+            # `recoverAdmin` of the recovery key: a panic would not stop it, but it would end the replacement of that very
+            # key. Three of these in a row must not let a thief use this Watchtower to keep a stolen recovery key in place.
+            acts.append(("cancel", op["id"]))
+            return acts
         state["unexpected"] = state["unexpected"][-50:] + [[now, op["id"]]]
         burst = [k for t, k in state["unexpected"] if abs(now - t) < 3600]
         acts.append(("cancel", op["id"]))
@@ -512,14 +519,20 @@ def removed_guardian(data):
     return None
 
 
+def new_admin(data):
+    return data[:10].lower() == selector("setAdmin(address)")
+
+
 def survives_panic(log):
     """Changes a panic does not end: removing or replacing a guardian, and the recovery key's new admin."""
     data = decode_scheduled(log)["data"]
-    return bool(removed_guardian(data)) or data[:10].lower() == selector("setAdmin(address)")
+    return bool(removed_guardian(data)) or new_admin(data)
 
 
 def after_failed_cancel(op_id, state):
-    """A cancel that did not go through is itself an emergency: one panic for each such change."""
+    """A cancel that did not go through is itself an emergency: one panic for each such change (not for a new admin: see decide)."""
+    if state.get("open", {}).get(op_id, {}).get("handover"):
+        return [("alert", "critical", Msg("cancel_failed_again", id=op_id))]
     if state.get("open", {}).get(op_id, {}).get("panicked"):
         return [("alert", "critical", Msg("cancel_failed_panicked", id=op_id))]
     return [("alert", "critical", Msg("cancel_failed", id=op_id)), ("panic", Msg("reason_cancel_failed", id=op_id), [op_id])]
@@ -2260,7 +2273,7 @@ class Watchtower:
                         alerts.append(a)
                     elif a[0] == "cancel":
                         self.state["open"][op_id] = {"tries": 0, "next": 0, "block": num(lg["blockNumber"]), "survives": survives_panic(lg),
-                                                      "src": src[:]}
+                                                      "src": src[:], "handover": new_admin(decode_scheduled(lg)["data"])}
                     else:
                         if kind == "OperationScheduled" and op_id not in self.state["open"]:  # its own removal: watched, not cancelled
                             self.state["open"][op_id] = {"own": True, "told": True, "tries": 0, "next": 0, "block": num(lg["blockNumber"]),

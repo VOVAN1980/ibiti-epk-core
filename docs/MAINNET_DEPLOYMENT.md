@@ -60,7 +60,8 @@ forge script scripts/v2/DeployMainnet.s.sol:DeployMainnet --sig "record(address,
 
 ## After
 
-1. Verify the source on the explorer (`record` has already compared the deployed code with this build).
+1. Verify the source on the explorer. `record` has already compared the deployed code with this build; the explorer also
+   covers what the constructors did.
 2. Create IBITI Labs' own vault first, with small funds, and run it for a while: payments, a session, a cancelled
    change, `panic`, recovery, an evacuation.
 3. Add the addresses to the SDK (`sdk/src/v2/networks.ts`) and publish the package.

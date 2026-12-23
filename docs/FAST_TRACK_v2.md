@@ -71,7 +71,7 @@ Two rules apply to whatever is chosen:
 
 - **The registry owner's (IBITI's) key is stolen.**
   - The attacker can propose a release but cannot skip the window. The council revokes it at once.
-  - Junk releases neither close the urgent path nor use up version numbers once they are revoked.
+  - Junk releases do not close the urgent path, and they use up no version numbers if they are revoked inside their 7 days.
   - The attacker can also revoke good releases, which blocks new vaults and upgrades but touches no vault that exists. Only the owner key itself can end this, so it is a multisig on a mainnet.
   - Vault owners have 7 days to notice on mainnet, and they would also have to opt in themselves.
 - **The registry owner's key and two council keys are stolen.**

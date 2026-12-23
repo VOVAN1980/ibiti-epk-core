@@ -163,9 +163,11 @@ native coin with a call, and never a plain transfer. `getVaultHealth` warns abou
 
 **A vault that comes from an older release** keeps its lists and its guards; upgrading the code changes neither. Afterwards:
 
-1. `addSpender` for every router (and for WBNB / WETH if you wrap), then `removeDestination` for them.
-2. Deploy a new DexGuard and CompositeGuard and switch the policies and envelopes to them: guards are immutable.
-3. Run `getVaultHealth` again: `router-destination` and `old-guard` must be gone.
+1. Deploy a new DexGuard and CompositeGuard and switch the policies and envelopes to them: guards are immutable.
+2. `addSpender` for every router. If you wrap native coin, also for WBNB / WETH, and allow the call `deposit()` on it in the
+   policy or envelope (the plain transfer needs a destination, and only the new DexGuard knows `deposit()`).
+3. `removeDestination` for all of them.
+4. Run `getVaultHealth` again: `router-destination` and `old-guard` must be gone.
 
 What DexGuard blocks and what it does not cover: [`GUARDS_v2.md`](GUARDS_v2.md). Live proof:
 [`TESTNET_GUARDS.md`](TESTNET_GUARDS.md).

@@ -1107,6 +1107,27 @@ class RoundTheClock(unittest.TestCase):
         self.assertEqual(t.state["open"], {})
         self.assertIn("already_gone", t.said)
 
+    def test_a_stolen_recovery_key_cannot_use_it_to_stay(self):
+        """`recoverAdmin` again and again: a panic for it would end the approved replacement of that very key every time."""
+        for refused in (False, True):  # also when its cancels fail
+            with self.subTest(refused):
+                wt.SENDERS.clear()
+                chain = FakeChain()
+                replacement = chain.schedule("0x" + wt.selector("setRecovery(address)")[2:] + wt.word(RELEASE))
+                t = self.tower(chain, f"stay{refused}", expected=[{"id": replacement}])
+                if refused:
+                    for k in range(3):
+                        self.liar(chain, k, eth_sendRawTransaction=OSError("node error: internal error"))
+                takeover = "0x" + wt.selector("setAdmin(address)")[2:] + wt.word(ATTACKER)
+                for _ in range(5):
+                    op = chain.schedule(takeover, exempt=True)
+                    t.poll()
+                    self.later(t)
+                    self.assertEqual(op in chain.waiting(), refused)
+                self.assertIn(replacement, chain.waiting())
+                self.assertEqual(panics(chain), 0)
+                self.assertEqual("cancel_failed_again" in t.said, refused)
+
     def test_dead_changes_do_not_hide_the_living_one(self):
         chain = FakeChain()
         t = self.tower(chain)

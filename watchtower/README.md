@@ -23,6 +23,7 @@ that is always on ([below](#run-it-around-the-clock)).
 | Another guardian or the owner cancelled it first | says so; no panic |
 | A cancel fails while the change is still in the vault | presses `panic()` (pause + revoke all sessions, policies and pending changes), and tries every minute until it goes through or the change is gone |
 | 3 unexpected changes within an hour | presses `panic()` if one of them is still waiting: one transaction ends all of them. The next 3 get the next one. The vault is asked about up to 50 changes in one request, so thousands of dead changes do not hide a living one |
+| The recovery key proposes a new admin (`recoverAdmin`) that was not approved | cancels it, however often. It is never a reason for `panic()`: a panic would not stop it, but it would end the replacement of a stolen recovery key |
 | A change that was not approved gets executed | presses `panic()` (found only later, on a vault that is already paused: an alert) |
 | Pause, evacuation, admin change, epoch bump, upgrade, change of a guardian, the recovery key, the cold wallet, the evacuator, the co-signer, the session manager, the delay or a destination | sends an alert |
 | A change would remove another guardian | raises a **GUARDIAN REMOVAL** alarm and cancels it (a panic does not end such a change) |

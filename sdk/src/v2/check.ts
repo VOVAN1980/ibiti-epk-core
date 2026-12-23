@@ -60,7 +60,7 @@ const TEST_CHAINS = [97, 5611, 11155111];
 const GRACE_PERIOD = 14n * 86_400n;
 const MAX_POLICIES_READ = 50n;
 const MAX_ENVELOPES_READ = 10n;
-const MAX_RELEASES_READ = 50;
+const MAX_RELEASES_READ = 300;
 /** `RULES()` of the current DexGuard and CompositeGuard; older ones have none. */
 const GUARD_RULES = 2n;
 
@@ -256,10 +256,11 @@ export async function getVaultHealth(client: AnyPublicClient, vault: Address, fr
   let usableVersion = newestUsable ? latest : undefined;
   if (newestUsable === false) {
     const all = (await ask<readonly Address[]>("allReleases"))?.slice(-MAX_RELEASES_READ) ?? [];
-    for (const r of all) {
-      if (!(await ask<boolean>("isApproved", [r]))) continue;
-      const n = Number((await ask<bigint>("versionOf", [r])) ?? 0n);
-      if (n > (usableVersion ?? 0)) usableVersion = n;
+    for (let k = 0; k < all.length; k += 25) {
+      const found = await Promise.all(
+        all.slice(k, k + 25).map(async (r) => ((await ask<boolean>("isApproved", [r])) ? Number((await ask<bigint>("versionOf", [r])) ?? 0n) : 0)),
+      );
+      usableVersion = Math.max(usableVersion ?? 0, ...found) || undefined;
     }
   }
   // a patch of the vault's own version may be usable while a newer feature release still waits (registries that list by number)

@@ -20,8 +20,7 @@ interface IERC20Minimal {
 interface IEPKVaultEmergency {
     /// Emergency only: acts like `panic`, then sends the whole balance of each listed tracked asset (every
     /// tracked asset if the list is empty) to the owner's cold wallet — nowhere else. Admin, recovery key or
-    /// the evacuator. Ordinary withdrawals never need this. One pending change goes on unless the admin evacuates:
-    /// the replacement of the recovery key.
+    /// the evacuator. Ordinary withdrawals never need this. If the recovery key evacuates, its own replacement goes on.
     function evacuate(address[] calldata tokens) external;
     /// The owner's cold wallet (0 = off). After setup: timelocked, max(3 x delay, 2 days); 3 x delay on test
     /// networks; any guardian or the recovery key can cancel it, a `panic` kills it.
@@ -196,11 +195,13 @@ contract EPKVaultEmergency is EPKVaultLayout, IEPKVaultEmergency {
         paused = true;
         emit Paused(msg.sender);
         uint64 e = epoch + 1;
-        // Like `panic` it ends every pending change, except one: the replacement of the recovery key goes on, unless the
-        // admin evacuates. Otherwise a stolen recovery key could keep ending its own replacement and freeze the vault.
+        // Like `panic` it ends every pending change, except one: if the recovery key itself evacuates, its own replacement
+        // (the one scheduled last) goes on. Otherwise a stolen recovery key could keep ending it and freeze the vault.
         // (A stolen evacuator is removed at once, see setEvacuator.)
-        Operation storage replacement = operations[exemptOperation[recovery]];
-        if (msg.sender != admin && replacement.readyAt != 0 && replacement.epoch == epoch) replacement.epoch = e;
+        if (msg.sender == recovery) {
+            Operation storage replacement = operations[exemptOperation[msg.sender]];
+            if (replacement.shielded == msg.sender && replacement.epoch == epoch) replacement.epoch = e;
+        }
         epoch = e;
         emit EpochBumped(e, msg.sender);
         address[] memory list = tokens;
@@ -573,8 +574,9 @@ contract EPKVault is EPKVaultLayout, Initializable, UUPSUpgradeable, IVersionedV
     ///      not invalidate it, so a single rogue guardian cannot freeze the vault forever. Only one such change
     ///      per guardian may be pending (2.4.1): cancel it before scheduling another. Replacing the
     ///      recovery key is shielded from the recovery key (so a stolen one cannot freeze the vault, neither with
-    ///      `cancel` nor with `evacuate`) and takes 3 × delay — longer than `recoverAdmin` — so an honest recovery
-    ///      key that acts within one delay still wins against a compromised admin; guardians and a panic can stop it.
+    ///      `cancel` nor with `evacuate`) and takes 3 × delay — longer than `recoverAdmin`. So an honest recovery key
+    ///      wins against a compromised admin if it starts `recoverAdmin` within one delay and, until that is done, ends
+    ///      within every delay what the thief schedules (one `evacuate` does it); guardians and a panic can stop both.
     function schedule(bytes calldata data, bytes32 salt) external onlyAdmin returns (bytes32 id) {
         if (data.length < 4) revert BadOperation();
         bytes4 sel = bytes4(data[:4]);
@@ -595,7 +597,7 @@ contract EPKVault is EPKVaultLayout, Initializable, UUPSUpgradeable, IVersionedV
             wait *= 3;
             if (wait < UPGRADE_DELAY_FLOOR && !EPKChains.isTestChain()) wait = UPGRADE_DELAY_FLOOR;
         }
-        // guardian changes survive a panic; a recovery change does not (wait != delay)
+        // guardian changes survive a panic; a change of the recovery key does not (wait != delay)
         id = _schedule(data, salt, wait, shielded != address(0) && wait == delay, false, shielded);
     }
 
