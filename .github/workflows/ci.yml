@@ -96,7 +96,7 @@ jobs:
         working-directory: watchtower
         run: |
           sed 's/0x0000000000000000000000000000000000000001/0x38bcCfD7C68feaC3440d28600A5Ec61378a4e1ec/' config.example.json > config.base.json
-          grep -q 0x0d6bE209 config.base.json
+          grep -q 0x38bcCfD7 config.base.json
           echo 'WATCHTOWER_GUARDIAN_KEY=' > secrets.env
 
       - name: Docker
