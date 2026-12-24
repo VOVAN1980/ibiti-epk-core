@@ -277,13 +277,13 @@ class Chance(unittest.TestCase):
         return told
 
     def test_a_thief_and_a_liar(self):
-        self.world(154, 60)  # this hour of chance found R7-51
+        self.world(154, 60)
 
     def test_both_honest_nodes_fail_together_now_and_then(self):
-        self.world(12, 40, together=True)
+        self.world(102, 40, together=True, starve="limit")  # this hour, and the next two marked ones, were lost before R7-63 to R7-70
 
     def test_killed_at_any_moment(self):
-        self.world(43, 40, kill=0.08, together=True)
+        self.world(106, 40, kill=0.08, starve="down", owner=True)  # lost before
 
     def test_a_liar_but_no_thief(self):
         self.world(33, 40, thief=False, together=True)
@@ -292,7 +292,7 @@ class Chance(unittest.TestCase):
         self.world(7, 40, starve="limit")
 
     def test_approved_changes_and_a_thief_who_repeats_them(self):
-        self.world(5, 60, owner=True)
+        self.world(100, 40, starve="limit", owner=True)  # lost before
 
     def test_a_stolen_recovery_key(self):
         self.world(3, 40, thief="recovery", owner=True)
