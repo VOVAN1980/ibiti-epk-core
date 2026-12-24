@@ -76,7 +76,7 @@ const admin = new VaultAdmin(vault, publicClient, adminWallet);
 const { policyIds: [botPolicy] } = await admin.apply([
   vaultActions.setAsset(USDT, parseUnits("1000", 18), 86_400),       // the limit: 1000 USDT, refilled over a day (see below)
   vaultActions.addDestination(TREASURY),                              // the only payee
-  vaultActions.setColdWallet(COLD_WALLET),                            // where an evacuation goes; later this takes 3 x the delay
+  vaultActions.setColdWallet(COLD_WALLET),                            // where an evacuation goes; later: 3 x the delay, on a mainnet at least 2 days
   vaultActions.createPolicy(BOT, 0, 0n),                              // the bot's policy (add a guard for trading)
 ]);
 await admin.apply([
@@ -209,6 +209,7 @@ await rescue.evacuate();                         // every tracked asset to the c
 // is this vault set up well? reads only; `fromBlock` = the block the vault was created in
 console.log(formatVaultHealth(await getVaultHealth(publicClient, vault, fromBlock)));
 await getPendingOperations(publicClient, vault, fromBlock);   // what is waiting in the timelock, decoded
+// with `fromBlock` both need a node that serves old events: many free addresses do not, and then they throw instead of guessing
 ```
 
 **After a panic or an evacuation, look at what is still waiting.** Both end every pending change except two kinds: the removal or
@@ -232,7 +233,7 @@ Watchtower is running or whether two addresses belong to one person.
 - `watchVault(publicClient, vault, onEvent)` — scheduled changes arrive decoded and labelled ("allow
   payments to a new address", "UPGRADE the vault's code"), plus batches, outflows, pauses, evacuations, role changes, upgrades.
   Run the [Watchtower](../watchtower/README.md) as a guardian to cancel what you did not plan.
-- `explainEpkError(data)` — every error of the vault, the guards, the registry and the factory in one sentence plus what to do.
+- `explainEpkError(data)` — every error of the vault, the guards, the registry and the factory in one sentence plus what to do (the few that come from OpenZeppelin's base contracts only by name).
 - `EPKUpgrader` — opt into a newer release: `schedule`, `status`, `execute`. Test networks: ~5 minutes;
   mainnet: 7-day public release window with the vault's own wait running in parallel; an urgent patch the
   registry's security council flagged: only the vault's own timelock, at least 1 hour ([`FAST_TRACK_v2.md`](FAST_TRACK_v2.md))

@@ -104,7 +104,7 @@ const HISTORY = ["RegistrySet", "GuardianSet", "OperationScheduled", "EnvelopeSe
 
 /**
  * The vault's own history of guardians and scheduled changes, in block ranges a public node accepts. Some nodes drop
- * old events without saying so. `RegistrySet` is the first thing a vault ever says, once: only if that is found is the history
+ * old events without saying so. `RegistrySet` is part of a vault's first transaction, once: only if that is found is the history
  * complete. The guardians found are compared with the count the vault itself keeps, too.
  * `toBlock` is always asked for afresh (cacheTime: 0): viem remembers a block number for some seconds, and a change
  * scheduled a moment ago is exactly the one that must not be missed.
@@ -170,8 +170,6 @@ export async function getPendingOperations(client: AnyPublicClient, vault: Addre
 }
 
 async function pendingOf(client: AnyPublicClient, vault: Address, scheduled: Log[], seenTo: bigint): Promise<PendingOperation[]> {
-  const newest = await client.getBlockNumber({ cacheTime: 0 });
-  const at = newest > seenTo ? newest : seenTo; // never a block before the last event
   const [block, epoch, version] = await Promise.all([
     client.getBlock(),
     read<bigint>(client, vault, "epoch"),
@@ -179,9 +177,16 @@ async function pendingOf(client: AnyPublicClient, vault: Address, scheduled: Log
   ]);
   const byId = new Map<Hex, Log>();
   for (const l of scheduled) byId.set(l.args.id as Hex, l);
+  // Asked at an exact block (see readOperation), never one before the last event. Public nodes keep about a hundred blocks, and a stolen
+  // admin key can schedule hundreds of changes for little gas: so not one by one, and every batch at the block that is newest then.
+  const stored = await inBatches([...byId.keys()], 10, async (id) => {
+    const newest = await client.getBlockNumber({ cacheTime: 0 });
+    return readOperation(client, vault, id, newest > seenTo ? newest : seenTo);
+  });
   const out: PendingOperation[] = [];
+  let k = 0;
   for (const [id, l] of byId) {
-    const op = await readOperation(client, vault, id, at);
+    const op = stored[k++];
     if (!op) continue; // executed or cancelled
     if (!op.exempt && (op.epoch !== epoch || op.version !== version)) continue; // ended by a panic or an upgrade
     const readyAt = op.readyAt;

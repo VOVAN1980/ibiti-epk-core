@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: LicenseRef-IBITI-EPK-1.0
 # Copyright (c) 2026 Volodymyr Podkorytov (IBITI Labs). See LICENSE.
 """Hours of chance, in virtual time: two ordinary nodes that fail now and then, one that lies in a new way every few minutes, a thief
-with the admin key, and the program killed at any moment. No attack is written down here; this is for those nobody has thought of.
+with the admin or the recovery key, and the program killed at any moment. No attack is written down here; this is for those nobody has thought of.
 
     python watchtower/test_random.py 100 160      # these seeds instead of the few that run every time
 """
@@ -19,7 +19,12 @@ sys.path.insert(0, HERE)
 import test_watchtower as T  # noqa: E402
 
 wt = T.wt
-LIES = ["honest", "hide", "invent", "gone", "alive", "failed", "nonce", "high", "low", "bit", "error", "chaos"]
+LIES = ["honest", "hide", "invent", "gone", "alive", "failed", "nonce", "high", "low", "bit", "error", "chaos", "far", "steps", "mine", "not mine",
+        "before", "limit", "fixed", "fixed", "fixed"]
+WORDS = ["nonce too low", "underpriced", "replacement transaction underpriced", "insufficient funds", "insufficient funds, too many", "already known", "x"]
+FIXED = {"eth_gasPrice": [None, "0x0", "0x1", hex(10 ** 14)], "eth_getTransactionCount": [None, "0x0", hex(10 ** 6)],  # "fixed": one answer, kept up
+         "eth_sendRawTransaction": [None, "taken", *WORDS], "eth_getTransactionReceipt": [None, False, "0x0", "0x1"],
+         "eth_estimateGas": [None, "0x1", "x"], "eth_getStorageAt": [None, None, "0x" + "0" * 64], "eth_getLogs": [None, []]}
 NEW_ADMIN = "0x" + wt.selector("setAdmin(address)")[2:] + wt.word(T.ATTACKER)
 
 
@@ -52,7 +57,7 @@ class Clock:
 
 
 class World:
-    def __init__(self, case, seed, minutes, thief, kill, together):
+    def __init__(self, case, seed, minutes, thief, kill, together, starve=None, owner=False):
         self.case, self.minutes, self.thief, self.together, self.rnd = case, minutes, thief, together, random.Random(seed)
         self.clock, self.lock = Clock(self.rnd), threading.RLock()
         self.clock.moved, self.kill = self.sync, kill
@@ -62,7 +67,11 @@ class World:
         self.state, self.until = dict.fromkeys(self.good), dict.fromkeys(self.good, 0)
         self.lie, self.lie_until, self.inventions = "honest", 0, []
         chain.broken = {**{u: self.ordinary(u) for u in self.good}, self.bad: self.liar}
-        self.born, self.wrong, self.odd, self.kills = {}, [], [], 0
+        self.born, self.wrong, self.odd, self.kills, self.own_said = {}, [], [], 0, -1000
+        self.starve, self.soon, self.down = starve, [], 0  # soon: [when, data, salt, a panic does not end it]
+        chain.min_price, chain.nonces["next"] = 5 * 10 ** 7, 7
+        self.fixed = {}
+        self.plans = [["0x" + wt.word(9_000 + k), 60 + 600 * k, None] for k in range(4)] if owner else []  # [salt, when, when it is ready]
 
     def sync(self):
         with self.lock:
@@ -70,6 +79,9 @@ class World:
             self.chain.block = max(self.chain.block, self.first + int(self.clock.t / 0.5))
             if self.chain.mempool and self.rnd.random() < 0.4:
                 self.chain.mine_waiting()
+            for s in [s for s in self.soon if s[0] <= self.clock.t]:
+                self.soon.remove(s)
+                self.born[self.chain.schedule(s[1], salt=s[2], exempt=s[3])] = self.clock.t
 
     # ---- the nodes
     def ordinary(self, url):
@@ -99,10 +111,41 @@ class World:
         lie, rnd, chain = self.lie, self.rnd, self.chain
         if lie == "honest":
             return None
+        latest = m == "eth_getBlockByNumber" and p[0] == "latest"
+        if lie == "limit":
+            raise OSError("node error: " + rnd.choice(["rate limit exceeded", "daily limit", "query returned more than 10000 results, limit"]))
+        if lie == "fixed" and self.fixed.get(m) is not None:
+            says = self.fixed[m]
+            if m == "eth_getTransactionReceipt" and says:
+                return {"status": says, "blockNumber": hex(chain.block + 1), "logs": []}
+            if says == "taken":
+                return "0x" + wt.keccak(bytes.fromhex(p[0][2:])).hex()
+            if says in WORDS:
+                raise OSError(f"node error: {says}")
+            return says
+        if lie in ("far", "steps") and latest:  # far below, at once or a little more every time
+            self.down += 4_900
+            return {"number": hex(max(0, 5 if lie == "far" else chain.block - self.down)), "timestamp": hex(chain.now)}
+        if m == "eth_getStorageAt" and lie in ("mine", "not mine"):  # whom the vault does not let cancel it
+            for op, o in chain.ops.items():
+                if int(p[1], 16) == wt.operation_slot(op) + 1 and chain.exists(op, chain.block):
+                    return "0x" + wt.word(o["version"] << 160 | (int(T.GUARDIAN, 16) if lie == "mine" else 0))
+        if lie == "before" and latest:
+            return {"number": hex(chain.block + 100), "timestamp": hex(chain.now)}
+        if m == "eth_getLogs" and lie == "before":  # what will be scheduled soon, with somebody else's name on it
+            for _, data, salt, _ in self.soon:
+                if len(self.inventions) < 3000:
+                    lg = T.scheduled_log(data, salt, by=rnd.choice([T.ADMIN, T.RECOVERY]))
+                    self.inventions.append(dict(lg, blockNumber=hex(chain.block + 90), logIndex="0x0", transactionHash="0x" + wt.word(rnd.getrandbits(250))))
+            return chain.asked(self.inventions[-50:] + chain.events, p)
+        if m == "eth_gasPrice" and lie in ("mine", "not mine", "far", "gone"):
+            return "0x1"
+        if m == "eth_sendRawTransaction" and lie in ("mine", "not mine", "far", "gone"):
+            raise OSError("node error: " + rnd.choice(["insufficient funds", "insufficient funds, too many", "nonce too low", "underpriced"]))
         if lie == "error":
             raise rnd.choice([OSError("node error: limit exceeded"), wt.NodeRefused("execution reverted"), ValueError("x"),
                               OSError("node error: nonce too low"), OSError("node error: already known")])
-        if m == "eth_getBlockByNumber" and p[0] == "latest":
+        if latest:
             return {"number": hex(chain.block + {"high": 4000, "low": -500, "bit": 3}.get(lie, 0)),
                     "timestamp": hex(chain.now + (10 ** 9 if lie == "high" else 0))}
         if m == "eth_getLogs" and lie == "hide":
@@ -131,7 +174,8 @@ class World:
 
     # ---- the program
     def start(self):
-        t = self.case.tower(self.chain, start=False, confirmSeconds=20, receiptPollSeconds=0.5, lagSeconds=2)
+        t = self.case.tower(self.chain, start=False, confirmSeconds=20, receiptPollSeconds=0.5, lagSeconds=2, expected=[
+            {"id": wt.operation_id(T.STOLEN_DATA, salt), "label": "the owner's"} for salt, _, _ in self.plans])
 
         def node(url, m, *p, **_):
             with self.lock:
@@ -141,6 +185,8 @@ class World:
         return t
 
     def heard(self, level, text, force=False):
+        if getattr(text, "key", "") == "own_removal":
+            self.own_said = self.clock.t
         if getattr(text, "key", "") == "stopped" and text.params["id"] in self.chain.waiting():
             self.wrong.append(("said to be stopped and is not", int(self.clock.t), text.params["id"]))
 
@@ -154,19 +200,40 @@ class World:
         if self.together and rnd.random() < 0.01:
             for u in self.good:
                 self.state[u], self.until[u] = rnd.choice(["limit", "down"]), now + rnd.choice([4, 10, 30, 60])
+        if self.starve:  # one of the honest nodes is hardly ever there
+            self.state.update({self.good[0]: None, self.good[1]: self.starve if int(now // 600) % 4 != 3 else None})
         if now >= self.lie_until:
-            self.lie, self.lie_until = rnd.choice(LIES), now + rnd.choice([10, 60, 300])
+            self.lie, self.lie_until = rnd.choice(LIES), now + rnd.choice([10, 60, 300, 900])
+            self.fixed = {m: rnd.choice(x) for m, x in FIXED.items()}
 
     def steal(self):
-        removal = self.case.removal(T.ADMIN)  # of another guardian: a panic does not end it
-        data = self.rnd.choice([T.STOLEN_DATA, removal, NEW_ADMIN, T.STOLEN_DATA + "00" * 2_000])
-        with self.lock:
-            self.born[self.chain.schedule(data, exempt=data == removal)] = self.clock.t
+        removals = [self.case.removal(T.ADMIN), self.case.removal(T.GUARDIAN)]  # of a guardian: a panic does not end it
+        data = NEW_ADMIN if self.thief == "recovery" else self.rnd.choice([T.STOLEN_DATA, *removals, NEW_ADMIN, T.STOLEN_DATA + "00" * 2_000])
+        exempt = data in removals or self.thief == "recovery"
+        self.soon.append([self.clock.t + self.rnd.choice([0, 5, 20]), data, "0x" + wt.word(self.rnd.getrandbits(240)), exempt])
+
+    def own(self):
+        """The owner's approved changes: scheduled, carried out ten minutes later, and scheduled again by the thief a moment after that."""
+        for plan in self.plans:
+            salt, when, ready = plan
+            op = wt.operation_id(T.STOLEN_DATA, salt)
+            with self.lock:
+                if ready is None and self.clock.t >= when:
+                    self.chain.schedule(T.STOLEN_DATA, salt=salt)
+                    self.born[op], plan[2] = 10 ** 9, self.clock.t + 600
+                elif ready and self.clock.t >= ready:
+                    plan[2] = 10 ** 9
+                    if self.chain.live(op):
+                        self.chain.block += 1
+                        self.chain.end(op, "OperationExecuted")
+                        if self.thief is True:
+                            self.soon.append([self.clock.t + self.rnd.choice([0, 0, 1, 6]), T.STOLEN_DATA, salt, False])
 
     def run(self):
         t = self.start()
         while self.clock.t < 60 * self.minutes:
             self.change_the_weather()
+            self.own()
             if self.thief and self.rnd.random() < 0.012 and self.clock.t < 60 * self.minutes - 900:
                 self.steal()
             self.clock.kill = self.kill
@@ -183,16 +250,17 @@ class World:
             except Exception:  # noqa: BLE001 - no node could be read: that is allowed
                 pass
             self.clock.kill = 0
-            late = [op for op in self.chain.waiting() if self.clock.t - self.born[op] > 600]
+            late = [op for op in self.chain.waiting() if self.clock.t - self.born[op] > 600 and (  # its own removal it can only talk about
+                self.chain.ops[op]["shielded"] != int(T.GUARDIAN, 16) or self.clock.t - self.own_said > 900)]
             self.wrong += [("still waiting after ten minutes", int(self.clock.t), op) for op in late if op not in [w[2] for w in self.wrong]]
             self.clock.sleep(3)
 
 
 class Chance(unittest.TestCase):
-    def world(self, seed, minutes, thief=True, kill=0.0, together=False):
+    def world(self, seed, minutes, thief=True, kill=0.0, together=False, starve=None, owner=False):
         case = T.RoundTheClock("test_cancels_once_and_forgets_only_when_the_vault_does")
         case.setUp()
-        w = World(case, seed, minutes, thief, kill, together)
+        w = World(case, seed, minutes, thief, kill, together, starve, owner)
         try:
             wt.time = w.clock
             with contextlib.redirect_stdout(io.StringIO()):
@@ -202,8 +270,10 @@ class Chance(unittest.TestCase):
             case.doCleanups()
         told = f"seed {seed}: {len(w.born)} changes, {T.cancels(w.chain)} cancels, {T.panics(w.chain)} panics, killed {w.kills} times"
         self.assertEqual((w.wrong, w.odd), ([], []), told)
+        if thief is not True:
+            self.assertEqual(T.panics(w.chain), 0, told)
         if not thief:
-            self.assertEqual((T.panics(w.chain), T.cancels(w.chain)), (0, 0), told)
+            self.assertEqual(T.cancels(w.chain), 0, told)
         return told
 
     def test_a_thief_and_a_liar(self):
@@ -218,8 +288,18 @@ class Chance(unittest.TestCase):
     def test_a_liar_but_no_thief(self):
         self.world(33, 40, thief=False, together=True)
 
+    def test_one_honest_node_is_hardly_ever_there(self):
+        self.world(7, 40, starve="limit")
+
+    def test_approved_changes_and_a_thief_who_repeats_them(self):
+        self.world(5, 60, owner=True)
+
+    def test_a_stolen_recovery_key(self):
+        self.world(3, 40, thief="recovery", owner=True)
+
 
 if __name__ == "__main__":
     first, last = int(sys.argv[1]), int(sys.argv[2])
     for n in range(first, last):
-        print(Chance().world(n, 60, thief=n % 4 != 3, kill=0.08 * (n % 2), together=n % 3 == 0), flush=True)
+        print(Chance().world(n, 60, thief=[True, "recovery", True, False][n % 4], kill=0.08 * (n % 5 == 1), together=n % 3 == 0, starve=[
+            None, "limit", "down"][n // 4 % 3], owner=n % 7 < 3), flush=True)

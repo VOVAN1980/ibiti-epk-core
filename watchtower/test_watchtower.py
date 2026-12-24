@@ -443,7 +443,7 @@ class FakeChain:
         ok = True
         if data.startswith(wt.selector("cancel(bytes32)")):
             op = "0x" + data[10:]
-            ok = self.exists(op, self.block)
+            ok = self.exists(op, self.block) and self.ops[op]["shielded"] != int(GUARDIAN, 16)  # CannotCancel
             if ok:
                 self.end(op, tx=tx)
         elif data == wt.selector("panic()"):
@@ -534,6 +534,8 @@ class FakeChain:
             data = p[0]["data"]
             if data.startswith(wt.selector("cancel(bytes32)")) and not self.exists("0x" + data[10:], top):
                 raise wt.NodeRefused("execution reverted: UnknownOperation()")
+            if self.ops.get("0x" + data[10:], {}).get("shielded") == int(GUARDIAN, 16):
+                raise wt.NodeRefused("execution reverted: CannotCancel()")
             return hex(50_000)
         if method == "eth_sendRawTransaction":
             with self.mempool_lock:
@@ -2034,6 +2036,236 @@ class RoundTheClock(unittest.TestCase):
             self.later(t, steps=2)
             t.save()
             t = self.tower(chain, "once", expected=approved)
+
+    def polls(self, t, chain, n=1, blocks=7, pause=0.0):
+        for _ in range(n):
+            chain.block += blocks
+            t.nodes.next_compare = 0
+            for r in t.readers:
+                r.next = 0
+            t.poll()
+            time.sleep(pause)
+
+    def test_an_approved_change_scheduled_again_at_once(self):
+        """In the very next transaction: both are known at the same moment, and the second one must not pass for the approved one."""
+        for case in ("slow", "one denies it"):
+            with self.subTest(case):
+                wt.SENDERS.clear()
+                chain = FakeChain()
+                op = wt.operation_id(STOLEN_DATA, STOLEN_SALT)
+                t = self.tower(chain, case, expected=[{"id": op, "label": "once"}], besideSeconds=0.05)
+                chain.schedule(STOLEN_DATA, salt=STOLEN_SALT)
+                self.polls(t, chain, 3)
+                self.assertEqual((chain.waiting(), len(t.state["approved"][op])), ([op], 1))
+                if case == "slow":
+                    for k in (1, 2):
+                        self.liar(chain, k, eth_getLogs=lambda p: time.sleep(0.2))
+                chain.block += 100
+                chain.end(op, "OperationExecuted")
+                chain.schedule(STOLEN_DATA, salt=STOLEN_SALT)
+                if case != "slow":  # the second node is down, the third one knows of the execution only
+                    second = chain.events[-1]
+                    chain.broken[chain.urls[1]] = OSError("connection refused")
+                    self.liar(chain, 2, eth_getLogs=lambda p, second=second: [e for e in chain.asked(chain.events, p) if e is not second],
+                              eth_getTransactionReceipt=lambda p, second=second: False if p[0] == second["transactionHash"] else None)
+                self.polls(t, chain, 6, pause=0.05)
+                self.assertEqual((chain.waiting(), panics(chain), op in t.state["used"]), ([], 0, True))
+                self.assertNotIn(op, t.state["approved"])
+
+    def test_an_approved_change_carried_out_twice(self):
+        for hidden in (False, True):  # True: no node lists the second scheduling
+            with self.subTest(hidden):
+                wt.SENDERS.clear()
+                chain = FakeChain()
+                op = wt.operation_id(STOLEN_DATA, STOLEN_SALT)
+                t = self.tower(chain, f"twice{hidden}", expected=[{"id": op, "label": "once"}])
+                for k in range(2):
+                    chain.schedule(STOLEN_DATA, salt=STOLEN_SALT)
+                    if k and hidden:
+                        chain.events.pop()
+                        chain.events.append(dict(chain.events[0], blockNumber="0x1"))
+                    else:
+                        self.polls(t, chain)
+                    chain.end(op, "OperationExecuted")
+                    chain.balance = 0  # the second one cannot be cancelled in time
+                    self.polls(t, chain)
+                    chain.balance = 10 ** 18
+                    self.later(t)
+                    self.assertEqual(panics(chain), k)
+
+    def test_an_approved_change_is_never_held_against_the_owner(self):
+        """Days later a node comes back, or the program is started again, and the same execution is reported once more."""
+        chain = FakeChain()
+        op = chain.schedule()  # before the first start
+        chain.block += 500
+        approved = [{"id": op, "label": "the owner's own"}]
+        t = self.tower(chain, "days", expected=approved)
+        chain.block += 5
+        chain.end(op, "OperationExecuted")
+        self.polls(t, chain, 2)
+        self.assertIn("expected_executed", t.said)
+        for seen in ({}, {op: "invented"}, {op: "expected"}):
+            for restart in (False, True):
+                t.state.update(handled={}, seen=dict(seen))
+                if restart:
+                    t.save()
+                    t = self.tower(chain, "days", expected=approved, start=False)
+                t.state["read"] = {}
+                self.polls(t, chain, 2)
+                self.later(t, steps=2)
+                self.assertEqual((panics(chain), cancels(chain)), (0, 0), (seen, restart))
+
+    def test_a_low_block_number_does_not_shut_out_the_honest_nodes(self):
+        for case in ("tiny", "in steps", "an old state file", "with one that is stuck"):
+            with self.subTest(case):
+                wt.SENDERS.clear()
+                chain, down = FakeChain(), [0]
+                chain.block = 5_000_000
+                t = self.tower(chain, "low" + case)
+                self.liar(chain, 2, eth_getBlockByNumber=lambda p, case=case: {"number": hex(12 if case == "tiny" else chain.block - down[0]), "timestamp": hex(
+                    chain.now)} if p[0] == "latest" else None)
+                missing = 0 if case == "with one that is stuck" else 1
+                if not missing:
+                    chain.behind[chain.urls[1]] = down[0] = 50_000
+                if case == "an old state file":
+                    t.state["headAt"], down[0] = [12, time.time()], chain.block - 10
+                for _ in range({"in steps": 4, "an old state file": 0}.get(case, 1)):  # one honest node misses a few polls, no more
+                    down[0] += 4_900 if missing else 0
+                    chain.broken[chain.urls[missing]] = OSError("node error: rate limit exceeded")
+                    self.polls(t, chain)
+                chain.broken.pop(chain.urls[missing], None)
+                self.polls(t, chain)
+                chain.schedule()
+                self.polls(t, chain, 2)
+                self.assertEqual((chain.waiting(), panics(chain)), ([], 0))
+                self.assertLess(abs(t.state["headAt"][0] - chain.block), 100)
+
+    def test_a_low_price_and_one_voice(self):
+        """One node names a price of 1 wei, another one is busy: the third one's "underpriced" is right."""
+        for busy, says in (("rate limit exceeded", "insufficient funds"), ("connection refused", "insufficient funds, too many"), ("rate limit exceeded", None),
+                           ("rate limit exceeded", "nonce too low"), ("connection refused", "nonce too low")):
+            with self.subTest(f"{busy}, {says}"):
+                wt.SENDERS.clear()
+                chain = FakeChain()
+                t = self.tower(chain, f"price{busy[:3]}{says}", confirmSeconds=0.6)
+                chain.min_price = 5 * 10 ** 7
+                chain.broken[chain.urls[1]] = OSError(f"node error: {busy}")
+                self.liar(chain, 2, eth_gasPrice="0x1", eth_getTransactionReceipt=False, eth_sendRawTransaction=OSError(f"node error: {says}") if says else (
+                    lambda p: "0x" + wt.keccak(bytes.fromhex(p[0][2:])).hex()))
+                chain.schedule()
+                self.polls(t, chain)
+                self.assertEqual((chain.waiting(), panics(chain)), ([], 0))
+
+    def test_a_used_number_and_a_lie_about_the_price(self):
+        """The other way round: the number is really used, and the lying node says "underpriced" for ever."""
+        for brief in (False, True):
+            with self.subTest(brief):
+                wt.SENDERS.clear()
+                chain = FakeChain()
+                t = self.tower(chain, f"used{brief}", confirmSeconds=0.6)
+                chain.nonces["next"] = 7
+                chain.broken[chain.urls[1]] = OSError("node error: rate limit exceeded")
+                self.liar(chain, 2, eth_getTransactionCount="0x0", eth_getTransactionReceipt=False, eth_getLogs=[] if brief else None,
+                          eth_sendRawTransaction=OSError("node error: transaction underpriced"))
+                chain.schedule()
+                self.polls(t, chain)
+                self.assertEqual((chain.waiting(), panics(chain)), ([], 0))
+
+    def test_a_wrong_number_that_one_node_calls_mined(self):
+        """It names a number that was used long ago and says that the cancel with it went through, or failed: the next try must not start there again."""
+        for says in ("0x1", "0x0"):
+            for sent, price in (("insufficient funds", 0), ("underpriced", 0), (None, 0), (None, 5 * 10 ** 7)):
+                with self.subTest(f"{says} {sent} {price}"):
+                    wt.SENDERS.clear()
+                    chain = FakeChain()
+                    t = self.tower(chain, f"claim{says}{sent}{price}", confirmSeconds=0.4)
+                    chain.nonces["next"], chain.min_price = 7, price
+                    chain.broken[chain.urls[1]] = OSError("node error: rate limit exceeded")
+                    self.liar(chain, 2, eth_gasPrice="0x1" if price else None, eth_getTransactionCount="0x0", eth_getTransactionReceipt=lambda p, says=says: {"status": says, "blockNumber": hex(
+                        chain.block + 1), "logs": []}, eth_sendRawTransaction=OSError(f"node error: {sent}") if sent else (lambda p: "0x" + wt.keccak(bytes.fromhex(p[0][2:])).hex()))
+                    chain.schedule()
+                    self.polls(t, chain)
+                    self.later(t, steps=2)
+                    self.assertEqual(chain.waiting(), [])
+
+    def test_a_denied_cancel_is_not_paid_for_again_and_again(self):
+        """It was mined; one node says that it was not, and that the change is still waiting. Another try later, but not many at once."""
+        for sent in ("replacement transaction underpriced", "nonce too low", None):
+            with self.subTest(sent):
+                wt.SENDERS.clear()
+                chain = FakeChain()
+                t = self.tower(chain, f"denied{sent}", confirmSeconds=0.2)
+                chain.broken[chain.urls[1]] = OSError("node error: rate limit exceeded")
+                op = chain.schedule(self.removal(ADMIN), exempt=True)
+                words = dict(chain.ops[op])
+                self.liar(chain, 2, eth_getTransactionReceipt=False, eth_estimateGas="0xc350", eth_getTransactionCount=hex(10 ** 6), eth_sendRawTransaction=OSError(
+                    f"node error: {sent}") if sent else None, eth_getStorageAt=lambda p, w=words: "0x" + wt.word(w["readyAt"] | w["epoch"] << 64 | 1 << 128 if int(
+                        p[1], 16) == wt.operation_slot(op) else w["version"] << 160 | w["shielded"]))
+                self.polls(t, chain)
+                self.assertEqual(chain.waiting(), [])
+                self.later(t, steps=4)
+                self.assertLessEqual(cancels(chain), 6)
+
+    def test_who_is_being_removed_is_no_nodes_word(self):
+        """One honest node, and one that says the opposite about whether the vault lets this guardian cancel it."""
+        for shielded in (True, False):  # False: scheduled before this key was a guardian, so it can cancel it
+            for alone in (True, False):
+                with self.subTest(f"{shielded} {alone}"):
+                    wt.SENDERS.clear()
+                    chain = FakeChain()
+                    t = self.tower(chain, f"own{shielded}{alone}")
+
+                    def storage(p):
+                        for op, o in chain.ops.items():
+                            if int(p[1], 16) == wt.operation_slot(op) + 1 and chain.exists(op, chain.block):
+                                return "0x" + wt.word(o["version"] << 160 | (0 if o["shielded"] else int(GUARDIAN, 16)))
+                    if alone:
+                        chain.broken[chain.urls[1]] = OSError("node error: rate limit exceeded")
+                    self.liar(chain, 2, eth_getStorageAt=storage, eth_estimateGas="0xc350" if shielded else wt.NodeRefused("execution reverted"))
+                    chain.schedule(self.removal(GUARDIAN), exempt=shielded)
+                    self.polls(t, chain, 2)
+                    self.later(t, steps=4)
+                    if shielded:
+                        self.assertIn("own_removal", t.said)
+                        self.assertEqual((panics(chain), t.said.count("cancel_failed")), (1, 0))
+                        self.assertLessEqual(cancels(chain), 1)
+                    else:
+                        self.assertEqual(chain.waiting(), [])
+
+    def test_who_scheduled_it_is_only_a_nodes_word(self):
+        """The recovery key's new admin, announced by one node as the admin key's own before it is mined: no reason for a panic, which
+        would end the replacement of that recovery key."""
+        chain = FakeChain()
+        chain.block = 50_000
+        rescue, salt = wt.selector("setRecovery(address)") + wt.word("0x" + "77" * 20), "0x" + wt.word(5)
+        mine = wt.operation_id(rescue, salt)
+        t, fakes = self.tower(chain, expected=[{"id": mine, "label": "a new recovery key"}]), []
+        self.liar(chain, 2, eth_getBlockByNumber=lambda p: {"number": hex(chain.block + 100), "timestamp": hex(chain.now)} if p[0] == "latest" else None,
+                  eth_getLogs=lambda p: chain.asked(fakes + chain.events, p))
+        chain.schedule(rescue, salt=salt)
+        self.polls(t, chain)
+        take_over = "0x" + wt.selector("setAdmin(address)")[2:] + wt.word(ATTACKER)
+        for k in range(6):
+            salt = "0x" + wt.word(100 + k)
+            fakes.append(dict(scheduled_log(take_over, salt), blockNumber=hex(chain.block + 90), transactionHash="0x" + wt.word(9_000 + k)))
+            self.polls(t, chain)
+            self.later(t, steps=2)
+            chain.schedule(take_over, salt=salt, exempt=True)
+            self.polls(t, chain, 2)
+            self.later(t)
+        self.assertEqual((panics(chain), chain.waiting()), (0, [mine]))
+
+    def test_a_node_that_stands_still_is_named(self):
+        chain = FakeChain()
+        t = self.tower(chain, deadNodeSeconds=0.3)
+        self.liar(chain, 2, eth_getBlockByNumber={"number": hex(chain.block), "timestamp": hex(chain.now)})
+        end = time.time() + 1
+        while time.time() < end:
+            chain.block += 1
+            chain.now += 100
+            t.nodes.next_compare = 0
+            t.poll()
+        self.assertEqual(t.said.count("node_dead"), 1)
 
     def test_one_voice_does_not_raise_the_price(self):
         chain, n = FakeChain(), [0]

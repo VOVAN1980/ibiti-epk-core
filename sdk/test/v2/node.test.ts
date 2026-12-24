@@ -11,7 +11,7 @@ import {
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 
 import {
-  EPKEmergency, EPKUpgrader, EPKVaultClient, VaultAdmin, dexGuardAbi, epkRegistryAbi, epkVaultAbi, hashOperation, planGuardedSwap, upgradeOperationData, v2RouterAbi, vaultActions,
+  EPKEmergency, EPKUpgrader, EPKVaultClient, VaultAdmin, dexGuardAbi, epkRegistryAbi, epkVaultAbi, getPendingOperations, hashOperation, planGuardedSwap, upgradeOperationData, v2RouterAbi, vaultActions,
 } from "../../src/v2/index.js";
 import { readOrAbsent, saysNo } from "../../src/v2/chain.js";
 
@@ -185,6 +185,41 @@ test("the state of an upgrade comes from the vault's storage, not from events a 
   assert.equal(await state({ now: READY, stored: false, event: true }), "cancelled");
   assert.equal(await state({ now: READY, stored: false }), "not-scheduled");
   assert.equal(await state({ now: READY - 1n, stored: "late", event: true }), "waiting"); // the machine asked first was a block behind
+});
+
+test("hundreds of junk changes do not hide the one that is waiting, on a node that keeps a hundred blocks", async () => {
+  const ids = Array.from({ length: 300 }, (_, i) => keccak256(`0x${(i + 1).toString(16).padStart(64, "0")}`));
+  const waiting = ids[299]!;
+  const slot = BigInt(keccak256(encodeAbiParameters([{ type: "bytes32" }, { type: "uint256" }], [waiting, 16n])));
+  const READY = 1_800_000_000n;
+  const at = { address: VAULT, blockNumber: "0x1", logIndex: "0x0", transactionIndex: "0x0", transactionHash: zeroHash, blockHash: zeroHash, removed: false };
+  const logs = [
+    { ...at, topics: encodeEventTopics({ abi: epkVaultAbi, eventName: "RegistrySet", args: { registry: REGISTRY } }), data: "0x" },
+    { ...at, topics: encodeEventTopics({ abi: epkVaultAbi, eventName: "GuardianSet", args: { guardian: A(1) } }), data: encodeAbiParameters([{ type: "bool" }], [true]) },
+    ...ids.map((id) => ({
+      ...at,
+      topics: encodeEventTopics({ abi: epkVaultAbi, eventName: "OperationScheduled", args: { id, by: A(2) } }),
+      data: encodeAbiParameters([{ type: "bytes" }, { type: "bytes32" }, { type: "uint64" }], ["0x", zeroHash, READY]),
+    })),
+  ];
+  let head = 1_000, asked = 0;
+  const pending = await node(
+    { [VAULT]: { abi: epkVaultAbi as Abi, answers: { vaultVersion: 20_401n, epoch: 3n, guardianCount: 1n, isGuardian: true } } },
+    {
+      eth_blockNumber: () => `0x${head.toString(16)}`,
+      eth_getLogs: () => logs,
+      eth_getBlockByNumber: () => ({ number: `0x${head.toString(16)}`, timestamp: `0x${(READY - 1n).toString(16)}`, transactions: [] }),
+      eth_getStorageAt: (([, s, block]: [Hex, Hex, Hex]) => {
+        if (++asked % 2 === 0) head++; // time goes by
+        if (Number(block) < head - 100) return { error: { code: -32000, message: "missing trie node" } };
+        const w = BigInt(s) === slot ? READY | (3n << 64n) : BigInt(s) === slot + 1n ? 20_401n << 160n : 0n;
+        return `0x${w.toString(16).padStart(64, "0")}`;
+      }) as never,
+    },
+    (url) => getPendingOperations(reader(url), VAULT, 1n),
+  );
+  assert.deepEqual(pending.map((x) => x.id), [waiting]);
+  assert.equal(asked, 600);
 });
 
 test("a guarded swap is planned whenever the guard would accept it", async () => {

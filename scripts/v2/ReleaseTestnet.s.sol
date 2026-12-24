@@ -30,7 +30,8 @@ interface IRegistryBefore {
 ///            vault keeps the registry it was created with.
 ///         Records: deployments/<network>/epk-upgrade-vault.json and epk-release.json. A rehearsal writes none, but with
 ///         --broadcast they are written before the first transaction leaves. If nothing was sent, put the old record back
-///         (git) or delete it. If a step stops half way, never repeat it, the registries take each number only once:
+///         (git) or delete it; after a `finish()` that sent nothing, take only `factory` and `councilRegistry` out of
+///         epk-release.json, the rest is the record of `start()`. If a step stops half way, never repeat it, the registries take each number only once:
 ///         continue it with --resume and the wallet of that step. Before `prepare()` the epk-upgrade-vault.json of the
 ///         release before moves to that release's archive; after `finish()` version, implementation, codehash,
 ///         emergencyModule, registry and factory go into epk-v2.json by hand. Test networks only.
