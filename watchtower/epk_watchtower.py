@@ -1012,7 +1012,7 @@ class Nodes:
         self.useful.update({self.urls[k]: now for k in pool})
         heights = sorted((a[0] for a in pool.values()), reverse=True)
         head = heights[min(1, len(heights) - 1)]
-        self.agreed = 0 if self.all_stale else sum(abs(h - head) <= self.max_lag for h in heights)
+        self.agreed = sum(abs(h - head) <= self.max_lag for h in heights)
         self.split = heights[0] - heights[-1] > self.max_lag
         near = min(pool, key=lambda k: (abs(pool[k][0] - head), -pool[k][1]))
         if self.i not in pool:
@@ -1344,12 +1344,12 @@ def new_state():
     """`handled`: event -> [block, the nodes that reported it, 1 once it is certain and dealt with]. `news`: events, changes too, that
     only one node has reported so far. `open`: unexpected changes, until the vault no longer has them. `settled`: those that it no
     longer had, for a later look. `floor`: the block it started at (`floorAt`: when, as long as only one node has said so). `answered`:
-    executions that were dealt with. `used`: approved changes that were carried out, and are not approved any more. `approved`: the
+    executions that were dealt with. `used`: approved changes that were carried out, and are not approved any more -> in which block. `approved`: the
     events that scheduled an approved change (more than one: somebody has scheduled it again). `read`: node -> the last block up to
     which all of its events have been noted. `gaps`: node -> blocks it was not read for. `lookBack`: the past, on a first start."""
     return {"lastBlock": None, "floor": None, "unexpected": [], "panicked": False, "seen": {}, "actions": [], "handled": {}, "news": {},
             "open": {}, "panicDue": None, "panicCheck": None, "lookBack": None, "gaps": {}, "aliveAt": None,
-            "headAt": None, "read": {}, "settled": {}, "panicBlock": 0, "floorAt": None, "answered": [], "used": [], "approved": {}, "panicOnce": None}
+            "headAt": None, "read": {}, "settled": {}, "panicBlock": 0, "floorAt": None, "answered": [], "used": {}, "approved": {}, "panicOnce": None}
 
 
 def read_state(path):
@@ -1357,8 +1357,11 @@ def read_state(path):
     with open(path, encoding="utf-8") as f:
         found = json.load(f)
     state = dict(new_state(), **found)
-    kinds = {k: (dict,) for k in ("seen", "handled", "news", "open", "gaps", "read", "settled", "approved")}
-    kinds.update({k: (list,) for k in ("unexpected", "actions", "answered", "used")}, headAt=(list, type(None)), panicOnce=(list, type(None)), panicBlock=(int,), panicked=(bool,))
+    if "approved" not in found:  # of an older version: it has pressed panic for these already
+        for o in state["open"].values():
+            o["pressed"] = True
+    kinds = {k: (dict,) for k in ("seen", "handled", "news", "open", "gaps", "read", "settled", "approved", "used")}
+    kinds.update({k: (list,) for k in ("unexpected", "actions", "answered")}, headAt=(list, type(None)), panicOnce=(list, type(None)), panicBlock=(int,), panicked=(bool,))
     kinds.update({k: (dict, type(None)) for k in ("panicDue", "lookBack")})
     kinds.update({k: (int, float, type(None)) for k in ("lastBlock", "floor", "floorAt", "panicCheck", "aliveAt")})
     if any(not isinstance(state[k], kind) for k, kind in kinds.items()) or any(
@@ -1464,9 +1467,19 @@ class Sender:
     nonce (a node that lags behind would hand out a used one) and transactions that are still waiting to be mined."""
 
     def __init__(self):
-        self.lock, self.nonce, self.waiting = threading.Lock(), 0, {}  # waiting: nonce -> price
+        self.lock, self.nonce, self.waiting = threading.Lock(), 0, {}  # waiting: (node, nonce) -> price
         self.since = 0.0  # when `nonce` was moved on last
-        self.claimed = {}  # nonce -> when one node alone said that a transaction with it was mined
+
+
+class Part:
+    """One node's own part in sending a transaction: the number it gets, the price, and what it says about it."""
+
+    def __init__(self, url, price):
+        self.url, self.price, self.count, self.mined, self.done = url, price, None, {}, None  # mined: tx -> (succeeded, block)
+        self.heard = 0  # when that was asked
+        self.nonce, self.said, self.at, self.past, self.numbers, self.raises, self.poor = None, None, None, None, 0, 0, 0
+        self.too_low, self.too_high = 0, None  # prices
+        self.spent, self.held = False, False  # nothing more can be done through this node; it waits for one with a lower number
 
 
 SENDERS = {}
@@ -1766,7 +1779,7 @@ class Watchtower:
     def send(self, sig, *args):
         """Sign a guardian transaction and broadcast it through every node. Returns (tx hash, ok); `why_not` says why
         it is not ok."""
-        self.why_not, self.sure, self.maybe, self.paid_for_nothing = None, True, None, False
+        self.why_not, self.sure, self.paid_for_nothing = None, True, False
         if self.dry:
             self.alert("info", Msg("dry_run", call=f"{sig} {' '.join(args)}"))
             return None, True
@@ -1820,156 +1833,157 @@ class Watchtower:
     def _send(self, data, sender):
         """(tx hash, block) once it is mined and has succeeded; NotSent otherwise.
 
-        Which transaction number is right? Each node may be behind, or lie. A number that is too low is refused, one that is too
-        high is accepted and never mined. So: start with the lower middle of what the nodes say, and when it does not work go on
-        to the other numbers they named. Nobody can block it by naming a wrong one."""
+        One node may lie about the transaction number, the price and the result, and another one may be away. So every node is
+        believed about itself only: it gets the transaction with the number it names, at a higher price when it asks for one, until it
+        says itself that this one was mined. Whoever lies keeps nobody but itself from working. A fact is what enough nodes say."""
         gas = self.gas_limit(data)
         price, cap, lowest = self.gas_price()
-
-        def numbers():
-            return sorted(n for n, e in self.nodes.everywhere("eth_getTransactionCount", self.guardian, "latest", parse=small) if e is None)
-        named = numbers()
-        trusted = sender.nonce if time.monotonic() - sender.since <= self.cfg.get("nonceTrustSeconds", 60) else 0
-        nonce = max(named[(len(named) - 1) // 2] if named else 0, trusted)
-        while time.monotonic() - sender.claimed.get(nonce, -600) < 600 and named.count(nonce) < self.nodes.enough:
-            # it did not help, so perhaps it is not true: start with another number, unless enough nodes name just this one
-            nonce = min((n for n in named if n > nonce), default=nonce + 1)
-        wait, pause = self.cfg.get("confirmSeconds", 20), self.cfg.get("lagSeconds", 2)
-        patience = 4 * wait
-        if self.brief:  # the others may be waiting for an answer to something real
-            wait, patience = wait / 2, wait
-        number_of, errors, tried, hiccups, doubts, clashes, end = {}, [], set(), 0, 0, 0, time.monotonic() + patience
-        for _ in range(30):
-            self.beat = time.monotonic()
-            if nonce in sender.waiting:
-                price = min(max(price, sender.waiting[nonce] * 3 // 2), cap)  # an earlier one still waits there: outbid it
-            raw, tx = signed_transaction(self.key, self.cfg["chainId"], nonce, price, gas, self.vault, data)
-            errors, taken, lows, cheaps, busy = [], 0, 0, 0, 0
-            for answer, e in self.nodes.everywhere("eth_sendRawTransaction", raw):
-                text = str(e).lower() if e is not None else ""
-                said = lambda *words: any(w in text for w in words)  # noqa: B023,E731
-                if (e is None and str(answer).lower() == tx) or said("already known", "already exists", "known transaction", "already imported"):
-                    taken += 1
-                elif e is not None:
-                    errors.append(text)
-                    busy += getattr(e, "code", None) == 429 or said("too many", "limit")
-                    lows += said("nonce too low", "nonce is too low", "old nonce")
-                    cheaps += said("underpriced", "fee too low", "price too low", "below", "less than block base fee")
-            tried.add(nonce)
-            low, cheap = lows >= max(1, taken), cheaps >= max(1, taken)  # one node alone may be wrong, or lie, if others took it
-            if low and cheap and not taken and price < cap and (cheaps > lows or (cheaps == lows and clashes < 2)):
-                # one says that the number is used, another one that the price is too low, and one of them is wrong. A node looks at the
-                # price first, so raise that; with a good price it says what it thinks of the number
-                clashes += 1
-                price = min(max(price * 3, 10 ** 9), cap)
-                time.sleep(min(1, pause))
-                continue
-            alone = cheap and busy and cheaps < self.nodes.enough and doubts < 2
-            if alone:  # one voice, and the others had no time to say anything: ask them again before paying more, but not for long
-                cheap, doubts = False, doubts + 1
-                if not taken and not low:
-                    time.sleep(min(1, pause))
-                    continue
-            if taken or low:
-                number_of[tx] = nonce
-                if taken:
-                    sender.waiting[nonce] = price
-                mined = self.wait_mined(list(number_of), min(3, wait) if low or cheap or alone else wait)
-                if self.divided:
-                    self.paid_for_nothing = True
-                    raise NotSent("unmined", f"the nodes contradict each other about {tx}")
-                if mined and not mined[3] and (cheap or alone):
-                    mined = None  # one node says so, and another one refuses it for its price: go on
-                if not mined and self.maybe:
-                    named, used = numbers() or named, number_of[self.maybe[0]]
-                    if (low and used == nonce) or (named and named[(len(named) - 1) // 2] > used):
-                        mined = (*self.maybe, False)  # one node has it mined, and the number is used: the next one would only cost gas
-                if mined:
-                    tx, ok, block, self.sure = mined
-                    if not self.sure:
-                        sender.claimed[number_of[tx]] = time.monotonic()
-                    if self.sure:  # on one node's word the next one would leave a gap, and wait behind it
-                        sender.nonce, sender.since = number_of[tx] + 1, time.monotonic()
-                        sender.waiting = {n: p for n, p in sender.waiting.items() if n > number_of[tx]}
-                        sender.claimed = {n: at for n, at in sender.claimed.items() if n > number_of[tx]}
-                    if not ok:
-                        self.paid_for_nothing = True
-                        raise NotSent("reverted", f"{tx} was mined and failed")
-                    return tx, block
-                if time.monotonic() >= end:
-                    break
-                named = numbers() or named
-            if alone:
-                continue
-            higher = [n for n in named if n > nonce]
-            if low:  # the nodes know a newer transaction of this key
-                nonce = min(higher) if higher else nonce + 1
-            elif cheap:  # climb quickly
-                if price >= cap:
-                    break
-                price = min(max(price * 3, 10 ** 8), cap)
-            elif taken:  # not mined in time: something else had this number, or the number is too high, or the price too low
-                lower = [n for n in named if n < nonce and n not in tried]
-                if higher and named[(len(named) - 1) // 2] > nonce:
-                    nonce = min(higher)
-                elif lower:
-                    nonce = max(lower)
-                elif price >= cap:
-                    break
-                else:
-                    price = min(price * 3 // 2 + 1, cap)
-            elif any("insufficient funds" in e for e in errors):
-                self.next_check = 0.0  # look at the balance soon, and say so if it is too low
-                if price <= lowest:
-                    raise NotSent("unsent", "insufficient funds")
-                price = lowest  # perhaps the balance is enough for the cheapest price
-            else:
-                hiccups += 1
-                if hiccups > 2:
-                    self.next_check = 0.0
-                    raise NotSent("unsent", "; ".join(sorted({e[:80] for e in errors})) or "no node took it")
-                time.sleep(min(1, pause))
-        sender.nonce = 0
-        raise NotSent("unmined" if number_of else "unsent",
-                      f"not mined (last tx {list(number_of)[-1]})" if number_of else "; ".join(errors)[:160])
-
-    def wait_mined(self, hashes, seconds):
-        """(tx hash, succeeded, block, certain) of the first of these transactions that is mined, or None. Certain: enough nodes
-        say so. At the end of the wait one node will do, if no other one has that block without the transaction. A node that is a
-        little slower than the first one is counted in the next round (`had`)."""
-        end, self.maybe, had = time.monotonic() + seconds, None, {}
+        wait, pause = self.cfg.get("confirmSeconds", 20), min(1, self.cfg.get("lagSeconds", 2))
+        patience, wait = (wait, wait / 2) if self.brief else (4 * wait, wait)  # brief: the others may wait for an answer to something real
+        moment, begin, rounds = wait / 4, time.monotonic(), 0
+        lines, made, signed, errors = [Part(u, price) for u in self.nodes.urls], {}, {}, []  # made: tx -> number
         while True:
-            last, self.divided = time.monotonic() >= end, False  # only what they say now counts
-            for h in reversed(hashes):
-                def look(url, h=h):
-                    rc = self.nodes.ask(url, "eth_getTransactionReceipt", h)
-                    if isinstance(rc, dict) and rc.get("status"):
-                        had[h, url] = (small(rc["status"]) == 1, small(rc.get("blockNumber") or "0x0")), time.monotonic()
-                        return had[h, url][0]
-                    return self.nodes.newest(url)[0] if last else None  # noqa: B023
-                yes, without = {}, 0
-                for url, (says, e) in zip(self.nodes.urls, self.nodes.each(look, grace=1.0 if last else 0.3)):
-                    says_late, at = had.get((h, url), (None, 0))
-                    if e is not None and time.monotonic() - at < 3:
-                        says = says_late
-                    if isinstance(says, tuple):
-                        yes[says] = yes.get(says, 0) + 1
-                    elif says is not None:
-                        without = max(without, says)
-                for (ok, block), votes in yes.items():
-                    if votes >= self.nodes.enough:
-                        self.divided = False
-                        return h, ok, block, True
-                if len(yes) > 1:
-                    self.divided = True  # one node says that it worked, another one that it failed
-                elif yes:
-                    (ok, block), = yes
-                    if last and without < block:
-                        return h, ok, block, False
-                    self.maybe = h, ok, block
-            if last:
-                return None
-            time.sleep(self.cfg.get("receiptPollSeconds", 0.5))
+            self.beat = time.monotonic()
+            self.ask_about(lines, made, 0.3 if rounds else 1.0)
+            votes = [(ok, block, h) for line in lines for h, (ok, block) in line.mined.items()]
+            sure = [x for x in votes if votes.count(x) >= self.nodes.enough]
+            if sure:
+                used = max(made[h] for _, _, h in sure)
+                sender.nonce, sender.since = used + 1, time.monotonic()
+                sender.waiting = {k: p for k, p in sender.waiting.items() if k[1] > used}
+                return self.outcome(*max(sure))
+            now = time.monotonic()
+            done, working = [x for x in lines if x.done], [x for x in lines if not x.done and not x.spent and (x.held or x.said not in (None, "busy"))]
+            if now - begin >= patience or (done and (now - begin >= wait or (not working and now - begin >= moment))) or (
+                    not done and not working and rounds > 2):
+                break
+            trusted = sender.nonce if now - sender.since <= self.cfg.get("nonceTrustSeconds", 60) and now - begin < moment else 0
+            named, due = sorted(x.count for x in lines if x.count is not None), {}
+            for line in lines:
+                if not line.done and not line.spent and named:
+                    self.next_step(line, lines, max(named[(len(named) - 1) // 2] if line.count is None else line.count, trusted), (now, moment, rounds), (
+                        lowest, cap), sender)
+                    line.held = any(x is not line and x.at and not x.done and x.nonce < line.nonce and now - x.at < moment for x in lines)
+                    if not line.spent and line.said != "taken" and not line.held:  # (a lower number may be the right one: that one first)
+                        if (line.nonce, line.price) not in signed:
+                            signed[line.nonce, line.price] = signed_transaction(self.key, self.cfg["chainId"], line.nonce, line.price, gas, self.vault, data)
+                        due[line.url] = signed[line.nonce, line.price]
+            if due:
+                only = [k for k, line in enumerate(lines) if line.url in due]
+                made.update({due[lines[k].url][1]: lines[k].nonce for k in only})
+
+                def put(url):  # a refusal is an answer, too: nobody waits long for the others then
+                    try:
+                        return self.nodes.ask(url, "eth_sendRawTransaction", due[url][0]), None
+                    except Exception as e:  # noqa: BLE001
+                        return None, e
+                for line, (answer, late) in zip([lines[k] for k in only], self.nodes.each(put, 1.0, only)):
+                    answer, e = answer or (None, late)
+                    line.said = self.word_for(answer, e, due[line.url][1])
+                    if line.said == "taken":
+                        line.at = time.monotonic()
+                        sender.waiting[line.url, line.nonce] = line.price
+                    elif e is not None:
+                        errors.append(self.nodes.why(e)[:80])
+            rounds += 1
+            time.sleep(self.cfg.get("receiptPollSeconds", 0.5) if any(x.said == "taken" for x in lines) else pause)
+        while len(sender.waiting) > 200:
+            del sender.waiting[next(iter(sender.waiting))]
+        if done:  # on one node's word: where they contradict each other, that is all that can be said
+            self.sure = False
+            if len({x.done[0] for x in done}) > 1:
+                self.paid_for_nothing = True
+                raise NotSent("unmined", f"the nodes contradict each other about {done[0].done[2]}")
+            return self.outcome(*done[0].done)
+        sender.nonce = 0
+        if any(x.at for x in lines):
+            raise NotSent("unmined", f"not mined (last tx {list(made)[-1]})")
+        self.next_check = 0.0  # look at the balance soon, and say so if it is too low
+        raise NotSent("unsent", "insufficient funds" if any(x.poor for x in lines) else "; ".join(sorted(set(errors)))[:240] or "no node took it")
+
+    def outcome(self, ok, block, tx):
+        if ok:
+            return tx, block
+        self.paid_for_nothing = True
+        raise NotSent("reverted", f"{tx} was mined and failed")
+
+    def ask_about(self, lines, made, grace):
+        """Every node: its next transaction number for this key, and which of these transactions it has in a block. An answer that comes
+        after the grace counts in the next round; without one a node is taken at its last word."""
+        hashes, asked, of = list(made), time.monotonic(), {line.url: line for line in lines}
+
+        def look(url):
+            count = found = trouble = None
+            try:
+                count = small(self.nodes.ask(url, "eth_getTransactionCount", self.guardian, "latest"))
+            except Exception as e:  # noqa: BLE001 - it may still answer the other question
+                trouble = e
+            try:
+                found = {h: (small(rc["status"]) == 1, small(rc.get("blockNumber") or "0x0")) for h, rc in zip(hashes, self.nodes.ask_many(
+                    url, [("eth_getTransactionReceipt", (h,)) for h in hashes])) if isinstance(rc, dict) and rc.get("status")} if hashes else {}
+            except Exception as e:  # noqa: BLE001
+                trouble = e
+            if count is None and not found:
+                raise trouble
+            line = of[url]
+            if asked >= line.heard:  # a later question may have been answered first
+                line.heard, line.count = asked, line.count if count is None else count
+                line.mined = line.mined if found is None else found
+        self.nodes.each(look, grace)
+        for line in lines:
+            line.done = max(((ok, block, h) for h, (ok, block) in line.mined.items()), default=None)
+
+    @staticmethod
+    def word_for(answer, e, tx):
+        """What a node says to a transaction, in one word."""
+        text = str(e).lower() if e is not None else ""
+        said = lambda *words: any(w in text for w in words)  # noqa: E731
+        if (e is None and str(answer).lower() == tx) or said("already known", "already exists", "known transaction", "already imported"):
+            return "taken"
+        if said("nonce too low", "nonce is too low", "old nonce"):
+            return "used"
+        if said("underpriced", "fee too low", "price too low", "below", "less than block base fee"):
+            return "cheap"
+        return "poor" if said("insufficient funds") else "busy"
+
+    def next_step(self, line, lines, number, times, prices, sender):
+        """What this node gets next, going by what it has said itself: another number, another price, or the same once more."""
+        (now, moment, rounds), (lowest, cap) = times, prices
+        if line.said == "used":
+            number = max(number, line.nonce + 1)
+        gap = line.said == "taken" and line.nonce > number and now - line.at > moment  # taken for later: it waits for a number that nobody uses
+        if line.nonce is None or number > line.nonce or gap:
+            if line.at and not gap:  # used: probably by ours, and the receipt comes in a moment
+                line.past = line.past or now
+                if now - line.past < min(2, moment):
+                    return
+            line.numbers += 1
+            line.spent = line.numbers > 3  # whoever names one number after the other only wants transactions
+            line.nonce, line.said, line.at, line.past = number, None, None, None
+            line.price = min(max(line.price, sender.waiting.get((line.url, number), 0) * 3 // 2), cap)  # an earlier one still waits there: outbid it
+            return
+        line.past = None
+        if line.said == "cheap":
+            others = [x for x in lines if x is not line]
+            if any(x.at and not x.done and now - x.at < moment for x in others) or (rounds < 3 and any(x.said in (None, "busy") for x in others)):
+                return  # another one has it, or had no time to say anything: this one voice does not raise the price yet
+            line.too_low, line.price = line.price, max(line.price * 3, 10 ** 8)
+        elif line.said == "poor":
+            line.poor += 1
+            line.too_high, line.price = line.price, min(lowest, line.price // 3)  # perhaps the balance is enough for a cheaper one
+        elif line.said == "taken" and now - line.at > moment and line.raises < 4:
+            line.raises, line.price, line.said = line.raises + 1, line.price * 2, None
+        else:
+            return
+        if line.too_high and not line.too_low < line.price < line.too_high:
+            line.price = (line.too_low + line.too_high) // 2
+        line.spent = line.poor > 3 or line.price * 10 <= line.too_low * 11 or (line.too_low >= cap)
+        line.price = max(1, min(line.price, cap))
+
+    def is_mined(self, tx):
+        """Do enough nodes say that it is in a block and has succeeded?"""
+        votes = self.nodes.everywhere("eth_getTransactionReceipt", tx, parse=lambda rc: isinstance(rc, dict) and small(rc.get("status") or "0x0") == 1)
+        return sum(bool(v) for v, e in votes if e is None) >= self.nodes.enough
 
     def act(self, actions):
         for a in actions:
@@ -2106,13 +2120,12 @@ class Watchtower:
             paused, once = self.is_paused(), self.state["panicOnce"]
             self.state["panicCheck"] = now + 30 if paused is None else None
             if once:  # the vault may have been paused before: only the transaction itself can tell
-                seen = self.wait_mined([once[0]], 1)
-                if seen and seen[1] and seen[3]:
+                if self.is_mined(once[0]):
                     self.state["panicOnce"] = once = None
             if paused is False:
                 self.alert("critical", Msg("panic_lost"))
                 self.panic(Msg("reason_retry"))
-            elif once and paused:
+            elif once:
                 self.alert("critical", Msg("panic_once"))
                 self.state["panicOnce"] = None if once[1] >= 3 else once
                 if once[1] < 3:
@@ -2365,8 +2378,10 @@ class Watchtower:
         """A change that nobody approved has been executed. It cannot be cancelled any more; the panic stops what comes next. Once for
         each: a node that comes back after days reports it again."""
         key = event_key(lg)
-        if key in self.state["answered"]:
-            return
+        op_id, block = event_id(lg), small(lg["blockNumber"])
+        if key in self.state["answered"] or (abs(block - self.state["used"].get(op_id, -10 ** 9)) <= self.overlap and op_id not in self.state["open"]
+                                             and self.state["seen"].get(op_id) != "unexpected"):
+            return  # the last: a reorganisation has put another transaction with the same execution in its place
         self.state["answered"] = self.state["answered"][-999:] + [key]
         self.alert("critical", Msg("unapproved_executed", id=event_id(lg)))
         if small(lg["blockNumber"]) >= self.latest - self.overlap or not self.is_paused():  # else somebody has reacted
@@ -2839,7 +2854,7 @@ class Watchtower:
                 if kind == "RecoverySet":
                     self.recovery = None
                 if kind == "OperationExecuted" and self.expected.pop(op_id, None):
-                    self.approval_used(op_id, event_key(lg))
+                    self.approval_used(op_id, event_key(lg), small(lg["blockNumber"]))
                 if op_id in self.state["open"] and any(getattr(a[2], "key", "") == "own_removal" for a in acts if a[0] == "alert"):
                     # its own removal: watched, not cancelled. `guess`: nobody but the call itself says so yet
                     self.state["open"][op_id].update(own=True, told=True, guess=bool(x.get("guess") or not x.get("asked")))
@@ -2870,14 +2885,17 @@ class Watchtower:
         if hidden:
             self.alert_seldom("more events", 60, "critical", Msg("more_events", n=hidden))
 
-    def approval_used(self, op_id, key):
+    def approval_used(self, op_id, key, block):
         """An approval is for one time. Data and salt are public: whoever holds the admin key can schedule exactly the same again in
         the very next transaction, and that may be known here before the execution is. So everything that has been taken for
-        the approved one and is more than one scheduling is looked at now: the vault says whether it is waiting."""
-        self.state["used"] = self.state["used"][-999:] + [op_id]
+        the approved one and is more than one scheduling, or not older than the execution, is looked at now: the vault says whether it
+        is waiting."""
+        self.state["used"][op_id] = block
+        for k in list(self.state["used"])[:-1000]:
+            del self.state["used"][k]
         self.state["answered"] = self.state["answered"][-999:] + [key]  # a node that comes back after days reports it again
         known = self.state["approved"].pop(op_id, {})
-        if len(known) > 1:
+        if len(known) > 1 or any(small(x["blockNumber"]) >= block for x in known.values()):
             again, lg = max(known.items(), key=lambda x: small(x[1]["blockNumber"]))
             self.note_change(lg, [], again, True)
             self.state["open"][op_id]["fresh"] = False  # it may also be one that the owner had cancelled: no alarm before the vault has it
@@ -2898,7 +2916,7 @@ class Watchtower:
         s, now = self.state, time.time()
         sure = self.nodes.agreed >= self.nodes.enough
         floor, at = s["floor"], s["floorAt"]
-        wrong = floor is not None and sure and (floor > latest + 5000 or (at is not None and latest - floor > 5000 + 20 * max(0, now - at)))
+        wrong = floor is not None and sure and ((floor > latest + 5000 and (at is not None or not self.nodes.all_stale)) or (at is not None and latest - floor > 5000 + 20 * max(0, now - at)))
         if floor is None or wrong:
             if wrong:
                 s.update(lastBlock=None, read={}, gaps={})
@@ -2922,7 +2940,7 @@ class Watchtower:
         except Exception as e:  # noqa: BLE001 - raised below: what is known already must still be answered
             trouble = e
         if trouble is None:
-            if self.nodes.agreed >= min(2, len(self.nodes.urls)):  # one node that names a low number would shut out the honest ones for good
+            if self.nodes.agreed >= min(2, len(self.nodes.urls)) and not self.nodes.all_stale:  # one node that names a low number would shut out the honest ones for good
                 self.state["headAt"] = [latest, time.time()]
             if self.nodes.all_stale:
                 self.alert_seldom("stale", 1800, "critical", Msg("chain_stale", age=self.nodes.all_stale))

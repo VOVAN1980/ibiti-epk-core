@@ -2080,6 +2080,7 @@ class RoundTheClock(unittest.TestCase):
                 op = wt.operation_id(STOLEN_DATA, STOLEN_SALT)
                 t = self.tower(chain, f"twice{hidden}", expected=[{"id": op, "label": "once"}])
                 for k in range(2):
+                    chain.block += 1_000  # a second execution needs a whole timelock
                     chain.schedule(STOLEN_DATA, salt=STOLEN_SALT)
                     if k and hidden:
                         chain.events.pop()
@@ -2092,6 +2093,36 @@ class RoundTheClock(unittest.TestCase):
                     chain.balance = 10 ** 18
                     self.later(t)
                     self.assertEqual(panics(chain), k)
+
+    def test_the_first_scheduling_was_never_seen(self):
+        """It was before the first start; of the second one, in the same moment as the execution, the slower nodes tell later."""
+        chain = FakeChain()
+        op = chain.schedule(STOLEN_DATA, salt=STOLEN_SALT)
+        chain.block += 50_000
+        t = self.tower(chain, expected=[{"id": op, "label": "once"}], besideSeconds=0.05, startBlock=chain.block - 10)
+        self.polls(t, chain, 2)
+        self.assertEqual(t.state["approved"], {})
+        for k in (1, 2):
+            self.liar(chain, k, eth_getLogs=lambda p: time.sleep(0.2))
+        chain.end(op, "OperationExecuted")
+        chain.schedule(STOLEN_DATA, salt=STOLEN_SALT)
+        self.polls(t, chain, 6, pause=0.05)
+        self.assertEqual((chain.waiting(), panics(chain)), ([], 0))
+
+    def test_a_reorganisation_with_another_execution(self):
+        """The owner and a bot have both sent it; the block with the first one is replaced by a block with the other one."""
+        chain = FakeChain()
+        op = wt.operation_id(STOLEN_DATA, STOLEN_SALT)
+        t = self.tower(chain, expected=[{"id": op, "label": "once"}])
+        chain.schedule(STOLEN_DATA, salt=STOLEN_SALT)
+        self.polls(t, chain)
+        chain.end(op, "OperationExecuted")
+        self.polls(t, chain)
+        first = chain.events.pop()
+        chain.events.append(dict(first, transactionHash="0x" + "ab" * 32))
+        self.polls(t, chain, 2)
+        self.later(t)
+        self.assertEqual((panics(chain), cancels(chain)), (0, 0))
 
     def test_an_approved_change_is_never_held_against_the_owner(self):
         """Days later a node comes back, or the program is started again, and the same execution is reported once more."""
@@ -2155,6 +2186,30 @@ class RoundTheClock(unittest.TestCase):
                 chain.schedule()
                 self.polls(t, chain)
                 self.assertEqual((chain.waiting(), panics(chain)), ([], 0))
+
+    def test_other_low_numbers_every_time_and_a_moment_of_limits(self):
+        """One node names another wrong number for every try and says that it was mined; the only honest one is busy at the first send."""
+        for number in (lambda n: n % 40, lambda n: 10 ** 6 + n):
+            wt.SENDERS.clear()
+            chain, n = FakeChain(), [0, 0]
+            t = self.tower(chain, f"numbers{number(0)}", confirmSeconds=1)
+            chain.nonces["next"] = 40
+
+            def named(p, number=number):
+                n[0] += 1
+                return hex(number(n[0]))
+
+            def busy(p):
+                n[1] += 1
+                return OSError("node error: too many requests") if n[1] < 4 else None
+            chain.broken[chain.urls[1]] = OSError("connection refused")
+            self.liar(chain, 0, eth_sendRawTransaction=busy)
+            self.liar(chain, 2, eth_getTransactionCount=named, eth_getTransactionReceipt=lambda p: {"status": "0x1", "blockNumber": hex(chain.block + 1), "logs": []},
+                      eth_sendRawTransaction=lambda p: "0x" + wt.keccak(bytes.fromhex(p[0][2:])).hex())
+            chain.schedule()
+            self.polls(t, chain)
+            self.later(t, steps=4)
+            self.assertEqual(chain.waiting(), [])
 
     def test_a_used_number_and_a_lie_about_the_price(self):
         """The other way round: the number is really used, and the lying node says "underpriced" for ever."""
@@ -2906,7 +2961,7 @@ class RoundTheClock(unittest.TestCase):
             chain = FakeChain(nodes=["https://a.test", "https://b.test"])
             chain.min_price = 10 ** 9
             wt.SENDERS.clear()
-            t = self.tower(chain, f"g{lie}")
+            t = self.tower(chain, f"g{lie}", confirmSeconds=0.3)
             chain.broken[chain.urls[1]] = lambda m, p, v=lie: hex(v) if m == "eth_gasPrice" else None
             self.assertLessEqual(t.gas_price()[0], 100 * 10 ** 9)  # the cap
             chain.schedule()
@@ -2915,7 +2970,7 @@ class RoundTheClock(unittest.TestCase):
         chain = FakeChain(nodes=["https://a.test"])
         chain.min_price = 10 ** 9
         wt.SENDERS.clear()
-        t = self.tower(chain, "alone")
+        t = self.tower(chain, "alone", confirmSeconds=0.3)
         chain.broken[chain.urls[0]] = lambda m, p: "0x1" if m == "eth_gasPrice" else None  # raised until it is taken
         chain.schedule()
         t.poll()
@@ -3086,17 +3141,19 @@ class RoundTheClock(unittest.TestCase):
         t = self.tower(chain)
         chain.mining = False
         chain.schedule()
-        real = t.wait_mined
+        real = t.ask_about
 
-        def power_cut(*a):
-            raise SystemExit
-        t.wait_mined = power_cut
+        def power_cut(lines, made, grace):
+            if made:
+                raise SystemExit
+            real(lines, made, grace)
+        t.ask_about = power_cut
         with self.assertRaises(SystemExit):
             t.poll()
-        t.wait_mined = real
+        t.ask_about = real
         wt.SENDERS.clear()
         again = self.tower(chain, start=False)
-        again.wait_mined = lambda h, s: (chain.mine_waiting(), type(again).wait_mined(again, h, s))[1]
+        again.ask_about = lambda *a: (chain.mine_waiting(), type(again).ask_about(again, *a))[1]
         again.poll()
         self.assertEqual((chain.waiting(), panics(chain)), ([], 0))
 
