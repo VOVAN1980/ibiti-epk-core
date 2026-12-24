@@ -601,6 +601,11 @@ contract EPKVaultEvacuationTest is Test {
         bytes memory redirect = abi.encodeCall(IEPKVaultEmergency.setColdWallet, (attacker));
         address[3] memory who = [admin, recoveryKey, watchtower];
         for (uint256 i = 0; i < 3; i++) {
+            // setUp funds the first run. Give each later caller a non-empty vault too.
+            if (i != 0) {
+                token.mint(address(vault), 1_000e18);
+                vm.deal(address(vault), 10 ether);
+            }
             vm.startPrank(admin); // a stolen admin key
             vault.pause();
             vault.schedule(redirect, bytes32(i));
@@ -609,6 +614,11 @@ contract EPKVaultEvacuationTest is Test {
             vm.prank(who[i]);
             IEPKVaultEmergency(address(vault)).evacuate(_all());
             assertEq(vault.epoch(), epoch + 1);
+            assertEq(token.balanceOf(cold), (i + 1) * 1_000e18);
+            assertEq(cold.balance, (i + 1) * 10 ether);
+            assertEq(token.balanceOf(address(vault)), 0);
+            assertEq(address(vault).balance, 0);
+            assertEq(untracked.balanceOf(address(vault)), 500e18);
             vm.warp(_now() + 3 * DELAY);
             vm.prank(admin);
             vm.expectRevert(EPKVault.StaleOperation.selector);

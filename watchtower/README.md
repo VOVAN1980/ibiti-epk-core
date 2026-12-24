@@ -113,6 +113,17 @@ nodes and the default settings). If a node takes only 100 blocks per event reque
 blocks about 8,900 and 3,800. Free addresses with a small hourly limit are not enough for that; raise `pollSeconds` or use an
 API key.
 
+**For a commercial service.** Free public nodes alone are for the test networks. A Watchtower that guards customers' vaults
+needs:
+
+- **Professional nodes** with guaranteed availability and request limits well above the numbers in "Requests", for all vaults
+  added up. Which providers and how many is decided before the commercial start. What the program needs: a fact takes two
+  nodes that agree, so the failure of any one of them must still leave two that work.
+- **An alert channel somebody reads at any hour**, and `WATCHTOWER_PING_URL` at an outside monitor. The Watchtower tells you
+  when a node has given no usable answer for ten minutes, when no other node can confirm the recent events, and when no node
+  can be read at all; the outside monitor tells you when the Watchtower itself is gone.
+- **A test with these very nodes before the start**, under the real load, also with one of them switched off.
+
 **Gas.** Keep some native coin on the guardian key; below `minGasBalance` (0.005) you get an alert. A cancel costs about
 35,000 gas, a panic about 39,000.
 

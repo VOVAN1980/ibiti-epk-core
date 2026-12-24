@@ -193,9 +193,15 @@ At that point all 32 were listed in [`slither-baseline.json`](slither-baseline.j
 
 ## 2h. After our own audit (2026-12-23)
 
-The first run on the fixed contracts gave four new results. Three were fixed in the code: `CompositeGuard._validate` calls
-through `Address.functionStaticCall`, `EPKRegistry._list` was split (`_requireFreeVersion`), and the comparison with the 7-day
-window in `revokeRelease` is marked inline like its neighbours. The second look at the fixes made the module use two slots it
+The first run on the fixed contracts gave four new results. One was fixed in the code: `EPKRegistry._list` was split
+(`_requireFreeVersion`). Two are suppressed inline:
+
+| Detector | Where | Handling |
+|---|---|---|
+| `unused-return` | `CompositeGuard._validate` | Suppressed: the call goes through `Address.functionStaticCall`, which reverts when the validator reverts or has no code; `validate` returns nothing, so there is nothing to read |
+| `timestamp` | `EPKRegistry.revokeRelease` | Suppressed: was the 7-day window over? A few seconds of validator skew are irrelevant, as for its neighbours |
+
+The second look at the fixes made the module use two slots it
 only mirrored before (`operations` and `exemptOperation`, no longer "unused"), and one of the two `incorrect-equality` results of §2e
 is gone since the evacuation reads a token's answer like a payment does. Two results stay:
 

@@ -13,6 +13,7 @@ import sys
 import threading
 import time as real
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -67,7 +68,8 @@ class World:
         self.state, self.until = dict.fromkeys(self.good), dict.fromkeys(self.good, 0)
         self.lie, self.lie_until, self.inventions = "honest", 0, []
         chain.broken = {**{u: self.ordinary(u) for u in self.good}, self.bad: self.liar}
-        self.born, self.wrong, self.odd, self.kills, self.own_said = {}, [], [], 0, -1000
+        self.born, self.wrong, self.kills, self.own_said = {}, [], 0, -1000
+        self.node_errors = 0
         self.starve, self.soon, self.down = starve, [], 0  # soon: [when, data, salt, a panic does not end it]
         chain.min_price, chain.nonces["next"] = 5 * 10 ** 7, 7
         self.fixed = {}
@@ -179,7 +181,13 @@ class World:
 
         def node(url, m, *p, **_):
             with self.lock:
-                return self.chain(url, m, *p)
+                try:
+                    return self.chain(url, m, *p)
+                except (OSError, ValueError, wt.NodeRefused) as exc:
+                    # Only the fake transport can mark a simulated network failure.
+                    # An OSError from saving state must still fail the test.
+                    exc.simulated_rpc = True
+                    raise
         node.many = lambda url, calls: [node(url, m, *p) for m, p in calls]
         t.nodes.raw, t.nodes.clock, t.alert = node, self.clock.time, self.heard
         return t
@@ -243,18 +251,59 @@ class World:
                 self.kills += 1
                 wt.SENDERS.clear()
                 t = self.start()
-            except wt.NodeRefused:  # no node could be read, and the last one said "reverted"
-                pass
-            except (KeyError, TypeError, AttributeError, IndexError, RuntimeError) as e:
-                self.odd.append((int(self.clock.t), repr(e)[:100]))
-            except Exception:  # noqa: BLE001 - no node could be read: that is allowed
-                pass
-            self.clock.kill = 0
-            again = [wt.operation_id(T.STOLEN_DATA, salt) for salt, _, _ in self.plans] if self.starve else []  # known: seen when the other node is back
-            late = [op for op in self.chain.waiting() if self.clock.t - self.born[op] > (2_400 if op in again else 600) and (  # its own removal it can only talk about
-                self.chain.ops[op]["shielded"] != int(T.GUARDIAN, 16) or self.clock.t - self.own_said > 900)]
-            self.wrong += [("still waiting after ten minutes", int(self.clock.t), op) for op in late if op not in [w[2] for w in self.wrong]]
+            except (OSError, ValueError, wt.NodeRefused) as exc:
+                if not getattr(exc, "simulated_rpc", False):
+                    raise
+                self.node_errors += 1
+            finally:
+                self.clock.kill = 0
+            self.check_deadlines()
             self.clock.sleep(3)
+        self.check_deadlines()
+
+    def check_deadlines(self):
+        # A repeat has the same ten-minute deadline as any other pending change.
+        now = self.clock.t
+        for op in self.chain.waiting():
+            if now - self.born[op] <= 600 or any(w[2] == op for w in self.wrong):
+                continue
+            if self.chain.ops[op]["shielded"] == int(T.GUARDIAN, 16):
+                # This guardian can only alert about its own removal.
+                if self.own_said >= self.born[op] and now - self.own_said <= 600:
+                    continue
+                problem = "no recent removal alert"
+            else:
+                problem = "still waiting after ten minutes"
+            self.wrong.append((problem, int(now), op))
+
+
+class SimulationChecks(unittest.TestCase):
+    """Keep the deadline and error handling of the test runner independently verifiable."""
+
+    def test_deadline_is_ten_minutes_including_repeats(self):
+        for mode in (None, "limit", "down"):
+            with self.subTest(mode=mode):
+                w = World(self, 0, 40, False, 0, False, starve=mode, owner=True)
+                op = wt.operation_id(T.STOLEN_DATA, w.plans[0][0])
+                w.chain.waiting = lambda: [op]
+                w.chain.ops[op] = {"shielded": 0}
+                w.born[op] = 100
+                w.clock.t = 700
+                w.check_deadlines()
+                self.assertEqual(w.wrong, [])
+                w.clock.t = 701
+                w.check_deadlines()
+                self.assertEqual(w.wrong, [("still waiting after ten minutes", 701, op)])
+
+    def test_unexpected_poll_errors_are_visible(self):
+        for error in (ValueError("test value"), OSError("test disk"), AssertionError("test check")):
+            with self.subTest(error=type(error).__name__):
+                w = World(self, 0, 1, False, 0, False)
+                with mock.patch.object(w, "start") as start:
+                    start.return_value.poll.side_effect = error
+                    with self.assertRaises(type(error)) as caught:
+                        w.run()
+                    self.assertIs(caught.exception, error)
 
 
 class Chance(unittest.TestCase):
@@ -270,7 +319,8 @@ class Chance(unittest.TestCase):
             wt.time = real
             case.doCleanups()
         told = f"seed {seed}: {len(w.born)} changes, {T.cancels(w.chain)} cancels, {T.panics(w.chain)} panics, killed {w.kills} times"
-        self.assertEqual((w.wrong, w.odd), ([], []), told)
+        told += f", simulated RPC errors: {w.node_errors}"
+        self.assertEqual(w.wrong, [], told)
         if thief is not True:
             self.assertEqual(T.panics(w.chain), 0, told)
         if not thief:
@@ -281,9 +331,15 @@ class Chance(unittest.TestCase):
         self.world(154, 60)
 
     def test_both_honest_nodes_fail_together_now_and_then(self):
+        self.world(12, 40, together=True)
+
+    def test_seed_102(self):
         self.world(102, 40, together=True, starve="limit")  # this hour, and the next two marked ones, were lost before R7-63 to R7-70
 
     def test_killed_at_any_moment(self):
+        self.world(43, 40, kill=0.08, together=True)
+
+    def test_seed_106(self):
         self.world(106, 40, kill=0.08, starve="down", owner=True)  # lost before
 
     def test_a_liar_but_no_thief(self):
@@ -293,6 +349,9 @@ class Chance(unittest.TestCase):
         self.world(7, 40, starve="limit")
 
     def test_approved_changes_and_a_thief_who_repeats_them(self):
+        self.world(5, 60, owner=True)
+
+    def test_seed_100(self):
         self.world(100, 40, starve="limit", owner=True)  # lost before
 
     def test_a_stolen_recovery_key(self):

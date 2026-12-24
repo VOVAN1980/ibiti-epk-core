@@ -13,11 +13,10 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import epk_watchtower as wt  # noqa: E402
-
-os.fsync = lambda fd: None  # thousands of small state files: waiting for the disk each time would only take time
 
 VAULT = "0xb2166241d29c50f4678aebb5061504ee562fa340"
 RELEASE = "0x6f3AFE980F6f0510581d85907e9a276D5996961b"
@@ -555,20 +554,52 @@ def panics(chain):
     return chain.sent.count(wt.selector("panic()"))
 
 
+class StateWrites(unittest.TestCase):
+    def test_sync_and_reopen(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "state.json")
+            # Spy only on the module under test. Both writes use the real disk.
+            with mock.patch.object(wt, "os", wraps=os) as storage:
+                for block in (12, 13):
+                    storage.fsync.reset_mock()
+                    wt.save_json(path, {"lastBlock": block})
+                    storage.fsync.assert_called_once()
+                    with open(path, encoding="utf-8") as saved:
+                        self.assertEqual(json.load(saved), {"lastBlock": block})
+
+    def test_sync_error_preserves_previous_file(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "state.json")
+            wt.save_json(path, {"lastBlock": 12})
+            with mock.patch.object(wt, "os", wraps=os) as storage:
+                storage.fsync.side_effect = OSError("test sync failure")
+                with self.assertRaisesRegex(OSError, "test sync failure"):
+                    wt.save_json(path, {"lastBlock": 13})
+            with open(path, encoding="utf-8") as saved:
+                self.assertEqual(json.load(saved), {"lastBlock": 12})
+            self.assertEqual(os.listdir(folder), ["state.json"])
+
+
 class RoundTheClock(unittest.TestCase):
     """What a 24/7 service meets: broken, lagging and lying nodes, two Watchtowers, floods, restarts, an empty wallet."""
 
     def setUp(self):
-        self.tmp = tempfile.mkdtemp()
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.tmp = folder.name
         self.key_file = os.path.join(self.tmp, "test.env")
         with open(self.key_file, "w") as f:
             f.write(f"TEST_GUARDIAN_KEY={KEY:#066x}\n")
         wt.SENDERS.clear()
 
-    def tower(self, chain, name="state", start=True, dry=False, **extra):
+    def tower(self, chain, name="state", start=True, dry=False, *, default_timing=False, **extra):
         cfg = dict({"rpcs": chain.urls, "chainId": 97, "vault": VAULT, "guardianKeyEnv": "TEST_GUARDIAN_KEY", "envFile": self.key_file,
-                    "stateFile": os.path.join(self.tmp, name + ".json"), "receiptPollSeconds": 0.01, "confirmSeconds": 0.03,
-                    "lagSeconds": 0.001, "alerts": {"logFile": os.path.join(self.tmp, "alerts.log")}}, **extra)
+                    "stateFile": os.path.join(self.tmp, name + ".json"),
+                    "alerts": {"logFile": os.path.join(self.tmp, "alerts.log")}}, **extra)
+        if not default_timing:
+            cfg.setdefault("receiptPollSeconds", 0.01)
+            cfg.setdefault("confirmSeconds", 0.03)
+            cfg.setdefault("lagSeconds", 0.001)
         t = wt.Watchtower(cfg, dry_run=dry)
         t.nodes.raw, t.nodes.clock = chain, lambda: chain.now + 1
         t.said = []
@@ -768,6 +799,12 @@ class RoundTheClock(unittest.TestCase):
             self.assertEqual((chain.waiting(), panics(chain)), ([], 0), f"{nodes} nodes")
 
     def test_two_nodes_one_frozen_after_a_restart(self):
+        self.check_restart(default_timing=False)
+
+    def test_restart_default_timing(self):
+        self.check_restart(default_timing=True)
+
+    def check_restart(self, *, default_timing):
         chain = FakeChain(nodes=["https://a.test", "https://b.test"])
         chain.nonces["next"] = 5
         frozen = chain.block
@@ -780,11 +817,11 @@ class RoundTheClock(unittest.TestCase):
         chain.schedule(blocks=50)
         chain.behind[chain.urls[1]] = chain.block - frozen
         chain.broken[chain.urls[1]] = stands_still
-        t = self.tower(chain, confirmSeconds=0.3)
+        t = self.tower(chain, default_timing=default_timing)
         chain.block += 100  # a minute or so later the frozen node is clearly behind and no longer asked
         chain.behind[chain.urls[1]] += 100
         t.nodes.next_compare = 0
-        self.later(t, steps=5)  # on a busy computer the first try may run out of time; then it is sent again after about a minute
+        self.later(t)
         self.assertEqual((chain.waiting(), panics(chain)), ([], 0))
 
     def test_two_nodes_that_disagree_do_not_stop_the_retries(self):
@@ -829,13 +866,14 @@ class RoundTheClock(unittest.TestCase):
         self.assertLess(time.time() - begin, 5)
         self.assertEqual((chain.waiting(), panics(chain)), ([], 0))
         gate.set()
-        for _ in range(200):  # and what the slow nodes had to say still arrives
+        for _ in range(100):  # and what the slow nodes had to say still arrives
             t.poll()
             if not t.state["lookBack"] and all(t.fine(r) for r in t.readers):
                 break
             time.sleep(0.02)
         self.assertIsNone(t.state["lookBack"])
         self.assertTrue(all(t.fine(r) for r in t.readers))
+        self.assertGreater(t.next_recheck, time.time())
 
     # ---- 2026-12-23: one node lies, or one stolen key makes a lot of noise
     def invented(self, chain, seed, n=40):
@@ -849,12 +887,15 @@ class RoundTheClock(unittest.TestCase):
             with self.subTest(liar):
                 wt.SENDERS.clear()
                 chain, reads = FakeChain(), [0]
+                delivered = set()
                 t = self.tower(chain, name=f"liar{liar}", respondSeconds=2, confirmBudgetSeconds=0.5)
 
                 def lie(m, p):
                     if m == "eth_getLogs":
                         reads[0] += 1
-                        return chain.asked(self.invented(chain, reads[0]) + chain.events, p)
+                        events = chain.asked(self.invented(chain, reads[0]) + chain.events, p)
+                        delivered.update(e["transactionHash"] for e in events)
+                        return events
                     if m == "eth_getTransactionReceipt" and p[0] not in chain.receipts:
                         time.sleep(0.6)  # and it takes its time over them
                         return {"status": "0x1", "blockNumber": hex(chain.block), "logs": []}
@@ -864,6 +905,7 @@ class RoundTheClock(unittest.TestCase):
                     t.next_recheck = 0
                     t.poll()
                 self.assertGreater(reads[0], 2)
+                self.assertGreater(len(delivered), 20)
                 op, begin = chain.schedule(), time.time()
                 t.poll()
                 self.assertNotIn(op, chain.waiting())
@@ -888,13 +930,48 @@ class RoundTheClock(unittest.TestCase):
         chain.block += 3
         t.next_recheck = 0
         t.poll()
-        self.assertLessEqual(len(t.state["news"]), 10)  # from now on it gets little room
+        self.assertLessEqual(len(t.state["news"]), 10)  # little room, but not none: see the next test
         self.assertEqual(panics(chain), 0)
         op = chain.schedule()  # what really happens is still answered, also when that node reports it too
         chain.end(op, "OperationExecuted", tx="0x" + "ab" * 32)
         chain.receipts["0x" + "ab" * 32] = {"status": "0x1", "blockNumber": hex(chain.block), "logs": [chain.events[-1]]}
         t.poll()
         self.assertEqual(panics(chain), 1)
+
+    def test_a_node_caught_lying_gets_room_for_ten_and_not_more(self):
+        """The rule: from a node that was caught inventing events, at most ten changes and ten other events are kept that it alone
+        has reported. Not none: a node may be doubted by mistake, and then what it has seen must not wait for the others."""
+        chain, crowd = FakeChain(), [0]
+        t = self.tower(chain)
+        liar, host = chain.urls[2], wt.host_of(chain.urls[2])
+
+        def lie(m, p):
+            if m == "eth_getLogs":
+                crowd[0] += 1
+                if not t.is_doubted(host):
+                    return chain.asked(self.invented(chain, crowd[0], 6 if crowd[0] == 1 else 1) + chain.events, p)
+                changes = [dict(scheduled_log(STOLEN_DATA, "0x" + wt.word(crowd[0] * 1000 + k)), blockNumber=hex(chain.block), logIndex="0x0",
+                                transactionHash="0x" + wt.word(10 ** 9 + crowd[0] * 1000 + k)) for k in range(40)]
+                return chain.asked(self.invented(chain, crowd[0], 40) + changes + chain.events, p)
+        chain.block += 3
+        chain.broken[liar] = lie
+        t.next_recheck = 0
+        t.poll()
+        self.later(t, seconds=4, steps=8)
+        self.assertTrue(t.is_doubted(host))
+        chain.block += 3
+        crowd[0] += 1
+        t.handle(lie("eth_getLogs", [{"fromBlock": hex(chain.block), "toBlock": hex(chain.block)}]), host)
+        self.assertEqual(t.claims(host), [10, 10])
+        for _ in range(3):  # and however often it goes on with new ones
+            chain.block += 3
+            t.next_recheck = 0
+            t.poll()
+            self.assertLessEqual(max(t.claims(host)), 10)
+        real = chain.schedule()
+        t.poll()
+        self.assertNotIn(real, chain.waiting())
+        self.assertEqual(panics(chain), 0)
 
     def test_mined_only_when_a_second_node_says_so(self):
         chain, refused = FakeChain(), set()
@@ -1055,12 +1132,18 @@ class RoundTheClock(unittest.TestCase):
         self.assertEqual((chain.waiting(), len(chain.sent), panics(chain)), ([], 1, 0))
 
     def test_a_number_that_is_too_low_blocks_nothing(self):
+        self.check_low_number(default_timing=False)
+
+    def test_low_number_default_timing(self):
+        self.check_low_number(default_timing=True)
+
+    def check_low_number(self, *, default_timing):
         for nodes in (2, 3):
             with self.subTest(nodes):
                 wt.SENDERS.clear()
                 chain = FakeChain(nodes=[f"https://n{k}.test" for k in range(nodes)])
                 chain.nonces["next"] = 5
-                t = self.tower(chain, f"low{nodes}", confirmSeconds=1)
+                t = self.tower(chain, f"low{nodes}", default_timing=default_timing)
                 self.liar(chain, nodes - 1, eth_getTransactionCount=lambda p: hex(chain.nonces["next"] - 1), eth_sendRawTransaction="0x" + "00" * 32,
                           eth_getTransactionReceipt="nothing")
                 if nodes == 3:
@@ -1673,9 +1756,9 @@ class RoundTheClock(unittest.TestCase):
             chain = FakeChain()
             t = self.tower(chain, f"limit{k}")
             chain.broken.update({chain.urls[0]: e, chain.urls[1]: e})
-            t.nodes.dead_after = 1
+            t.nodes.dead_after = 0.2
             towers.append((chain, t))
-        end = time.time() + 2
+        end = time.time() + 1
         while time.time() < end:
             for chain, t in towers:
                 t.nodes.next_compare = 0
