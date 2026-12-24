@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-2.4.1_testnet-informational?style=flat-square" alt="Version">
+  <img src="https://img.shields.io/badge/version-2.4.2_testnet-informational?style=flat-square" alt="Version">
   <img src="https://img.shields.io/badge/solidity-0.8.24-363636?style=flat-square&logo=solidity" alt="Solidity">
   <img src="https://img.shields.io/badge/network-BSC_Testnet_%7C_opBNB_Testnet-F0B90B?style=flat-square&logo=bnbchain&logoColor=white" alt="Network">
   <img src="https://img.shields.io/badge/license-IBITI_EPK-orange?style=flat-square" alt="License">
@@ -26,7 +26,7 @@
 
 ---
 
-> **Status: EPK 2.4.1 — testnet release on BSC Testnet and opBNB Testnet. Not independently audited, not on any mainnet; do not use it
+> **Status: EPK 2.4.2 — testnet release on BSC Testnet and opBNB Testnet. Not independently audited, not on any mainnet; do not use it
 > with real funds.** TypeScript SDK: [`sdk/`](sdk/) ·
 > [developer guide](docs/INTEGRATION_v2.md)
 
@@ -49,10 +49,10 @@ Watchtower — can cancel. What it does not cover is listed openly [below](#limi
 
 | Component | State |
 |---|---|
-| **EPK v2** — `EPKVault` | **Live on BSC Testnet and opBNB Testnet**: release 2.4.1 since 2026-12-23. The public factories create vaults on it, existing vaults opt in ([`docs/TESTNET_RELEASE.md`](docs/TESTNET_RELEASE.md)), and the full demos run on it on both networks ([`docs/TESTNET_V2.md`](docs/TESTNET_V2.md), [`docs/TESTNET_OPBNB.md`](docs/TESTNET_OPBNB.md)). Six security reviews of our own, the last one with an outside report; **not yet independently audited, not on mainnet**. EPK License (source-available). |
+| **EPK v2** — `EPKVault` | **Live on BSC Testnet and opBNB Testnet**: release 2.4.2 since 2026-12-24. The public factories create vaults on it, existing vaults opt in ([`docs/TESTNET_RELEASE.md`](docs/TESTNET_RELEASE.md)), and the full demos run on it on both networks ([`docs/TESTNET_V2.md`](docs/TESTNET_V2.md), [`docs/TESTNET_OPBNB.md`](docs/TESTNET_OPBNB.md)). Seven security reviews of our own, one of them with an outside report, the last one a full audit before the independent one; **not yet independently audited, not on mainnet**. EPK License (source-available). |
 | **Guard modules** — DexGuard, ThreatFeed V2, CompositeGuard | Built and tested; live on separate demo vaults on BSC Testnet and opBNB Testnet ([docs/GUARDS_v2.md](docs/GUARDS_v2.md)). EPK License. |
 | **TypeScript SDK** — `@ibiti/epk-sdk` | In this repository, testnet only; on npm with the finished release ([docs/INTEGRATION_v2.md](docs/INTEGRATION_v2.md)). EPK License. |
-| **EPK Watchtower** 1.2 | Automatic guardian, working on BSC Testnet and opBNB Testnet; reads several nodes and compares them, runs under Docker or systemd ([watchtower/](watchtower/README.md)). EPK License. |
+| **EPK Watchtower** 1.3 | Automatic guardian, working on BSC Testnet and opBNB Testnet; reads several nodes and compares them, runs under Docker or systemd ([watchtower/](watchtower/README.md)). EPK License. |
 
 What comes next, and in which order, is in the [roadmap](docs/ROADMAP.md) — the single source of
 truth for this README, the website and DoraHacks.
@@ -62,8 +62,8 @@ truth for this README, the website and DoraHacks.
 ## Proven on BSC Testnet
 
 One vault at one address from start to finish
-([`0x38bcCfD7…a4e1ec`](https://testnet.bscscan.com/address/0x38bcCfD7C68feaC3440d28600A5Ec61378a4e1ec), EPKVault 2.4.1,
-created through the public factory on 2026-12-23, 5-minute timelock), every step a real transaction:
+([`0xDfa35ce3…4D711e`](https://testnet.bscscan.com/address/0xDfa35ce3B2d5C86cFD793Eb4Fd811ecaAD4D711e), EPKVault 2.4.2,
+created through the public factory on 2026-12-24, 5-minute timelock), every step a real transaction:
 
 | What happened | Result |
 |---|---|
@@ -71,23 +71,23 @@ created through the public factory on 2026-12-23, 5-minute timelock), every step
 | 5 attacks: over budget, unknown destination, forbidden call, forged signature, not the agent | ❌ all rejected on-chain |
 | A guardian calls `panic()` | everything stops in one transaction |
 | Recovery: unpause through the timelock (5 minutes later), new agent session | ✅ service restored; the old session stays dead (`PolicyInactive`) |
-| A **stolen admin key** schedules a new withdrawal address | 🛡 the Watchtower cancelled it **8 blocks (3.6 seconds) later**; executing it anyway was rejected (`UnknownOperation`) |
-| The stolen admin key tries to **redirect the owner's cold wallet** to itself | 🛡 the Watchtower cancelled it **14 blocks (6.3 seconds) later**; executing it anyway was rejected (`UnknownOperation`) |
+| A **stolen admin key** schedules a new withdrawal address | 🛡 the Watchtower cancelled it **15 blocks (6.8 seconds) later**; executing it anyway was rejected (`UnknownOperation`) |
+| The stolen admin key tries to **redirect the owner's cold wallet** to itself | 🛡 the Watchtower cancelled it **10 blocks (4.5 seconds) later**; executing it anyway was rejected (`UnknownOperation`) |
 | A guardian tries to evacuate the vault | ❌ rejected (`NotEvacuator`) — guardians stop, they never move funds |
 | **Emergency evacuation** by the owner's recovery key | ✅ all 9,940 eUSD moved to the cold wallet registered at setup, and the vault paused — in one transaction |
 
 **9 of 9** attack transactions rejected · **0 eUSD** left the vault during the attacks; the only way out in an
 emergency was the owner's own cold wallet.
-Opt-in upgrades are shown live, the urgent way: release 2.4.1 is a security patch, the registry owner alone could not
+Opt-in upgrades are shown live, the urgent way: release 2.4.2 is a security patch, the registry owner alone could not
 make it usable at once, the security council's second key flagged it, and on both networks a vault then took it through
 the SDK, after its own 5-minute timelock, at the same address with the same funds (on a mainnet: at least 1 hour) —
 [`docs/TESTNET_RELEASE.md`](docs/TESTNET_RELEASE.md).
 
-**The same on opBNB Testnet** (BNB Chain's layer 2, 2026-12-23): the same code and the same demo on a vault from opBNB's
+**The same on opBNB Testnet** (BNB Chain's layer 2, 2026-12-24): the same code and the same demo on a vault from opBNB's
 public factory
-([`0x8E75C650…07867C`](https://testnet.opbnbscan.com/address/0x8E75C650DD793567F5B6d02332c207216107867C)) — 9 of 9 attacks
-rejected, 0 eUSD moved by them; the Watchtower cancelled the stolen key's change 24 blocks (6 seconds) later
-and the cold-wallet redirect 23 blocks (5.8 seconds) later; the evacuation moved all 9,940 eUSD to the cold
+([`0x12d1b094…aC640D`](https://testnet.opbnbscan.com/address/0x12d1b094F99Aa3F9f8215FEAF1489D96FCaC640D)) — 9 of 9 attacks
+rejected, 0 eUSD moved by them; the Watchtower cancelled the stolen key's change 34 blocks (8.5 seconds) later
+and the cold-wallet redirect 33 blocks (8.3 seconds) later; the evacuation moved all 9,940 eUSD to the cold
 wallet — [`docs/TESTNET_OPBNB.md`](docs/TESTNET_OPBNB.md). The guard demo ran there too: on the real
 PancakeSwap V2 router of opBNB, 12 of 12 attacks rejected, 0 tUSD moved by them; opBNB has no Chainlink feeds and its
 official oracle (Binance Oracle) stopped updating on 2026-10-22, and a guard reading that frozen feed refused to
@@ -171,7 +171,7 @@ justified in [docs/SLITHER_TRIAGE.md](docs/SLITHER_TRIAGE.md).
 - [Upgrade architecture](docs/EPK_V2_UPGRADE_ARCHITECTURE.md)
 - [Internal security review](docs/SECURITY_REVIEW_v2.md) · [Slither triage](docs/SLITHER_TRIAGE.md) · [Fast track for urgent fixes](docs/FAST_TRACK_v2.md)
 - [Developer guide — integrate EPK v2 with the TypeScript SDK](docs/INTEGRATION_v2.md)
-- [BSC Testnet demo and evidence](docs/TESTNET_V2.md) · [guard demo](docs/TESTNET_GUARDS.md) · [release 2.4.1](docs/TESTNET_RELEASE.md)
+- [BSC Testnet demo and evidence](docs/TESTNET_V2.md) · [guard demo](docs/TESTNET_GUARDS.md) · [release 2.4.2](docs/TESTNET_RELEASE.md)
 - [opBNB Testnet demo and evidence](docs/TESTNET_OPBNB.md) · [guard demo on opBNB](docs/TESTNET_OPBNB_GUARDS.md)
 - [Guard modules](docs/GUARDS_v2.md)
 - [Roadmap](docs/ROADMAP.md)

@@ -1,9 +1,9 @@
 # EPK guards — protected swaps for trading bots and AI agents
 
-Status (2026-12-23): **built and tested** (preview), and **running on BSC Testnet on a separate demo vault on
-release 2.4.1**: allowed trades and 11 attacks through the real PancakeSwap V2 router with real Chainlink
+Status (2026-12-24): **built and tested** (preview), and **running on BSC Testnet on a separate demo vault on
+release 2.4.2**: allowed trades and 11 attacks through the real PancakeSwap V2 router with real Chainlink
 feeds, every claim re-checkable — [`TESTNET_GUARDS.md`](TESTNET_GUARDS.md), live check in the
-browser: `docs/proof/guards.html`. The same demo on **opBNB Testnet** (2026-12-23), on the real PancakeSwap V2
+browser: `docs/proof/guards.html`. The same demo on **opBNB Testnet** (2026-12-24), on the real PancakeSwap V2
 router of opBNB with a fixed BNB test price (opBNB has no Chainlink feeds) and a guard that refuses the frozen
 official opBNB oracle: [`TESTNET_OPBNB_GUARDS.md`](TESTNET_OPBNB_GUARDS.md), `docs/proof/guards.html?net=opbnb`.
 Not audited, not on mainnet. The main EPK v2 demo

@@ -1,0 +1,36 @@
+== opbnb, 2026-12-24T22:18:18Z, RPC https://opbnb-testnet-rpc.bnbchain.org
+-- release 0x76F4A114c50092e1022473eF6c6da15c8c6723B1
+OK   vaultVersion() = 20402
+OK   code hash = 0x227f36d8af6f9b6b3b258d23e9f6337ccbcbeb43fe5b040fafb013b89850ee3e
+-- registry for new vaults 0x2Bab9ed8E900CCF320D64F0123d2C8aE7c90Cbbd
+OK   owner() = 0xA2BD166173925E5b8E640f091b0f3bEcBbBE15f8, not the council
+OK   council() = 0x714889FEae680E012302679130AE880B010b9560
+OK   approvalDelay() in seconds = 300
+OK   isApproved(release) = true
+OK   versionOf(release) = 20402
+OK   fastTrack(address,address) from the owner reverts = NotCouncil()
+OK   fastTrack(address,address) from a stranger reverts = NotCouncil()
+OK   fastTrack(address,address) from the council (already usable: nothing to rush) reverts = NotPending(address)
+OK   transferOwnership(council) from the owner reverts = CouncilIsOwner(address)
+-- public factory 0xE2B458e55C9A580466bb3A283bc9b7942F9b3eCF
+OK   implementation() = 0x76F4A114c50092e1022473eF6c6da15c8c6723B1
+OK   registry() = 0x2Bab9ed8E900CCF320D64F0123d2C8aE7c90Cbbd
+-- a registry of vaults created before 0x3Bb2d763d6171b355F8110b7ad695773d9d1de92: here the council fast-tracked this release
+OK   council() = 0x714889FEae680E012302679130AE880B010b9560
+OK   isApproved(release) = true
+OK   versionOf(release) = 20402
+OK   isUrgent(release) = true
+-- a registry of vaults created before 0x4e7A2d483FBd1f831344ef8472DE0eD680E004E5: here the council fast-tracked this release
+OK   council() = 0x714889FEae680E012302679130AE880B010b9560
+OK   isApproved(release) = true
+OK   versionOf(release) = 20402
+OK   isUrgent(release) = true
+-- the registry of the oldest vaults 0x81Ac99466291D2324bf459c7345F5506D9b90158: the normal path
+OK   isApproved(release) = true
+OK   versionOf(release) = 20402
+OK   council() (a registry from before the fast track has none) = none
+-- upgrade-demo vault 0x3995FdBDA2E0c8ef3A2872c65Eb94e968c726F37
+OK   vaultVersion() = 20402
+OK   implementation slot = 0x76f4a114c50092e1022473ef6c6da15c8c6723b1
+OK   test tokens in the vault, as before the upgrade = 10000000000000000000
+RESULT: everything is as recorded

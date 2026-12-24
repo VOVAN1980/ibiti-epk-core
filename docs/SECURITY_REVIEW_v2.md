@@ -318,16 +318,16 @@ Results on 2026-12-24 (release 2.4.2, the code recorded in `deployments/release-
 
 ## 5. Coverage
 
-`FOUNDRY_PROFILE=coverage forge coverage --ir-minimum --match-path "test/v2/*" --no-match-test test_vaultKeepsAtLeast100BytesUnderEIP170 --report summary`, on 2026-12-23 (release 2.4.1; the size guard is left out: the coverage profile builds without the optimizer, so the vault is far over the EIP-170 limit there by design):
+`FOUNDRY_PROFILE=coverage forge coverage --ir-minimum --match-path "test/v2/*" --no-match-path "*fork*" --no-match-contract DeployMainnetTest --no-match-test test_vaultKeepsAtLeast100BytesUnderEIP170 --report summary`, on 2026-12-24 (release 2.4.2; the size guard and the mainnet script's tests are left out: the coverage profile builds other bytecode, without the optimizer, so the vault is far over the EIP-170 limit there and is not the recorded code, by design):
 
 | File | Lines | Statements | Branches | Functions |
 |---|---|---|---|---|
-| `contracts/v2/EPKVault.sol` (with the emergency module) | 95.64% (571/597) | 93.76% (781/833) | 82.10% (133/162) | 100% (105/105) |
-| `contracts/v2/EPKRegistry.sol` | 100% (69/69) | 97.78% (88/90) | 90.00% (18/20) | 100% (12/12) |
+| `contracts/v2/EPKVault.sol` (with the emergency module) | 96.08% (589/613) | 94.19% (811/861) | 82.35% (140/170) | 100% (108/108) |
+| `contracts/v2/EPKRegistry.sol` | 97.30% (72/74) | 96.19% (101/105) | 84.00% (21/25) | 100% (13/13) |
 | `contracts/v2/EPKVaultFactory.sol` | 100% (17/17) | 95.00% (19/20) | 50.00% (1/2) | 100% (5/5) |
 | `contracts/v2/EPKChains.sol` | 100% (5/5) | 100% (7/7) | — (0/0) | 100% (1/1) |
-| `contracts/v2/guards/DexGuard.sol` | 97.17% (206/212) | 96.92% (315/325) | 85.07% (57/67) | 100% (28/28) |
-| `contracts/v2/guards/ThreatFeedGuard.sol` | 97.26% (71/73) | 89.22% (91/102) | 45.00% (9/20) | 87.50% (14/16) |
+| `contracts/v2/guards/DexGuard.sol` | 97.33% (219/225) | 96.83% (336/347) | 84.93% (62/73) | 100% (30/30) |
+| `contracts/v2/guards/ThreatFeedGuard.sol` | 97.33% (73/75) | 89.72% (96/107) | 50.00% (11/22) | 87.50% (14/16) |
 | `contracts/v2/guards/CompositeGuard.sol` | 93.75% (30/32) | 95.56% (43/45) | 87.50% (7/8) | 100% (8/8) |
 
 With via-IR + `--ir-minimum`, Foundry's source maps under-report some branches ; the uncovered remainder is mostly defensive `revert` paths (e.g. zero-address and malformed-calldata checks).

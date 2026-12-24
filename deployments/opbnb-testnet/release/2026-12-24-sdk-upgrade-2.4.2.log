@@ -1,0 +1,16 @@
+22:11:35 UTC  vault 0x3995FdBDA2E0c8ef3A2872c65Eb94e968c726F37 runs 20401; release window 300 s
+22:11:35 UTC  status: not-scheduled
+22:11:39 UTC  scheduled: tx 0x166b6e4a52e84b835b5df399368a12979227833e46a8f653a9897210c011fba6, operation 0x7784190f45cf00a2223543f189776b6617988611d8b3459a12d26d615d7df664
+22:11:40 UTC  waiting… executable at 22:16:40 UTC
+22:11:42 UTC  [watch] scheduled upgradeToAndCall — "UPGRADE the vault's code" — ready at 22:16:40 UTC
+22:12:13 UTC  waiting… executable at 22:16:40 UTC
+22:12:45 UTC  waiting… executable at 22:16:40 UTC
+22:13:19 UTC  waiting… executable at 22:16:40 UTC
+22:13:53 UTC  waiting… executable at 22:16:40 UTC
+22:14:26 UTC  waiting… executable at 22:16:40 UTC
+22:15:01 UTC  waiting… executable at 22:16:40 UTC
+22:15:35 UTC  waiting… executable at 22:16:40 UTC
+22:16:10 UTC  waiting… executable at 22:16:40 UTC
+22:16:45 UTC  executed: tx 0xd80b304ae79a7218130fdee1b4077bf969161b70a070ce452bbdf7618f84e7f9
+22:16:45 UTC  vault 0x3995FdBDA2E0c8ef3A2872c65Eb94e968c726F37 now runs 20402
+22:16:46 UTC  [watch] Upgraded -> 0x76F4A114c50092e1022473eF6c6da15c8c6723B1

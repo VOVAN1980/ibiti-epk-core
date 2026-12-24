@@ -177,30 +177,30 @@ over the raw body and rejects a mismatch or an old timestamp.
 
 ## Live demo on BSC Testnet — "the admin key was stolen"
 
-1. The Watchtower watches the demo vault `0x38bcCfD7…a4e1ec` (EPKVault 2.4.1, 5-minute timelock; run of 2026-12-23) with the
+1. The Watchtower watches the demo vault `0xDfa35ce3…4D711e` (EPKVault 2.4.2, 5-minute timelock; run of 2026-12-24) with the
    guardian2 key; `config.bsc-testnet.json` pre-approves nothing, so every scheduled change is treated as
    unexpected.
 2. An attacker who holds the **real admin key** schedules `addDestination(0xBAD1)` — the one change
    that would let money leave the vault for their own address
-   ([0x68de7de5…](https://testnet.bscscan.com/tx/0x68de7de5123cfcfd379b99cadcf8c380944c3058bc61307a915e37b327dd3c72), block 150078900).
-3. The Watchtower cancels it **8 blocks (3.6 seconds) later**
-   ([0x2abd0397…](https://testnet.bscscan.com/tx/0x2abd0397fce7016f767a2dc3808b04f913b896acd12e750056b27f41d4d14272), block 150078908).
+   ([0xba87a851…](https://testnet.bscscan.com/tx/0xba87a85178be1b17f8c0b0c3a9dd6c3d998a2a3c2b61fdab6342f07301a9e6eb), block 150423364).
+3. The Watchtower cancels it **15 blocks (6.8 seconds) later**
+   ([0xc4a41536…](https://testnet.bscscan.com/tx/0xc4a41536fef4534f769061efedd591cce8464b2a009ed81194b99acd3d318529), block 150423379).
 4. The attacker tries to execute the change anyway and is rejected with `UnknownOperation()` — the
    change no longer exists (proven by the execution trace of that transaction;
-   [0x43ccf3f8…](https://testnet.bscscan.com/tx/0x43ccf3f8a8136eed5287b8b01ea820d52425a1bbea549b9e0ac85ea35e544978)).
+   [0x0c18caba…](https://testnet.bscscan.com/tx/0x0c18cabaee3147b639d35110ba341e69062d3527545f71e4c4c3aa08031e3c7d)).
    `0xBAD1` never became an allowed destination; the vault balance stayed 9,940 eUSD.
 5. The attacker then tries the emergency route: `setColdWallet(0xBAD2)`, so that an evacuation would pay
-   them ([0x4bbad7e5…](https://testnet.bscscan.com/tx/0x4bbad7e5a9608a2c7ac0c571f2287911b887d832c6671aa672046137246eea1c)). The Watchtower raises the **COLD WALLET CHANGE** alarm and
-   cancels it **14 blocks (6.3 seconds) later** ([0xb414de7d…](https://testnet.bscscan.com/tx/0xb414de7da763ea5e24ee6ea219b02769fecbea03bb03c69e21d7fe955d173457)); executing it anyway
+   them ([0xd89c1045…](https://testnet.bscscan.com/tx/0xd89c10452877c5b95c323e7d85d0920dbd8f774f80fbf7907b156a6b40cc1933)). The Watchtower raises the **COLD WALLET CHANGE** alarm and
+   cancels it **10 blocks (4.5 seconds) later** ([0x7220e49d…](https://testnet.bscscan.com/tx/0x7220e49df9b9df1e0001c746fbe28bbcb6ab4eb42ef3f46609b0255fc47b4fb6)); executing it anyway
    fails with `UnknownOperation()`. The owner's recovery key then evacuates all 9,940 eUSD to the cold wallet
-   registered at setup ([0x3b0f1e6c…](https://testnet.bscscan.com/tx/0x3b0f1e6c1a3cd31d6125971a6cc668a8314e59b9f61252ef42f96027e732df46)), and the Watchtower reports the vault paused.
+   registered at setup ([0xf3ef850c…](https://testnet.bscscan.com/tx/0xf3ef850c343d672ba6bba9e553c71be43e479e8f59391218b427518bd1e67850)), and the Watchtower reports the vault paused.
 
-The Watchtower's own log of that run: `deployments/bsc-testnet/watchtower/2026-12-23-alerts.log`.
+The Watchtower's own log of that run: `deployments/bsc-testnet/watchtower/2026-12-24-alerts.log`.
 All of it is re-checked by `scripts/v2/verify_evidence.py` (steps W1–W3 and E1–E5, [`docs/TESTNET_V2.md`](../docs/TESTNET_V2.md)).
 
-The same demo ran on **opBNB Testnet** on 2026-12-23 (`config.opbnb-testnet.json`, polling every 2 seconds): the
-stolen key's change was cancelled 24 blocks (6 seconds) after it was mined, the cold-wallet redirect 23 blocks
-(5.8 seconds) later; opBNB makes a block every 0.25 seconds. Log: `deployments/opbnb-testnet/watchtower/2026-12-23-alerts.log`,
+The same demo ran on **opBNB Testnet** on 2026-12-24 (`config.opbnb-testnet.json`, polling every 2 seconds): the
+stolen key's change was cancelled 34 blocks (8.5 seconds) after it was mined, the cold-wallet redirect 33 blocks
+(8.3 seconds) later; opBNB makes a block every 0.25 seconds. Log: `deployments/opbnb-testnet/watchtower/2026-12-24-alerts.log`,
 evidence: [`docs/TESTNET_OPBNB.md`](../docs/TESTNET_OPBNB.md).
 
 Rehearsed on a local fork as well: the attack above, an approved upgrade (left alone), and a burst of

@@ -1,6 +1,6 @@
 # Fast track for urgent security fixes (roadmap 6b)
 
-Status: **built, tested and used on BSC Testnet and opBNB Testnet: on 2026-12-23 release 2.4.1, a security patch, went through the whole urgent cycle on both networks — the registry owner alone was refused, the security council flagged it, and a vault took it through its own timelock ([`TESTNET_RELEASE.md`](TESTNET_RELEASE.md)); not audited, not on any mainnet.**
+Status: **built, tested and used on BSC Testnet and opBNB Testnet: on 2026-12-24 release 2.4.2, a security patch, went through the whole urgent cycle on both networks — the registry owner alone was refused, the security council flagged it, and a vault took it through its own timelock ([`TESTNET_RELEASE.md`](TESTNET_RELEASE.md)); not audited, not on any mainnet.**
 
 ## The problem
 

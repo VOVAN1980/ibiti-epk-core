@@ -3,7 +3,7 @@
 For teams that run trading bots, AI agents or payment automation and want their funds in a vault where a
 hacked server, a stolen bot key or a misbehaving agent cannot take more than your limits, nor pay addresses you
 did not approve. Everything below runs on **BSC Testnet** and **opBNB
-Testnet** with `@ibiti/epk-sdk/v2` (`sdk/` in this repository); what needs release 2.4.2 says so (not on the test networks yet). EPK is **not audited and not on mainnet**;
+Testnet** with `@ibiti/epk-sdk/v2` (`sdk/` in this repository); what needs release 2.4.2 says so. EPK is **not audited and not on mainnet**;
 the SDK and the contracts are under the IBITI Labs EPK License: free to read, test on test networks and help
 develop; hackathons, grants, real assets and commercial use need written permission (see [`LICENSING.md`](../LICENSING.md)).
 
@@ -24,7 +24,7 @@ type-checks a TypeScript file against it and reads BSC Testnet through it.
 
 **Fastest start:** `sdk/examples/v2-quickstart.ts` creates your own vault from zero with one funded testnet
 key, configures it, lets a bot pay, and shows what a stolen bot key gets back — about 40 seconds
-([real run](../deployments/bsc-testnet/release/2026-12-23-sdk-quickstart-2.4.1.log)):
+([real run](../deployments/bsc-testnet/release/2026-12-24-sdk-quickstart-2.4.2.log)):
 
 ```bash
 cd sdk && npm ci
@@ -237,7 +237,7 @@ Watchtower is running or whether two addresses belong to one person.
 - `EPKUpgrader` — opt into a newer release: `schedule`, `status`, `execute`. Test networks: ~5 minutes;
   mainnet: 7-day public release window with the vault's own wait running in parallel; an urgent patch the
   registry's security council flagged: only the vault's own timelock, at least 1 hour ([`FAST_TRACK_v2.md`](FAST_TRACK_v2.md))
-  (release 2.4.1 went this way on BSC Testnet and opBNB Testnet: [`TESTNET_RELEASE.md`](TESTNET_RELEASE.md)).
+  (release 2.4.2 went this way on BSC Testnet and opBNB Testnet: [`TESTNET_RELEASE.md`](TESTNET_RELEASE.md)).
 
 ## 9. Checklist before real money
 

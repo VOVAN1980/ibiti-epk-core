@@ -1,0 +1,7 @@
+OK  EPKVault release 0x76F4A114c50092e1022473eF6c6da15c8c6723B1: 24452 bytes, equals out/EPKVault.sol/EPKVault.json, apart from its immutables
+OK    its immutables are the recorded implementation and emergencyModule
+OK  its emergency module 0x592c4cD1AF935fcC8b06bF738de66322Bba1DA3f: 4247 bytes, equals out/EPKVault.sol/EPKVaultEmergency.json, apart from its immutables
+OK  registry with a security council 0x2Bab9ed8E900CCF320D64F0123d2C8aE7c90Cbbd: 3780 bytes, equals out/EPKRegistry.sol/EPKRegistry.json, apart from its immutables
+OK    its immutables are the recorded council and version
+OK  public factory 0xE2B458e55C9A580466bb3A283bc9b7942F9b3eCF: 2331 bytes, equals out/EPKVaultFactory.sol/EPKVaultFactory.json, apart from its immutables
+OK    its immutables are the recorded implementation and councilRegistry

@@ -4,7 +4,7 @@ import type { Address } from "viem";
  * Public EPK deployments and well-known contracts per network.
  *
  * BSC Testnet and opBNB Testnet: an EPK factory anyone can use to create their own vault (you become its admin) — new vaults start
- * on EPKVault 2.4.1 and opt into later releases of the same registry — on the test-network rules (5-minute
+ * on EPKVault 2.4.2 and opt into later releases of the same registry — on the test-network rules (5-minute
  * release window and upgrade wait — the same code runs with production delays on mainnets). The registry has a
  * security council (`council`, a test key here) that may fast-track an urgent patch release; each vault still
  * opts in itself (docs/FAST_TRACK_v2.md). Also the PancakeSwap V2 testnet router and WBNB of both, and on BSC Testnet
@@ -15,10 +15,10 @@ export const networks = {
   bscTestnet: {
     chainId: 97,
     epk: {
-      factory: "0x251B9939A2F9A5dA21F212De54d7CF127196bFe0" as Address,
-      registry: "0x58F6DBC46F0910c756AE1876f5CeC66a06Aa1138" as Address,
-      /** EPKVault 2.4.1, the implementation new vaults run (the registry's genesis release) */
-      implementation: "0x6Fd530e72590f8860D5c66F95597E3685Ef65E65" as Address,
+      factory: "0x6058f288453136946f6e5E5071dB975804e69B1a" as Address,
+      registry: "0x8983E0644f95364b133AD56ba45e006BE54041BD" as Address,
+      /** EPKVault 2.4.2, the implementation new vaults run (the registry's genesis release) */
+      implementation: "0x17aF4EDDd01E34F8B5719b34E80cBE195e95a13a" as Address,
       /** the registry's security council (a test key on test networks) */
       council: "0x714889FEae680E012302679130AE880B010b9560" as Address,
     },
@@ -36,21 +36,21 @@ export const networks = {
       "USDT/USD": "0xEca2605f0BCF2BA5966372C99837b1F182d3D620" as Address,
       "CAKE/USD": "0x81faeDDfeBc2F8Ac524327d70Cf913001732224C" as Address,
     },
-    /** the live guard demo on EPKVault 2.4.1 (docs/TESTNET_GUARDS.md) — read-only reference */
+    /** the live guard demo on EPKVault 2.4.2 (docs/TESTNET_GUARDS.md) — read-only reference */
     demo: {
-      guardVault: "0x1BBf00c9d7BaC15D9f33eD062037Eb8fb111eBf9" as Address,
-      dexGuard: "0x9B67712dfe24C3325c2D9459eC27f6EF347F5Bc7" as Address,
-      threatFeed: "0x6866E70C1178eFb239015C1813A3034358aB12B9" as Address,
-      compositeGuard: "0xDC476856BFC361F4b9Ac29bB23e871f9EEB008fC" as Address,
+      guardVault: "0xE6466cCa2035F570F82ad8f270950ac83b0c0c3F" as Address,
+      dexGuard: "0x75d88947272Cb7801FFcD5BC8ff1b58E322A93b0" as Address,
+      threatFeed: "0x40F35DF9B6Ff7BcE360DD51B73B529340dE47a90" as Address,
+      compositeGuard: "0x58845d95C1B9226fcE2676d8d07F911266D89E1e" as Address,
     },
   },
   opbnbTestnet: {
     chainId: 5611,
     epk: {
-      factory: "0x54F86671760437E672CA555c6F429D75aBba5611" as Address,
-      registry: "0x3Bb2d763d6171b355F8110b7ad695773d9d1de92" as Address,
-      /** EPKVault 2.4.1, the implementation new vaults run (the registry's genesis release) */
-      implementation: "0x8b83BABACdC7E477F40Bd11c92CcBb8b692D4566" as Address,
+      factory: "0xE2B458e55C9A580466bb3A283bc9b7942F9b3eCF" as Address,
+      registry: "0x2Bab9ed8E900CCF320D64F0123d2C8aE7c90Cbbd" as Address,
+      /** EPKVault 2.4.2, the implementation new vaults run (the registry's genesis release) */
+      implementation: "0x76F4A114c50092e1022473eF6c6da15c8c6723B1" as Address,
       /** the registry's security council (a test key on test networks) */
       council: "0x714889FEae680E012302679130AE880B010b9560" as Address,
     },

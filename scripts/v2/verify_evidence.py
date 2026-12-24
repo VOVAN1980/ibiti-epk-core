@@ -67,11 +67,11 @@ NETWORKS = {
         ],
         "trace": "https://data-seed-prebsc-1-s1.binance.org:8545",  # traces recent transactions only
     },
-    "opbnb-testnet": {  # tested 2026-11-14
+    "opbnb-testnet": {  # old state tested again 2026-12-24: every node keeps about 30 seconds
         "name": "opBNB Testnet", "chainId": 5611, "explorer": "testnet.opbnbscan.com", "doc": "docs/TESTNET_OPBNB.md",
         "nodes": [
             "https://opbnb-testnet-rpc.bnbchain.org",  # BNB Chain's own node: transactions and logs, recent state only
-            "https://5611.rpc.thirdweb.com",           # keeps old state (archive); logs only over 1,000 blocks at a time
+            "https://5611.rpc.thirdweb.com",           # an archive until December 2026; now recent state only
             "https://opbnb-testnet.publicnode.com",    # recent state and logs
         ],
         "trace": None,  # no free opBNB node offers debug_traceTransaction: rejections are proven by REPLAY
