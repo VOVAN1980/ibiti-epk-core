@@ -9,15 +9,6 @@ import {EPKRegistry} from "../../contracts/v2/EPKRegistry.sol";
 import {EPKVaultFactory} from "../../contracts/v2/EPKVaultFactory.sol";
 import {TestToken} from "./V2Mocks.sol";
 
-/// Today's code under the next number, for as long as the source still carries 2.4.1 itself.
-contract EPKVaultAfter241 is EPKVault {
-    function vaultVersion() public pure override returns (uint64) {
-        return 20_402;
-    }
-
-    function _migrate(uint64) internal override {}
-}
-
 interface IRegistry241 {
     function fastTrack(address implementation) external;
 }
@@ -51,7 +42,7 @@ contract EPKVaultUpgrade241Test is Test {
         assertEq(old241.vaultVersion(), 20_401);
         registry = EPKRegistry(_deploy("EPKRegistry", abi.encode(ibiti, address(old241), council)));
         next = new EPKVault();
-        if (next.vaultVersion() <= 20_401) next = new EPKVaultAfter241();
+        assertEq(next.vaultVersion(), 20_402);
         token = new TestToken("TKN");
         EPKVaultFactory factory = new EPKVaultFactory(address(old241), address(registry));
         address[] memory g = new address[](2);

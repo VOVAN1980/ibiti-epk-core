@@ -9,7 +9,7 @@
 > [INTEGRATION_v2.md](https://github.com/VOVAN1980/ibiti-epk-core/blob/master/docs/INTEGRATION_v2.md) ·
 > licence: IBITI Labs EPK License — free to read, test on test networks and help develop; hackathons, grants, real assets and commercial use need written permission (see `LICENSE`).
 
-TypeScript SDK for **EPK** (IBITI Labs) built on **viem**: EPK vaults (every 2.x release up to 2.4.1), AI-agent sessions,
+TypeScript SDK for **EPK** (IBITI Labs) built on **viem**: EPK vaults (every 2.x release up to 2.4.2), AI-agent sessions,
 the timelock, the emergency functions and the guards (DexGuard, ThreatFeed V2, CompositeGuard). In development, like EPK v2 itself.
 `@ibiti/epk-sdk` and `@ibiti/epk-sdk/v2` export the same API.
 
@@ -85,7 +85,7 @@ npm run example:v2-upgrade   # opt-in upgrade on BSC Testnet driven by the SDK (
 
 | Vault release | What this SDK can do with it |
 |---|---|
-| newer than 2.4.1 | everything |
+| 2.4.2 | everything |
 | 2.4.0, 2.4.1 | everything except spenders (`addSpender`, `removeSpender`) and the instant removal of the evacuator |
 | 2.3.x | as 2.4.0; an urgent fix waits like a normal release |
 | 2.1.x, 2.2.x | as 2.3.x, without the evacuation (it came with 2.3.0) |

@@ -548,7 +548,7 @@ contract EPKVault is EPKVaultLayout, Initializable, UUPSUpgradeable, IVersionedV
 
     /// @notice Implementation version: major * 10_000 + minor * 100 + patch.
     function vaultVersion() public pure virtual override returns (uint64) {
-        return 20_401; // 2.4.1
+        return 20_402; // 2.4.2
     }
 
     receive() external payable {}
@@ -1108,12 +1108,12 @@ contract EPKVault is EPKVaultLayout, Initializable, UUPSUpgradeable, IVersionedV
     /// @dev Data migration of the release a vault upgrades to; it runs every step that `from` has not
     ///      reached yet (vaults may skip releases). None is needed: 2.1 only appended `envelopeGuard`, 2.3
     ///      `coldWallet` and `evacuator`, later ones `exemptOperation` and `spenders` (all empty by default), and 2.2 and 2.4.0 add
-    ///      no storage, so 2.0.x – 2.4.0 vaults upgrade directly. Role keys that overlapped before 2.4.1 are left as they
+    ///      no storage, so 2.0.x – 2.4.1 vaults upgrade directly. Role keys that overlapped before 2.4.1 are left as they
     ///      are: `evacuate` refuses a cold wallet that triggers itself, whatever was set earlier.
     ///      Every later release overrides this as `internal override reinitializer(n)`; one that forgets
     ///      to (a different `vaultVersion`) refuses here, so it can never be installed.
     function _migrate(uint64 /* from */ ) internal virtual {
-        if (vaultVersion() != 20_401) revert BadOperation();
+        if (vaultVersion() != 20_402) revert BadOperation();
     }
 
     /// @dev Shortest timelock a vault may use: 1 hour; 5 minutes on public test networks (EPKChains).

@@ -36,7 +36,7 @@ test("a vault's whole life through the SDK", { skip, timeout: 120_000 }, async (
   assert.equal(r.pending[0]!.ready, false);
   assert.equal(r.pendingAfter.length, 0);
 
-  assert.equal(r.upgraded.version, 20_401);
+  assert.equal(r.upgraded.version, 20_402);
   assert.equal(level(r.upgraded, "release"), "ok");
   assert.deepEqual(r.upgraded.roles, r.healthy.roles);
 

@@ -27,7 +27,7 @@ Verified locally on 2026-11-07: `0 result(s) found` for `contracts/v2/`; the ful
 (including all v2 fuzz and invariant tests) passed after the changes. Re-run on 2026-11-08 after the fifth review
 (guard fixes): 0 results.
 
-**Current state (2026-12-23, after our own audit): 31 results, all explained in §2e–§2h and listed in
+**Current state (release 2.4.2, 2026-12-24): 31 results, all explained in §2e–§2h and listed in
 [`slither-baseline.json`](slither-baseline.json).** They come from the emergency module (`EPKVaultEmergency`), which shares the
 vault's storage layout and is reached only through the vault; none needs a change in the code.
 
@@ -191,7 +191,7 @@ Local run on the final contracts: `32 result(s) found` (35 contracts, 102 detect
 
 At that point all 32 were listed in [`slither-baseline.json`](slither-baseline.json), by detector, contract and function.
 
-## 2h. After our own audit (2026-12-23)
+## 2h. After our own audit: release 2.4.2 (2026-12-23)
 
 The first run on the fixed contracts gave four new results. One was fixed in the code: `EPKRegistry._list` was split
 (`_requireFreeVersion`). Two are suppressed inline:

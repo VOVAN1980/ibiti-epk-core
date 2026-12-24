@@ -62,7 +62,7 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 
-VERSION = "epk-watchtower/1.2"
+VERSION = "epk-watchtower/1.3"
 
 # ---------------------------------------------------------------------------------------------
 # Keccak-256 in pure Python (kept in this file so the Watchtower can be copied alone to a server)

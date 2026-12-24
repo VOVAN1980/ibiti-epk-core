@@ -3,7 +3,7 @@
 For teams that run trading bots, AI agents or payment automation and want their funds in a vault where a
 hacked server, a stolen bot key or a misbehaving agent cannot take more than your limits, nor pay addresses you
 did not approve. Everything below runs on **BSC Testnet** and **opBNB
-Testnet** with `@ibiti/epk-sdk/v2` (`sdk/` in this repository); what needs a vault newer than release 2.4.1 says so. EPK is **not audited and not on mainnet**;
+Testnet** with `@ibiti/epk-sdk/v2` (`sdk/` in this repository); what needs release 2.4.2 says so (not on the test networks yet). EPK is **not audited and not on mainnet**;
 the SDK and the contracts are under the IBITI Labs EPK License: free to read, test on test networks and help
 develop; hackathons, grants, real assets and commercial use need written permission (see [`LICENSING.md`](../LICENSING.md)).
 
@@ -173,7 +173,7 @@ const plan = await planGuardedSwap({ publicClient, guard: dex, router, vault, pa
 
 **Never put a router on the list of destinations.** Anything that lies in a router can be taken by anyone, so a key that may
 only pay could send tokens there for a thief to collect. `addSpender` lets the router take tokens through an approval, or
-native coin with a call, and never a plain transfer. It needs a vault newer than release 2.4.1: up to that release there is one list, a
+native coin with a call, and never a plain transfer. It needs a vault of release 2.4.2 or later: up to 2.4.1 there is one list, a
 router has to be a destination, and only the guard keeps transfers away from it. `getVaultHealth` compares the payees with the routers it knows:
 those of the presets and of the vault's DexGuards, and the ones you pass.
 
@@ -198,7 +198,7 @@ await guardian.pause();                          // no payments; everything else
 await guardian.panic();                          // pause, and end every policy, session and pending change (but see below)
 await guardian.cancel(operationId);              // veto one scheduled change
 await guardian.removeSessionManager();           // its key was stolen: no new sessions; closeEnvelope(id) ends those that are open
-await guardian.removeEvacuator();                // the evacuator's key was stolen: gone at once (vaults newer than 2.4.1)
+await guardian.removeEvacuator();                // the evacuator's key was stolen: gone at once (vaults from 2.4.2)
 
 const rescue = new EPKEmergency(vault, publicClient, recoveryWallet);
 await rescue.recoverAdmin(newAdmin, salt);       // the admin key is lost or stolen; takes 2 × the delay

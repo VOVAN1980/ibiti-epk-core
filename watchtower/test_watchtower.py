@@ -2652,7 +2652,13 @@ class RoundTheClock(unittest.TestCase):
             return OSError("node error: up to a 10 block range") if size > 10 else None
         for k in range(3):
             self.liar(chain, k, eth_getLogs=ten)
-        t.poll()
+        end = time.time() + 60  # on a busy computer the look into the past goes on beside the next polls: only what comes after it is counted
+        while time.time() < end:
+            t.poll()
+            if not t.state["lookBack"] and all(t.fine(r) for r in t.readers):
+                break
+            time.sleep(0.02)
+        self.assertIsNone(t.state["lookBack"])
         chain.block += 5
         op = chain.schedule()
         asked.clear()

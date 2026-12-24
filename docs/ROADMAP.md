@@ -21,7 +21,7 @@ EPK v2 today:
 - **Separate roles**: operator, admin, ≥ 2 guardians (can only stop), recovery key, session manager.
 - **Tighten instantly, loosen only through a timelock** that guardians can veto; `panic()` stops everything.
 - **Upgradeable without moving funds — only by the owner's decision**: registry of reviewed releases (7-day public delay), ≥ 2-day per-vault delay, guardian veto; nobody (including IBITI) can upgrade a vault for its owner. Both delays run in parallel (7 days, not 9), and public test networks use 5-minute delays with the same code. An urgent patch can skip the 7-day window with a security council's flag and then waits only the vault's own timelock, at least 1 hour on mainnet (fast track, [`FAST_TRACK_v2.md`](FAST_TRACK_v2.md)).
-- **Quality**: 252 contract tests (plus 97 Watchtower and 24 SDK tests) incl. fuzz and stateful invariants (compromised operator, compromised admin, compromised session manager), six security reviews of our own (the fifth attacked guards, Watchtower, SDK and website too; the sixth, December 2026, followed an outside report — [SECURITY_REVIEW_v2.md](SECURITY_REVIEW_v2.md)), Slither with every finding fixed or justified.
+- **Quality**: 299 contract tests (plus 216 Watchtower and 37 SDK tests) incl. fuzz and stateful invariants (compromised operator, compromised admin, compromised session manager), seven security reviews of our own (the fifth attacked guards, Watchtower, SDK and website too; the sixth, December 2026, followed an outside report; the seventh was a full audit of our own before the independent one — [SECURITY_REVIEW_v2.md](SECURITY_REVIEW_v2.md)), Slither with every finding fixed or justified.
 
 ## Next milestones
 

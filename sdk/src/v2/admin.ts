@@ -53,7 +53,7 @@ export const vaultActions = {
   /**
    * Allow a contract that takes tokens through an approval, or native value with a call, within a batch: a DEX router, a
    * lending pool. It never receives a plain transfer. Taking it off the list works at once: `EPKEmergency.removeSpender`.
-   * Vaults newer than release 2.4.1; an older one is upgraded first.
+   * Vaults from release 2.4.2; an older one is upgraded first.
    */
   addSpender: (spender: Address) => act("setSpender", [spender, true], `allow ${spender} to take tokens within a batch`),
   /** A policy for a bot / operator key. `guard`: an EPK guard (DexGuard, CompositeGuard…) or zero. Returns its id via VaultAdmin. */
@@ -92,7 +92,7 @@ export const vaultActions = {
   setColdWallet: (coldWallet: Address) => act("setColdWallet", [coldWallet], `set the cold wallet ${coldWallet}`),
   /**
    * Optional extra key that may trigger the evacuation, e.g. a monitoring service (NATIVE = none). Vault 2.3.0+. A stolen
-   * one is removed at once with `EPKEmergency.removeEvacuator` (vaults newer than release 2.4.1).
+   * one is removed at once with `EPKEmergency.removeEvacuator` (vaults from release 2.4.2).
    */
   setEvacuator: (evacuator: Address) => act("setEvacuator", [evacuator], `set the evacuator ${evacuator}`),
   /** Hand the vault to another admin key. If the admin key is lost, use `EPKEmergency.recoverAdmin` instead. */

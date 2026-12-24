@@ -118,7 +118,7 @@ contract DeployMainnet is Script {
     /// @notice Everything that must hold before a transaction is sent.
     function check(address owner, address council) public view {
         network();
-        string memory j = vm.readFile("deployments/release-2.4.1.json");
+        string memory j = vm.readFile("deployments/release-2.4.2.json");
         _same(j, "EPKVault", keccak256(type(EPKVault).creationCode));
         _same(j, "EPKRegistry", keccak256(type(EPKRegistry).creationCode));
         _same(j, "EPKVaultFactory", keccak256(type(EPKVaultFactory).creationCode));
@@ -181,7 +181,7 @@ contract DeployMainnet is Script {
         require(
             address(d.factory).codehash == address(new EPKVaultFactory(impl, address(d.registry))).codehash, "the factory is not this code"
         );
-        require(d.implementation.vaultVersion() == 20_401, "version");
+        require(d.implementation.vaultVersion() == 20_402, "version");
         require(d.registry.owner() == owner && d.registry.council() == council, "registry roles");
         require(d.registry.pendingOwner() == address(0), "pending owner");
         require(d.registry.allReleases().length == 1, "more than one release");

@@ -161,7 +161,7 @@ the log file stay in English.
 **Webhook.** Each alert is a `POST` with this JSON body:
 
 ```json
-{"source": "epk-watchtower/1.2", "time": "2026-11-11T08:00:00Z", "level": "critical",
+{"source": "epk-watchtower/1.3", "time": "2026-11-11T08:00:00Z", "level": "critical",
  "event": "unexpected_scheduled", "vault": "0x38bc…", "chainId": 97,
  "text": "UNEXPECTED change scheduled by 0x… — cancelling 0x…",
  "texts": {"en": "UNEXPECTED change scheduled by 0x… — cancelling 0x…",

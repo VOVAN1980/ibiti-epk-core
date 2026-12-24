@@ -22,7 +22,7 @@ import { hashOperation } from "./vault.js";
  * | `recoverAdmin`                                        | –     | –        | yes          | –         | –               |
  *
  * Two exceptions: a guardian or recovery key cannot cancel its own removal, and the admin cannot cancel a recovery.
- * `removeSpender` and the instant `removeEvacuator` need a vault newer than release 2.4.1.
+ * `removeSpender` and the instant `removeEvacuator` need a vault of release 2.4.2 or later.
  *
  * Every method simulates the call first, so a wrong key or a wrong state fails with the vault's own error
  * (`explainEpkError`) before any gas is spent, then waits for the receipt.
@@ -107,12 +107,12 @@ export class EPKEmergency {
     return this.send("removeDestination", [destination]);
   }
 
-  /** Stop a contract (a router) from taking tokens within batches. Vaults newer than release 2.4.1. */
+  /** Stop a contract (a router) from taking tokens within batches. Vaults from release 2.4.2. */
   removeSpender(spender: Address): Promise<Hex> {
     return this.send("setSpender", [spender, false]);
   }
 
-  /** Take the evacuator's right away: it is a hot key on a server and may be stolen. At once on vaults newer than release 2.4.1. */
+  /** Take the evacuator's right away: it is a hot key on a server and may be stolen. At once on vaults from release 2.4.2. */
   removeEvacuator(): Promise<Hex> {
     return this.send("setEvacuator", [zeroAddress]);
   }

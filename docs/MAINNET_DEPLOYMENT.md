@@ -1,7 +1,7 @@
 # Mainnet deployment
 
 **Not done yet.** EPK goes to a mainnet only after the independent audit of the exact code recorded in
-[`deployments/release-2.4.1.json`](../deployments/release-2.4.1.json). This page is the plan for that day; the
+[`deployments/release-2.4.2.json`](../deployments/release-2.4.2.json). This page is the plan for that day; the
 script has only been run on local chains and forks.
 
 ## Decided once, for good

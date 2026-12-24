@@ -295,24 +295,25 @@ forge test --match-path "test/v2/*"
 FOUNDRY_PROFILE=coverage forge coverage --ir-minimum --match-path "test/v2/*" --report summary
 ```
 
-Results on 2026-12-23 (release 2.4.1, the code recorded in `deployments/release-2.4.1.json`):
+Results on 2026-12-24 (release 2.4.2, the code recorded in `deployments/release-2.4.2.json`):
 
-- All contracts: **252 tests, all pass**; 3 of them (DexGuard on a fork) need a BSC Testnet RPC and are skipped without one.
+- All contracts: **299 tests, all pass**; 3 of them (DexGuard on a fork) need a BSC Testnet RPC and are skipped without one.
 - Vault core: 65 unit and fuzz tests (`test/v2/EPKVault.t.sol`); fuzz tests at 257 runs each, including `testFuzz_compromisedOperatorCannotDrain` (operator signer, agent and co-signer all compromised).
 - Agent sessions: 24 unit tests + 3 stateful invariants with a compromised session manager and compromised session keys (`test/v2/EPKVault.sessions.t.sol`).
-- Upgrade mechanism: 27 unit/fuzz + 2 stateful invariants + 1 cross-release upgrade test (`test/v2/EPKVault.upgrade.t.sol`), see [EPK_V2_UPGRADE_ARCHITECTURE.md §10](EPK_V2_UPGRADE_ARCHITECTURE.md#10-test-evidence). A vault on the real 2.4.0 code upgrades with every storage slot unchanged: 5 tests (`test/v2/EPKVault.upgrade240.t.sol`).
-- Emergency evacuation: 25 tests — attacks E1–E11, separate keys both ways and the size guard (`test/v2/EPKVault.evacuation.t.sol`).
-- Fast track for urgent patches, and the council never the owner: 22 tests (`test/v2/EPKRegistry.fastTrack.t.sol`).
+- Upgrade mechanism: 27 unit/fuzz + 2 stateful invariants + 1 cross-release upgrade test (`test/v2/EPKVault.upgrade.t.sol`), see [EPK_V2_UPGRADE_ARCHITECTURE.md §10](EPK_V2_UPGRADE_ARCHITECTURE.md#10-test-evidence). A vault on the real 2.4.0 code upgrades with every storage slot unchanged: 5 tests (`test/v2/EPKVault.upgrade240.t.sol`), and so does one on the real 2.4.1 code: 3 tests (`test/v2/EPKVault.upgrade241.t.sol`).
+- Emergency evacuation: 39 tests — attacks E1–E11, separate keys both ways, stolen recovery and evacuator keys, and the size guard (`test/v2/EPKVault.evacuation.t.sol`).
+- Fast track for urgent patches, and the council never the owner: 30 tests (`test/v2/EPKRegistry.fastTrack.t.sol`).
+- Spenders (contracts that may take tokens but never receive them): 5 tests (`test/v2/EPKVault.spender.t.sol`).
 - Reentrancy and native transfers: 5 tests (`test/v2/EPKVault.reentrancy.t.sol`); test vs production clocks: 7 tests (`test/v2/EPKChains.t.sol`).
-- Mainnet deployment script: 4 tests (`test/v2/DeployMainnet.t.sol`).
-- Around the contracts: 96 Watchtower tests, one of them two real processes against a vault on a local chain; 24 SDK tests, one of them the whole life of a vault.
-- Guard modules: DexGuard 11 unit + 22 with a vault + 7 from the fifth review + 3 stateful invariants (+3 fork tests, skipped without an RPC); ThreatFeedGuard and CompositeGuard 12.
+- Mainnet deployment script: 11 tests (`test/v2/DeployMainnet.t.sol`).
+- Around the contracts: 216 Watchtower tests, one of them two real processes against a vault on a local chain and 10 of them hours of chance in virtual time; 37 SDK tests, one of them the whole life of a vault.
+- Guard modules: DexGuard 11 unit + 22 with a vault + 8 from the fifth review + 5 on round trips + 3 stateful invariants (+3 fork tests, skipped without an RPC); ThreatFeedGuard and CompositeGuard 16.
 - v2 stateful invariants of the vault: 4 passing, 64 runs × depth 60 (3 840 attacker actions each), with a check that the attacker achieved successful executions in every run:
   - `invariant_outflowNeverExceedsTheLimit`
   - `invariant_noAllowanceSurvives`
   - `invariant_attackerGetsNothing`
   - `invariant_onlyAllowlistedDestinationsReceive`
-- Static analysis: Slither 0.11.6 reports 32 results on `contracts/v2/`: 30 in the emergency module and the storage layout it shares with the vault, 2 in the vault's role setters. Each is explained in [SLITHER_TRIAGE.md §2e–§2g](SLITHER_TRIAGE.md), and CI fails on any other. Reentrancy and native-transfer proofs are in `test/v2/EPKVault.reentrancy.t.sol`.
+- Static analysis: Slither 0.11.6 reports 31 results on `contracts/v2/`: 29 in the emergency module and the storage layout it shares with the vault, 2 in the vault's role setters. Each is explained in [SLITHER_TRIAGE.md §2e–§2h](SLITHER_TRIAGE.md), and CI fails on any other. Reentrancy and native-transfer proofs are in `test/v2/EPKVault.reentrancy.t.sol`.
 - Coverage (v2 tests, `--ir-minimum`): see section 5.
 
 ## 5. Coverage
@@ -333,7 +334,7 @@ With via-IR + `--ir-minimum`, Foundry's source maps under-report some branches ;
 
 ## 6. Before mainnet
 
-1. Independent audit by a professional firm. Scope: the contracts of release 2.4.1, exactly the code recorded in [`deployments/release-2.4.1.json`](../deployments/release-2.4.1.json) — the vault with its emergency module, the registry with the fast track, the factory with its proxy, `EPKChains`, and the guard modules. The Watchtower, the SDK and the scripts are not in this scope, so an audit report never covers them.
+1. Independent audit by a professional firm. Scope: the contracts of release 2.4.2, exactly the code recorded in [`deployments/release-2.4.2.json`](../deployments/release-2.4.2.json) — the vault with its emergency module, the registry with the fast track, the factory with its proxy, `EPKChains`, and the guard modules. The Watchtower, the SDK and the scripts are not in this scope, so an audit report never covers them.
 2. Public testnet deployment (since 2026-11-07) and a bug bounty (not started).
 3. The Watchtower as a guardian: at least two, always on, on separate hosts ([watchtower/README.md](../watchtower/README.md)).
 3a. The registry owner and the security council as two separate multisigs, and the deployment itself: [`MAINNET_DEPLOYMENT.md`](MAINNET_DEPLOYMENT.md).

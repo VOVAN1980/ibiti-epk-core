@@ -157,8 +157,8 @@ Requirements: [Foundry](https://book.getfoundry.sh/) and Python 3.
 
 ```bash
 forge build
-forge test                                               # 252 contract tests (3 of them fork a live network and need an RPC)
-python -m unittest discover -s watchtower -p "test_*.py" # 97 Watchtower tests, no public network
+forge test                                               # 299 contract tests (3 of them fork a live network and need an RPC)
+python -m unittest discover -s watchtower -p "test_*.py" # 216 Watchtower tests, no public network
 ```
 
 Every pull request and every push to `master` runs the tests in [CI](.github/workflows/ci.yml) and

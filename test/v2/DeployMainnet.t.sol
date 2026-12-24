@@ -76,7 +76,7 @@ contract DeployMainnetTest is Test {
         d.factory.createVault(guardians, 1 hours - 1, makeAddr("recovery"), bytes32("a"));
         EPKVault v = EPKVault(payable(d.factory.createVault(guardians, 1 days, makeAddr("recovery"), bytes32("a"))));
         v.finalizeSetup();
-        assertEq(v.vaultVersion(), 20_401);
+        assertEq(v.vaultVersion(), 20_402);
         assertEq(v.registry(), address(d.registry));
     }
 

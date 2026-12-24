@@ -179,7 +179,7 @@ contract EPKVaultUpgrade240Test is Test {
         _upgrade(vault);
 
         assertEq(_impl(vault), address(current));
-        assertEq(vault.vaultVersion(), 20_401);
+        assertEq(vault.vaultVersion(), 20_402);
         assertEq(token.balanceOf(address(vault)), 985e18);
         assertEq(address(vault).balance, 5 ether);
         assertEq(_settings(), settings, "a setting changed");
@@ -278,6 +278,6 @@ contract EPKVaultUpgrade240Test is Test {
         vm.warp(_now() + 1);
         vm.prank(admin);
         vault.executeScheduled(op, bytes32("fast"));
-        assertEq(vault.vaultVersion(), 20_401);
+        assertEq(vault.vaultVersion(), 20_402);
     }
 }

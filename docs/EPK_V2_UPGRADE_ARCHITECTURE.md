@@ -145,7 +145,7 @@ Things that are **impossible**: calling `upgradeToAndCall` directly (any caller)
 6. Tests: full suite + an upgrade test from **every** previous release (including skipping releases) + invariants after upgrade.
 7. Independent audit → `proposeRelease` → 7 days → announce.
 8. Static analysis: Slither must report no unexplained findings ([SLITHER_TRIAGE.md](SLITHER_TRIAGE.md)).
-9. Bytecode budget: `EPKVault` 2.4.1 is 24,421 B of the 24,576 B limit (it is compiled with optimizer_runs = 1 for size, for the Shanghai EVM). Its emergency evacuation lives in a separate module, `EPKVaultEmergency` (3,758 B), deployed by the implementation's constructor and reached through the vault's fallback; a size test fails the build with less than 100 B of headroom. New features should go into validators/modules or external libraries; a release that does not fit must split logic before it can ship.
+9. Bytecode budget: `EPKVault` 2.4.2 is 24,452 B of the 24,576 B limit (it is compiled with optimizer_runs = 1 for size, for the Shanghai EVM). Its emergency evacuation lives in a separate module, `EPKVaultEmergency` (4,247 B), deployed by the implementation's constructor and reached through the vault's fallback; a size test fails the build with less than 100 B of headroom. New features should go into validators/modules or external libraries; a release that does not fit must split logic before it can ship.
 
 ## 10. Test evidence
 
@@ -165,7 +165,8 @@ Things that are **impossible**: calling `upgradeToAndCall` directly (any caller)
 
 **From 2.4.1:**
 
-- `test/v2/EPKVault.upgrade240.t.sol` upgrades a vault that runs the **real 2.4.0 code** (the creation code deployed on both test networks, `test/v2/fixtures/`) under the real 2.4.0 registry: configured, used, with an open session and half-spent limits. Every storage slot and setting is unchanged afterwards (2.4.1 only appends one, `exemptOperation`), and the vault works by the same rules;
+- `test/v2/EPKVault.upgrade240.t.sol` upgrades a vault that runs the **real 2.4.0 code** (the creation code deployed on both test networks, `test/v2/fixtures/`) under the real 2.4.0 registry: configured, used, with an open session and half-spent limits. Every storage slot and setting is unchanged afterwards (2.4.1 only appends `exemptOperation`, 2.4.2 only `spenders`), and the vault works by the same rules;
+- `test/v2/EPKVault.upgrade241.t.sol` does the same with the **real 2.4.1 code** and registry, the normal and the urgent way;
 - `scripts/v2/check_storage_layout.py` compares the storage of the current build with a snapshot of every earlier release, struct fields included, and with the emergency module that shares it. CI runs it on every change.
 
 ## 11. Not done yet

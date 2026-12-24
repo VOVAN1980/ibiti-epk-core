@@ -6,10 +6,10 @@ import {EPKVault} from "../../contracts/v2/EPKVault.sol";
 import {EPKVaultFactory} from "../../contracts/v2/EPKVaultFactory.sol";
 import {EPKRegistry} from "../../contracts/v2/EPKRegistry.sol";
 
-/// A patch release of 2.4.1 (2.4.2): no new storage, nothing to migrate.
-contract EPKVault242 is EPKVault {
+/// A patch release of 2.4.2 (2.4.3): no new storage, nothing to migrate.
+contract EPKVault243 is EPKVault {
     function vaultVersion() public pure override returns (uint64) {
-        return 20_402;
+        return 20_403;
     }
 
     function _migrate(uint64) internal override reinitializer(2) {}
@@ -24,10 +24,10 @@ contract EPKVault250 is EPKVault {
     function _migrate(uint64) internal override reinitializer(2) {}
 }
 
-/// A second patch release of 2.4 (2.4.3).
-contract EPKVault243 is EPKVault {
+/// A second patch release of 2.4 (2.4.4).
+contract EPKVault244 is EPKVault {
     function vaultVersion() public pure override returns (uint64) {
-        return 20_403;
+        return 20_404;
     }
 
     function _migrate(uint64) internal override reinitializer(2) {}
@@ -76,7 +76,7 @@ contract EPKRegistryFastTrackTest is Test {
     uint256 constant DELAY = 1 hours; // the vault's own timelock (production minimum)
 
     EPKVault genesis;
-    EPKVault242 patch;
+    EPKVault243 patch;
     EPKVault250 minor;
     EPKRegistry registry;
     EPKVaultFactory factory;
@@ -96,7 +96,7 @@ contract EPKRegistryFastTrackTest is Test {
 
     function _deploy(address council_) internal {
         genesis = new EPKVault();
-        patch = new EPKVault242();
+        patch = new EPKVault243();
         minor = new EPKVault250();
         registry = new EPKRegistry(ibiti, address(genesis), council_);
         factory = new EPKVaultFactory(address(genesis), address(registry));
@@ -125,7 +125,7 @@ contract EPKRegistryFastTrackTest is Test {
         assertFalse(registry.isApproved(address(patch)), "still in its 7-day window");
 
         vm.expectEmit(address(registry));
-        emit EPKRegistry.ReleaseFastTracked(address(patch), 20_402);
+        emit EPKRegistry.ReleaseFastTracked(address(patch), 20_403);
         vm.prank(council);
         registry.fastTrack(address(patch), address(genesis));
 
@@ -163,7 +163,7 @@ contract EPKRegistryFastTrackTest is Test {
     function test_onlyPatchReleases() public {
         _propose(address(minor));
         vm.prank(council);
-        vm.expectRevert(abi.encodeWithSelector(EPKRegistry.NotAPatch.selector, uint64(20_401), uint64(20_500)));
+        vm.expectRevert(abi.encodeWithSelector(EPKRegistry.NotAPatch.selector, uint64(20_402), uint64(20_500)));
         registry.fastTrack(address(minor), address(genesis));
         assertFalse(registry.isApproved(address(minor)), "a minor release keeps its full window");
     }
@@ -210,7 +210,7 @@ contract EPKRegistryFastTrackTest is Test {
         vm.expectRevert(abi.encodeWithSelector(EPKRegistry.BaseNotReviewed.selector, address(minor)));
         registry.fastTrack(address(patchOfMinor), address(minor));
         // naming another base does not help: it must be of the same major.minor
-        vm.expectRevert(abi.encodeWithSelector(EPKRegistry.NotAPatch.selector, uint64(20_401), uint64(20_501)));
+        vm.expectRevert(abi.encodeWithSelector(EPKRegistry.NotAPatch.selector, uint64(20_402), uint64(20_501)));
         registry.fastTrack(address(patchOfMinor), address(genesis));
         // nor does code that was never listed, or the patch itself
         vm.expectRevert(abi.encodeWithSelector(EPKRegistry.BaseNotReviewed.selector, address(patch)));
@@ -255,11 +255,11 @@ contract EPKRegistryFastTrackTest is Test {
 
     /// Patches chain: a second urgent patch may follow a first one that was itself fast-tracked.
     function test_patchOnAFastTrackedPatchCanBeFastTracked() public {
-        _propose(address(patch)); // 2.4.2 on top of the genesis 2.4.1
+        _propose(address(patch)); // 2.4.3 on top of the genesis 2.4.2
         assertEq(registry.latestRelease(), address(patch));
         vm.prank(council);
         registry.fastTrack(address(patch), address(genesis));
-        EPKVault243 patch2 = new EPKVault243();
+        EPKVault244 patch2 = new EPKVault244();
         _propose(address(patch2));
         vm.prank(council);
         registry.fastTrack(address(patch2), address(patch));
@@ -268,17 +268,17 @@ contract EPKRegistryFastTrackTest is Test {
 
     // ------------------------------------------------- the urgent path is never blocked by another release
 
-    /// 2.5.0 is in its public week when a critical bug is found in 2.4.1: the fix goes out at once.
+    /// 2.5.0 is in its public week when a critical bug is found in 2.4.2: the fix goes out at once.
     function test_urgentFixWhileAFeatureReleaseWaits() public {
         _propose(address(minor));
         vm.warp(block.timestamp + 1 days);
-        _propose(address(patch)); // 2.4.2, listed after 2.5.0
+        _propose(address(patch)); // 2.4.3, listed after 2.5.0
         assertEq(registry.latestRelease(), address(minor), "the highest version stays the latest");
         vm.prank(council);
         registry.fastTrack(address(patch), address(genesis));
         (bytes memory op,) = _schedule(address(patch));
         _executeAfter(op, DELAY);
-        assertEq(vault.vaultVersion(), 20_402);
+        assertEq(vault.vaultVersion(), 20_403);
         assertFalse(registry.isApproved(address(minor)), "2.5.0 keeps its full window");
         // and the vault can still move on to 2.5.0 later
         vm.warp(vm.getBlockTimestamp() + registry.APPROVAL_DELAY());
@@ -294,7 +294,7 @@ contract EPKRegistryFastTrackTest is Test {
         registry.revokeRelease(address(patch));
         vm.stopPrank();
         assertFalse(registry.isApproved(address(patch)));
-        EPKVault243 correction = new EPKVault243();
+        EPKVault244 correction = new EPKVault244();
         _propose(address(correction));
         uint256 snap = vm.snapshotState();
         vm.prank(council);
@@ -318,19 +318,19 @@ contract EPKRegistryFastTrackTest is Test {
 
     /// Junk listed with a stolen owner key neither closes the urgent path nor uses up version numbers.
     function test_junkReleasesDoNotBurnVersionNumbers() public {
-        EPKVault242 junk = new EPKVault242();
-        _propose(address(junk)); // a fake 2.4.2
+        EPKVault243 junk = new EPKVault243();
+        _propose(address(junk)); // a fake 2.4.3
         _propose(address(minor)); // a fake 2.5.0
         vm.prank(ibiti);
-        vm.expectRevert(abi.encodeWithSelector(EPKRegistry.VersionTaken.selector, uint64(20_402), address(junk)));
+        vm.expectRevert(abi.encodeWithSelector(EPKRegistry.VersionTaken.selector, uint64(20_403), address(junk)));
         registry.proposeRelease(address(patch));
         vm.startPrank(council);
         registry.revokeRelease(address(junk));
         registry.revokeRelease(address(minor));
         vm.stopPrank();
 
-        _propose(address(patch)); // the honest 2.4.2 takes the number back
-        assertEq(registry.releaseOf(20_402), address(patch));
+        _propose(address(patch)); // the honest 2.4.3 takes the number back
+        assertEq(registry.releaseOf(20_403), address(patch));
         vm.prank(council);
         registry.fastTrack(address(patch), address(genesis));
         assertTrue(registry.isApproved(address(patch)));
@@ -347,9 +347,9 @@ contract EPKRegistryFastTrackTest is Test {
         registry.revokeRelease(address(patch));
         registry.revokeRelease(address(patch)); // twice changes nothing
         vm.stopPrank();
-        EPKVault242 again = new EPKVault242();
+        EPKVault243 again = new EPKVault243();
         vm.prank(ibiti);
-        vm.expectRevert(abi.encodeWithSelector(EPKRegistry.VersionTaken.selector, uint64(20_402), address(patch)));
+        vm.expectRevert(abi.encodeWithSelector(EPKRegistry.VersionTaken.selector, uint64(20_403), address(patch)));
         registry.proposeRelease(address(again));
 
         _propose(address(minor)); // the same for one that went through its window
@@ -379,15 +379,15 @@ contract EPKRegistryFastTrackTest is Test {
 
     /// Nothing at or below the first release is ever listed, whatever happened to it.
     function test_nothingOlderThanTheFirstRelease() public {
-        EPKRegistry r = new EPKRegistry(ibiti, address(patch), council); // genesis 2.4.2
-        assertEq(r.genesisVersion(), 20_402);
+        EPKRegistry r = new EPKRegistry(ibiti, address(patch), council); // genesis 2.4.3
+        assertEq(r.genesisVersion(), 20_403);
         vm.prank(council);
         r.revokeRelease(address(patch));
         vm.startPrank(ibiti);
-        vm.expectRevert(abi.encodeWithSelector(EPKRegistry.VersionTooOld.selector, uint64(20_402), uint64(20_401)));
+        vm.expectRevert(abi.encodeWithSelector(EPKRegistry.VersionTooOld.selector, uint64(20_403), uint64(20_402)));
         r.proposeRelease(address(genesis));
-        EPKVault242 again = new EPKVault242();
-        vm.expectRevert(abi.encodeWithSelector(EPKRegistry.VersionTooOld.selector, uint64(20_402), uint64(20_402)));
+        EPKVault243 again = new EPKVault243();
+        vm.expectRevert(abi.encodeWithSelector(EPKRegistry.VersionTooOld.selector, uint64(20_403), uint64(20_403)));
         r.proposeRelease(address(again));
         vm.stopPrank();
     }
@@ -454,7 +454,7 @@ contract EPKRegistryFastTrackTest is Test {
         (bytes memory op,) = _schedule(address(patch));
         _executeAfter(op, DELAY);
         assertEq(_impl(), address(patch));
-        assertEq(vault.vaultVersion(), 20_402);
+        assertEq(vault.vaultVersion(), 20_403);
     }
 
     /// An owner who chose a longer timelock for their vault keeps it, even for an urgent fix.
@@ -472,7 +472,7 @@ contract EPKRegistryFastTrackTest is Test {
         registry.fastTrack(address(patch), address(genesis));
         (bytes memory op,) = _schedule(address(patch));
         _executeAfter(op, 1 days);
-        assertEq(vault.vaultVersion(), 20_402);
+        assertEq(vault.vaultVersion(), 20_403);
     }
 
     /// The same kind of patch without the council's flag takes the normal path: after its 7-day window
@@ -485,7 +485,7 @@ contract EPKRegistryFastTrackTest is Test {
 
         (bytes memory op,) = _schedule(address(patch));
         _executeAfter(op, 2 days);
-        assertEq(vault.vaultVersion(), 20_402);
+        assertEq(vault.vaultVersion(), 20_403);
     }
 
     /// A vault whose registry predates the fast track (no isUrgent) keeps upgrading the normal way.
@@ -503,7 +503,7 @@ contract EPKRegistryFastTrackTest is Test {
 
         (bytes memory op,) = _schedule(address(patch));
         _executeAfter(op, 2 days);
-        assertEq(vault.vaultVersion(), 20_402);
+        assertEq(vault.vaultVersion(), 20_403);
     }
 
     /// A registry that answers unknown calls with nothing at all does not make a release urgent by that.
@@ -519,7 +519,7 @@ contract EPKRegistryFastTrackTest is Test {
         silent.list(address(patch));
         (bytes memory op,) = _schedule(address(patch));
         _executeAfter(op, 2 days); // not after the vault's own hour
-        assertEq(vault.vaultVersion(), 20_402);
+        assertEq(vault.vaultVersion(), 20_403);
     }
 
     function test_guardianCanStillVetoAFastTrackedUpgrade() public {
@@ -567,6 +567,6 @@ contract EPKRegistryFastTrackTest is Test {
 
         (bytes memory op,) = _schedule(address(patch));
         _executeAfter(op, 5 minutes);
-        assertEq(vault.vaultVersion(), 20_402);
+        assertEq(vault.vaultVersion(), 20_403);
     }
 }
