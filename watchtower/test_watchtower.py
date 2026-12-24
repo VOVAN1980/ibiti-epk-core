@@ -2232,6 +2232,24 @@ class RoundTheClock(unittest.TestCase):
                     else:
                         self.assertEqual(chain.waiting(), [])
 
+    def test_the_panic_for_its_own_removal_comes_when_it_is_confirmed(self):
+        chain = FakeChain()
+        t = self.tower(chain)
+        chain.broken[chain.urls[1]] = OSError("connection refused")
+        self.liar(chain, 2, eth_getStorageAt="0x" + wt.word(0), eth_getLogs=[], eth_getTransactionReceipt=False)
+        chain.schedule(self.removal(GUARDIAN), exempt=True)
+        self.polls(t, chain)
+        self.later(t, seconds=20, steps=12)  # nobody can confirm it: alarms, and no panic
+        self.assertEqual((panics(chain), t.state["panicDue"]), (0, None))
+        chain.broken.pop(chain.urls[1])
+        self.later(t, seconds=400, steps=2)
+        self.assertEqual(panics(chain), 1)
+        chain.log("Unpaused")  # the owner has looked at it and goes on
+        chain.paused_at.append((chain.block, False))
+        self.polls(t, chain)
+        self.later(t, seconds=900, steps=3)
+        self.assertEqual(panics(chain), 1)
+
     def test_who_scheduled_it_is_only_a_nodes_word(self):
         """The recovery key's new admin, announced by one node as the admin key's own before it is mined: no reason for a panic, which
         would end the replacement of that recovery key."""

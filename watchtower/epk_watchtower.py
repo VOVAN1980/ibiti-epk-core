@@ -1880,9 +1880,9 @@ class Watchtower:
                     raise NotSent("unmined", f"the nodes contradict each other about {tx}")
                 if mined and not mined[3] and (cheap or alone):
                     mined = None  # one node says so, and another one refuses it for its price: go on
-                if not mined and self.maybe and number_of[self.maybe[0]] == nonce:
-                    named = numbers() or named
-                    if low or (named and named[(len(named) - 1) // 2] > nonce):
+                if not mined and self.maybe:
+                    named, used = numbers() or named, number_of[self.maybe[0]]
+                    if (low and used == nonce) or (named and named[(len(named) - 1) // 2] > used):
                         mined = (*self.maybe, False)  # one node has it mined, and the number is used: the next one would only cost gas
                 if mined:
                     tx, ok, block, self.sure = mined
@@ -2007,6 +2007,7 @@ class Watchtower:
                               panicBlock=max(self.latest, self.mined_at),
                               panicOnce=None if self.sure else [tx, (self.state["panicOnce"] or ["", 0])[1] + 1])
             for o in self.state["open"].values():
+                o["pressed"] = True
                 if not o.get("survives") and o.get("announced"):
                     o.update(gone=now, next=now + 20, live=False, told=True)  # dead with this panic; sweep makes sure
         else:
@@ -2269,6 +2270,11 @@ class Watchtower:
                     break
             if o.get("own"):  # the vault does not let this guardian cancel its own removal: a person must act, so say it again
                 self.alert_seldom(f"own {op_id}", 300, "critical", self.own_removal(o))  # until the vault says it is over
+                if self.state["panicked"]:
+                    o["pressed"] = True
+                elif live and not o.get("pressed") and not self.state["panicDue"]:  # confirmed only now
+                    self.owe_panic([op_id])
+                    self.state["panicDue"].update(next=0, reason=Msg("reason_own_removal"))
                 if not o.get("guess") or not is_due(o.get("again", 0), now, 600):
                     self.later(o, now, 60)
                     continue  # else one try: if it was scheduled before this key was a guardian, the vault does let it cancel
