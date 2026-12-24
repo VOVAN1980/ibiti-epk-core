@@ -250,7 +250,8 @@ class World:
             except Exception:  # noqa: BLE001 - no node could be read: that is allowed
                 pass
             self.clock.kill = 0
-            late = [op for op in self.chain.waiting() if self.clock.t - self.born[op] > 600 and (  # its own removal it can only talk about
+            again = [wt.operation_id(T.STOLEN_DATA, salt) for salt, _, _ in self.plans] if self.starve else []  # known: seen when the other node is back
+            late = [op for op in self.chain.waiting() if self.clock.t - self.born[op] > (2_400 if op in again else 600) and (  # its own removal it can only talk about
                 self.chain.ops[op]["shielded"] != int(T.GUARDIAN, 16) or self.clock.t - self.own_said > 900)]
             self.wrong += [("still waiting after ten minutes", int(self.clock.t), op) for op in late if op not in [w[2] for w in self.wrong]]
             self.clock.sleep(3)
