@@ -20,6 +20,30 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;700&family=Outfit:wght@400;500;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="assets/epk.css">
+<link rel="stylesheet" href="assets/story.css">
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  },
+  "integrity": {
+    "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js": "sha384-8/hf5tabFfIo0BPku31TKUvGIKpWGYaMwNtlSNqNyZzXgZCMd4lnOGWbJElML9dv",
+    "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/environments/RoomEnvironment.js": "sha384-ZGqh+dJjt6z9NHsWYYt+TPDFj8y+2If7naI6a6AkkyNZyH51CVS3HTWFh0njp4k6",
+    "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/geometries/RoundedBoxGeometry.js": "sha384-S52/WAm3DaIIFna675h5dmavqea/akLlPFtPdnzgWWhnz+/nMqR6PPsSXPOd8Gpw",
+    "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/postprocessing/EffectComposer.js": "sha384-L+Ns9skCAqjab7aG8LH5VLknBCoENW7p37sOj39jnITwlWZFabWc29JwzgYf6ygy",
+    "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/postprocessing/RenderPass.js": "sha384-LwKrkOBAkmQ2KT4cv6P6q9Rb9L01GIFU34Zp16tGWZoBnrVuujfjpYZb7OxEMb0J",
+    "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/postprocessing/UnrealBloomPass.js": "sha384-R734/7SvtqjjeteDKG4qcQA0adDCZ1ZcKfYUZsbVr9qqHGlgSXH9eNN4b3NIgwuc",
+    "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/postprocessing/OutputPass.js": "sha384-RJJc+pg+Ue2ZwXlf8n78cPHMiHrqfr+AxxabF5vkXMXjNPF6nSUoqb20IQXkMo6c",
+    "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/postprocessing/Pass.js": "sha384-gSqIFh8vMmp1veyOysIS3KPVUl/A5JPefYvW4b89OeYeW0bwkrjN7qcC1h0XJK/K",
+    "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/postprocessing/ShaderPass.js": "sha384-zetU6HhR/vTtgSvnS9DE+GQPZhVT/ZOSLa/1+DSM6rkM9hvBgQWr9bCEosZt93ch",
+    "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/postprocessing/MaskPass.js": "sha384-SDM80tiGflO8UDV/QzR/mASjcc/+wF7KfRVFNHJUIPcTctwoPI8GoWVTlccZw7V4",
+    "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/shaders/CopyShader.js": "sha384-kzVlcj2amFaRNIWZ5zE0PmIN+QTNWWvrgKk31S8N/7w0nf7Qq3xqxHRLbD2UPPSl",
+    "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/shaders/LuminosityHighPassShader.js": "sha384-621kiA/kIdX8rtH6VU6+SwMVx+B8g7MQ6x0fei5dZVX3CQZSLkpOlglIk9sxE+/g",
+    "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/shaders/OutputShader.js": "sha384-fT4woAJJtXcAxElHG1cGfIZkiSxaj7u+24LHlfNVDZZ9aSjZvr2emMGPmcD9eF0V"
+  }
+}
+</script>
 </head>
 <body>
 <canvas id="universe" aria-hidden="true"></canvas>
@@ -55,6 +79,15 @@
 <main>
   <!-- HERO -->
   <section class="hero">
+    <button type="button" class="cloud" id="cloud" aria-haspopup="dialog" hidden>
+      <svg viewBox="0 0 260 196" aria-hidden="true">
+        <defs><linearGradient id="cloud-fill" gradientUnits="userSpaceOnUse" x1="60" y1="40" x2="200" y2="180"><stop stop-color="#fff"/><stop offset="1" stop-color="#bcd6ff"/></linearGradient></defs>
+        <g class="cloud-thief"><circle cx="206" cy="66" r="21" fill="#e9b594"/><path d="M184 63a22 22 0 0 1 44 0z" fill="#23262f"/><rect x="185" y="62" width="42" height="13" rx="6" fill="#0d0f15"/><circle cx="197" cy="68.500" r="4" fill="#fff"/><circle cx="214" cy="68.500" r="4" fill="#fff"/><circle cx="195.500" cy="68.500" r="2" fill="#0d0f15"/><circle cx="212.500" cy="68.500" r="2" fill="#0d0f15"/></g>
+        <g class="cloud-guard"><rect x="93" y="32" width="66" height="54" rx="24" fill="#eef3ff"/><rect x="99" y="42" width="54" height="25" rx="12.500" fill="#070b16"/><g class="cloud-eyes"><rect x="112" y="48" width="8" height="13" rx="4"/><rect x="132" y="48" width="8" height="13" rx="4"/></g><path d="M84 22Q126 2 168 22L158 37H94Z" fill="#2447c4"/><rect x="93" y="30" width="66" height="8" rx="3" fill="#101a45"/><path d="m126 14 2.600 5.300 5.900.900-4.200 4.100 1 5.800-5.300-2.700-5.300 2.700 1-5.800-4.200-4.100 5.900-.9z" fill="#ffc94d"/></g>
+        <g class="cloud-puffs" fill="url(#cloud-fill)"><circle cx="62" cy="124" r="42"/><circle cx="104" cy="102" r="40"/><circle cx="156" cy="100" r="44"/><circle cx="202" cy="126" r="40"/><rect x="34" y="112" width="196" height="60" rx="30"/></g>
+      </svg>
+      <span class="cloud-text"><b id="cloud-title">EPK in action</b><i><svg viewBox="0 0 10 12" aria-hidden="true"><path d="M0 0l10 6-10 6z"/></svg><span id="cloud-sub">Animated examples</span></i></span>
+    </button>
     <div class="wrap">
       <div class="reveal active"><span class="badge"><span class="dot"></span>EPK v2 · live on BSC Testnet and opBNB Testnet</span></div>
       <h1 class="reveal active d1">Secure on-chain vaults<br><span class="grad">for autonomous AI agents.</span></h1>
@@ -379,6 +412,28 @@ forge build &amp;&amp; python scripts/v2/verify_evidence.py --build</div>
   </section>
 </main>
 
+<!-- The animated examples: the cloud in the hero opens them -->
+<dialog class="story" id="story" lang="en" aria-labelledby="story-h">
+  <div class="story-head">
+    <div class="story-lang" role="group" aria-label="Language / Язык"><button type="button" data-story-lang="en" lang="en">English</button><button type="button" data-story-lang="ru" lang="ru">Русский</button></div>
+    <div class="story-name-of"><h2 id="story-h">EPK in action</h2><p id="story-lead"></p></div>
+    <button type="button" class="story-close" id="story-close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 4l-7 7m0-6v6h6M4 20l7-7m0 6v-6H5"/></svg><span id="story-close-text">Minimize</span></button>
+  </div>
+  <div class="story-stage">
+    <canvas id="story-canvas" aria-hidden="true"></canvas>
+    <div class="story-board" id="story-board" aria-hidden="true"></div>
+    <span class="story-name" id="name-agent" aria-hidden="true"></span><span class="story-name" id="name-thief" aria-hidden="true"></span><span class="story-name" id="name-guard" aria-hidden="true"></span><span class="story-name" id="name-drone" aria-hidden="true"></span><span class="story-name" id="name-owner" aria-hidden="true"></span><span class="story-name" id="name-safe" aria-hidden="true"></span><span class="story-name" id="name-spare" aria-hidden="true"></span>
+    <div class="story-say" id="say-agent" aria-hidden="true"></div><div class="story-say bad" id="say-thief" aria-hidden="true"></div><div class="story-say" id="say-guard" aria-hidden="true"></div><div class="story-say" id="say-drone" aria-hidden="true"></div><div class="story-say" id="say-owner" aria-hidden="true"></div>
+    <button type="button" class="story-play" id="story-play" hidden>Pause</button>
+  </div>
+  <div class="story-caption" id="story-caption">
+    <h3 id="story-title"></h3>
+    <p id="story-text"></p>
+    <a id="story-proof" target="_blank" rel="noopener"></a>
+  </div>
+  <div class="story-tabs" id="story-tabs" role="group" aria-label="Scenes / Сцены"></div>
+</dialog>
+
 <footer>
   <div class="wrap">
     <div class="foot">
@@ -401,5 +456,6 @@ forge build &amp;&amp; python scripts/v2/verify_evidence.py --build</div>
   </div>
 </footer>
 <script src="assets/epk.js"></script>
+<script type="module" src="assets/story-play.js"></script>
 </body>
 </html>
