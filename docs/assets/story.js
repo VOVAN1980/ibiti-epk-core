@@ -422,10 +422,10 @@ export function createStage(canvas, labels, { calm = false } = {}) {
   const cam = { x: 0, y: 2, zoom: 1, gx: 0, gy: 2, gz: 1, shake: 0 };
 
   function resize() {
-    const r = canvas.parentElement.getBoundingClientRect();
-    if (!r.width || !r.height) return;
-    width = r.width;
-    height = r.height;
+    const { clientWidth: w, clientHeight: h } = canvas.parentElement; // not the box on screen: the window grows while it opens
+    if (!w || !h) return;
+    width = w;
+    height = h;
     const dpr = Math.min(window.devicePixelRatio || 1, sharp);
     renderer.setPixelRatio(dpr);
     composer.setPixelRatio(dpr);

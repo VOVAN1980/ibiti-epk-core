@@ -14,8 +14,9 @@ const RECORD = [
 const WORDS = {
   en: {
     ai: "AI",
-    h1: "<span>They fooled the AI agent.</span> <span class=\"grad\">The money is still there.</span>",
-    lead: "An AI agent is a helper that pays your bills by itself. But it can be fooled. So the money lies in a safe, and the EPK guard stands at it: he knows your rules and lets nothing else out.",
+    h: "EPK in action",
+    lead: "The AI agent pays your bills, and EPK makes sure the money moves only by your rules.",
+    cloud: "Animated examples", close: "Minimize",
     names: { agent: "AI agent", thief: "thief", guard: "EPK guard", drone: "EPK watch", owner: "you, the owner", safe: "your safe", spare: "spare safe" },
     tabs: ["An ordinary day", "Fooled agent", "Too much", "False signature", "Stolen key", "Rescue"],
     titles: ["An ordinary day", "The thief fooled the agent", "The agent wants too much", "The thief dressed up as the agent", "The thief stole the owner's main key", "The owner saves everything"],
@@ -28,7 +29,6 @@ const WORDS = {
       "One command, and all the money moves to the spare safe. You named it beforehand, and it cannot be sent anywhere else.",
     ],
     proof: "We tried this on a test network: see the record", again: "Watch again", pause: "Pause", play: "Continue",
-    note: "The scene is drawn, the records are real: we played the attacks ourselves, with play money. Independent security experts have not checked EPK yet.",
     board: { list: "Who may be paid", company: "Company account", stranger: "This man", no: "not on the list", limit: "Agent's limit", spent: "spent", asks: "asks for", left: "left", mine: "The agent's real signature", paper: "The signature on the paper", thief: "Thief", waits: "not yet valid", gone: "cancelled" },
     say: {
       a0: "Please send $50 to the company account.", g0: "It is on the list. I am sending it.", a0b: "Done!",
@@ -41,8 +41,9 @@ const WORDS = {
   },
   ru: {
     ai: "ИИ",
-    h1: "<span>ИИ-агента обманули.</span> <span class=\"grad\">Деньги на месте.</span>",
-    lead: "ИИ-агент — это помощник, который сам платит по вашим счетам. Но его можно обмануть. Поэтому деньги лежат в сейфе, а у сейфа стоит охранник ЕРК: он знает ваши правила и лишнего не выпустит.",
+    h: "ЕРК в действии",
+    lead: "ИИ-агент платит по вашим счетам, а ЕРК следит, чтобы деньги уходили только по вашим правилам.",
+    cloud: "Примеры с анимацией", close: "Свернуть",
     names: { agent: "ИИ-агент", thief: "вор", guard: "охранник ЕРК", drone: "наблюдатель ЕРК", owner: "вы, хозяин", safe: "ваш сейф", spare: "запасной сейф" },
     tabs: ["Обычный день", "Агента обманули", "Просит лишнее", "Чужая подпись", "Украли ключ", "Спасение"],
     titles: ["Обычный день", "Вор обманул агента", "Агент просит лишнее", "Вор переоделся агентом", "Вор украл главный ключ хозяина", "Хозяин спасает все деньги"],
@@ -55,7 +56,6 @@ const WORDS = {
       "Одна команда, и все деньги переезжают в запасной сейф. Вы указали его заранее, в другое место их отправить нельзя.",
     ],
     proof: "Мы проверили это в тестовой сети: посмотреть запись", again: "Смотреть ещё раз", pause: "Пауза", play: "Продолжить",
-    note: "Сцена нарисована, а записи настоящие: атаки мы разыграли сами, на учебных деньгах. Независимые специалисты по безопасности ЕРК ещё не проверяли.",
     board: { list: "Кому можно платить", company: "Счёт компании", stranger: "Этот человек", no: "нет в списке", limit: "Лимит агента", spent: "потрачено", asks: "просит", left: "осталось", mine: "Настоящая подпись агента", paper: "Подпись на бумаге", thief: "Вор", waits: "ещё не действует", gone: "отменено" },
     say: {
       a0: "Отправь 50 $ на счёт компании.", g0: "Счёт есть в списке. Отправляю.", a0b: "Готово!",
@@ -346,9 +346,11 @@ function language(to) {
   lang = to;
   say = WORDS[lang];
   root.lang = lang;
-  $("story-h1").innerHTML = say.h1;
+  $("story-h").textContent = $("cloud-title").textContent = say.h;
   $("story-lead").textContent = say.lead;
-  $("story-note").textContent = say.note;
+  $("cloud-sub").textContent = say.cloud;
+  $("story-close-text").textContent = say.close;
+  $("cloud").lang = lang;
   for (const [n, t] of Object.entries(say.names)) $("name-" + n).textContent = t;
   tabs.forEach((b, i) => { b.children[1].textContent = say.tabs[i]; });
   document.querySelectorAll("[data-story-lang]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.storyLang === lang)));
@@ -363,16 +365,92 @@ document.querySelectorAll("[data-story-lang]").forEach((b) => b.addEventListener
 language(lang);
 
 const load = () => import("./story.js").catch(() => new Promise((r) => setTimeout(r, 1200)).then(() => import("./story.js?again"))); // one lost file is no reason to give up
-load().then(async ({ createStage }) => {
-  const names = {}, says = {};
-  for (const n of Object.keys(say.names)) names[n] = $("name-" + n);
-  for (const [n, b] of Object.entries(bubbles)) says[n] = b.el;
+let ready = null; // the 3D part is fetched when somebody wants to see it
+const prepare = () => (ready ??= load().then(async ({ createStage }) => {
   await document.fonts?.load("800 40px Outfit").catch(() => {});
-  stage = createStage($("story-canvas"), { names, says, board: $("story-board") }, { calm });
-  stage.at = (x, y, z) => stage.point(x, y, z);
-  stage.onTick = tick;
-  stage.onFlip = () => { if (playing || calm) play(chapter); }; // a turned phone: other places, so the scene starts again
-  badge();
-  root.classList.add("live");
-  play(turn ? chapter : calm ? 1 : 0); // a scene picked while this was loading comes first
-}).catch((e) => { console.warn("the page goes on without the scene:", e); root.classList.add("still"); button(); });
+  return () => {
+    const names = {}, says = {};
+    for (const n of Object.keys(say.names)) names[n] = $("name-" + n);
+    for (const [n, b] of Object.entries(bubbles)) says[n] = b.el;
+    stage = createStage($("story-canvas"), { names, says, board: $("story-board") }, { calm });
+    stage.at = (x, y, z) => stage.point(x, y, z);
+    stage.onTick = tick;
+    stage.onFlip = () => { if (playing || calm) play(chapter); }; // a turned phone: other places, so the scene starts again
+    badge();
+    root.classList.add("live");
+  };
+}));
+
+// ------------------------------------------------------------------ the cloud and the window
+
+const cloud = $("cloud"), HASH = "#examples";
+/** The window grows out of the cloud and goes back into it. */
+function grow(back) {
+  if (calm || !root.animate) return Promise.resolve();
+  const c = cloud.getBoundingClientRect(), w = root.getBoundingClientRect(), seen = c.width && c.bottom > 0 && c.top < innerHeight;
+  const x = seen ? c.left + c.width / 2 - w.left : w.width, y = seen ? c.top + c.height / 2 - w.top : 0;
+  root.style.transformOrigin = `${x}px ${y}px`;
+  const small = { transform: "scale(.06) rotate(5deg)", borderRadius: "300px", opacity: 0 }, big = { transform: "none", borderRadius: getComputedStyle(root).borderRadius, opacity: 1 };
+  return root.animate(back ? [big, { opacity: 1, offset: 0.7 }, small] : [small, { opacity: 1, offset: 0.25 }, big], back ? { duration: 340, easing: "cubic-bezier(.5, 0, .8, .4)", fill: "forwards" } : { duration: 620, easing: "cubic-bezier(.16, 1.12, .3, 1)" }).finished;
+}
+let opening = 0;
+async function open() {
+  if (root.open) return;
+  const mine = ++opening;
+  root.classList.remove("closing", "still");
+  root.getAnimations?.().forEach((a) => a.cancel());
+  Object.assign(document.documentElement.style, { overflow: "hidden", scrollbarGutter: "stable" }); // the page behind does not jump
+  root.showModal();
+  root.scrollTop = 0;
+  chapter = calm ? 1 : 0;
+  caption();
+  const grown = grow(false).catch(() => {}); // folded again while it was growing
+  cloud.classList.add("away");
+  try {
+    const [build] = await Promise.all([prepare(), grown]);
+    if (mine !== opening) return;
+    if (!stage) build();
+    play(chapter); // a scene picked while this was loading comes first
+  } catch (e) {
+    console.warn("the examples go on without the scene:", e);
+    ready = null;
+    if (mine !== opening) return;
+    root.classList.add("still");
+    button();
+  }
+}
+async function shut() {
+  if (!root.open || root.classList.contains("closing")) return;
+  const mine = ++opening;
+  root.classList.add("closing");
+  stage?.pause(true);
+  await grow(true).catch(() => {});
+  if (mine !== opening) return;
+  turn++;
+  playing = false;
+  waiting.splice(0).forEach((w) => w.done()); // the scene that was on ends here
+  root.close();
+  root.getAnimations?.().forEach((a) => a.cancel());
+  root.classList.remove("closing", "cut");
+  Object.assign(document.documentElement.style, { overflow: "", scrollbarGutter: "" });
+  cloud.classList.remove("away");
+  cloud.focus({ preventScroll: true });
+}
+// The window has an address of its own, so "back" on a phone folds it and a link can open it.
+const follow = () => (location.hash === HASH ? open() : shut());
+let pushed = false;
+const fold = () => { if (pushed) { pushed = false; history.back(); } else { history.replaceState(null, "", location.pathname + location.search); shut(); } };
+cloud.addEventListener("click", () => { pushed = true; history.pushState(null, "", HASH); open(); });
+cloud.addEventListener("pointerenter", () => prepare().catch(() => { ready = null; }), { once: true });
+$("story-close").addEventListener("click", fold);
+root.addEventListener("cancel", (e) => { e.preventDefault(); fold(); });
+root.addEventListener("click", (e) => { if (e.target !== root) return; const r = root.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) fold(); });
+addEventListener("popstate", follow);
+addEventListener("pointermove", (e) => { // the guard behind the cloud watches the pointer
+  if (root.open || calm) return;
+  const c = cloud.getBoundingClientRect(), x = e.clientX - c.left - c.width / 2, y = e.clientY - c.top - c.height * 0.27, far = Math.hypot(x, y) || 1, k = Math.min(1, far / 160);
+  cloud.style.setProperty("--ex", (x / far) * k * 7 + "px");
+  cloud.style.setProperty("--ey", (y / far) * k * 5 + "px");
+}, { passive: true });
+cloud.hidden = false;
+follow();
