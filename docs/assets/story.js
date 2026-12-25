@@ -161,7 +161,7 @@ export function createStage(canvas, labels, { calm = false } = {}) {
     c.fillStyle = "#000";
     c.fillRect(0, 0, 256, 160);
     c.fillStyle = "#fff";
-    c.font = "800 132px Outfit, Arial, sans-serif";
+    c.font = "800 132px Outfit, \"Outfit Cyrillic\", Arial, sans-serif";
     c.textAlign = "center";
     c.textBaseline = "middle";
     c.fillText(text, 128, 86);
@@ -200,10 +200,10 @@ export function createStage(canvas, labels, { calm = false } = {}) {
       put(head, new THREE.TorusGeometry(0.4, 0.055, 12, 48), cloth, 0, 0.2, 0).rotation.x = PI / 2;
       put(head, new THREE.SphereGeometry(0.437, 40, 12, 0, 2 * PI, 1.3, 0.42), black);
     } });
-    // an empty loot sack over the shoulder
-    const sack = group(g, -0.5, 0.86, -0.42), cord = skin(0x5b3c17, { roughness: 0.9, clearcoat: 0 });
+    // a loot sack over the shoulder
+    const sack = a.sack = group(g, -0.5, 0.86, -0.42), cord = skin(0x5b3c17, { roughness: 0.9, clearcoat: 0 });
     sack.rotation.set(0.25, 0, 0.35);
-    const print = picture(512, 256, (c, w, h) => { c.fillStyle = "#c39a5f"; c.fillRect(0, 0, w, h); c.fillStyle = "rgba(92,62,24,.2)"; for (let x = 0; x < w; x += 6) c.fillRect(x, 0, 2, h); for (let y = 0; y < h; y += 6) c.fillRect(0, y, w, 2); c.fillStyle = "#2f1f0a"; c.font = "800 128px Outfit, Arial, sans-serif"; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText("$", w / 2, 168); });
+    const print = picture(512, 256, (c, w, h) => { c.fillStyle = "#c39a5f"; c.fillRect(0, 0, w, h); c.fillStyle = "rgba(92,62,24,.2)"; for (let x = 0; x < w; x += 6) c.fillRect(x, 0, 2, h); for (let y = 0; y < h; y += 6) c.fillRect(0, y, w, 2); c.fillStyle = "#2f1f0a"; c.font = "800 128px Outfit, \"Outfit Cyrillic\", Arial, sans-serif"; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText("$", w / 2, 168); });
     const outline = [[0, 0], [0.24, 0.01], [0.35, 0.12], [0.39, 0.28], [0.36, 0.46], [0.26, 0.62], [0.13, 0.76], [0.08, 0.82], [0.12, 0.9], [0.18, 0.98]].map(([r, y]) => new THREE.Vector2(r, y));
     const burlap = skin(0xffffff, { map: print, roughness: 0.95, clearcoat: 0, side: THREE.DoubleSide });
     put(sack, new THREE.LatheGeometry(new THREE.SplineCurve(outline).getPoints(36), 40, PI), burlap);
@@ -242,7 +242,7 @@ export function createStage(canvas, labels, { calm = false } = {}) {
     put(g, rod(0.56, 0.6), uniform, 0, 1.38, 0).scale.set(1.04, 1, 0.8);
     put(g, tube(0.6, 0.59, 0.13, 48), black, 0, 0.98, 0).scale.z = 0.8;
     put(g, box(0.2, 0.14, 0.05, 0.02), gold, 0, 0.98, 0.475);
-    const name = picture(512, 192, (c) => { c.fillStyle = "#000"; c.fillRect(0, 0, 512, 192); c.fillStyle = "#fff"; c.font = "800 176px Outfit, Arial, sans-serif"; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText("EPK", 256, 104); });
+    const name = picture(512, 192, (c) => { c.fillStyle = "#000"; c.fillRect(0, 0, 512, 192); c.fillStyle = "#fff"; c.font = "800 176px Outfit, \"Outfit Cyrillic\", Arial, sans-serif"; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText("EPK", 256, 104); });
     put(g, new THREE.CylinderGeometry(0.582, 0.582, 0.3, 32, 1, true, -0.68, 1.36), new THREE.MeshBasicMaterial({ color: 0xf4f7ff, alphaMap: name, transparent: true, depthWrite: false }), 0, 1.4, 0).scale.set(1.04, 1, 0.8);
     const star = new THREE.Shape();
     for (let i = 0; i < 10; i++) { const t = PI / 2 + (i * PI) / 5, r = i % 2 ? 0.062 : 0.14; star[i ? "lineTo" : "moveTo"](Math.cos(t) * r, Math.sin(t) * r); }
@@ -384,6 +384,9 @@ export function createStage(canvas, labels, { calm = false } = {}) {
   put(halves[1], new THREE.RingGeometry(0.13, 0.17, 32), stamp, 0.14, -0.34, 0.014);
   put(halves[1], new THREE.BoxGeometry(0.05, 0.13, 0.005), stamp, 0.105, -0.355, 0.016).rotation.z = 0.7;
   put(halves[1], new THREE.BoxGeometry(0.05, 0.2, 0.005), stamp, 0.17, -0.33, 0.016).rotation.z = -0.6;
+  const scrawl = group(halves[1]); // the false signature
+  [[-0.3, -0.4, 0.5], [-0.22, -0.4, -0.5], [-0.14, -0.4, 0.45], [-0.06, -0.4, -0.45], [0.02, -0.4, 0.6]].forEach(([x, y, r]) => { put(scrawl, new THREE.BoxGeometry(0.03, 0.17, 0.005), new THREE.MeshBasicMaterial({ color: 0xc81e3c }), x, y, 0.014).rotation.z = r; });
+  scrawl.visible = false;
   slip.visible = false;
   const paperState = { at: "none", from: null, t: -99, rip: -99, k: 0 };
 
@@ -428,22 +431,26 @@ export function createStage(canvas, labels, { calm = false } = {}) {
     composer.setPixelRatio(dpr);
     renderer.setSize(width, height, false);
     composer.setSize(width, height);
+    const before = wide;
     wide = width > 700;
+    if (before !== wide) flipped = true;
     const across = wide ? 11.6 : 7.4, tall = wide ? 5.7 : 7.9;
     unit = Math.min(height / tall, width / across);
     const half = width / unit / 2;
     Object.assign(spots, wide
-      ? { out: -half - 1.6, away: half + 1.6, whisper: -4.3, asks: -2.55, close: -2.0, guard: -0.05, board: 1.35, safe: 3.55, case: -1.95, owner: -3.35, drone: 0.95, droneY: 3.72, boardX: 3.7, boardY: 3.02 }
-      : { out: -half - 1.4, away: half + 1.4, whisper: -3.0, asks: -1.95, close: -1.45, guard: 0.1, board: 0.75, safe: 2.3, case: -1.0, owner: -2.45, drone: -2.2, droneY: 5.6, boardX: 1.35, boardY: 4.85 });
+      ? { out: -half - 1.6, away: half + 1.6, whisper: -4.3, asks: -2.55, close: -2.0, guard: -0.05, board: 1.35, safe: 3.55, case: -1.95, owner: -3.35, drone: -4.9, droneY: 3.75, boardX: 3.7, boardY: 3.02 }
+      : { out: -half - 1.4, away: half + 1.4, whisper: -3.0, asks: -1.95, close: -1.45, guard: 0.1, board: 0.75, safe: 2.3, case: -1.0, owner: -2.45, drone: -2.3, droneY: 5.65, boardX: 1.35, boardY: 5.2 });
     base.y = wide ? 2.05 : 3.0;
     base.dist = height / unit / flatten;
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
     safe.position.set(spots.safe, 0, -0.35);
     guard.x = guard.tx = spots.guard;
+    drone.g.scale.setScalar(wide ? 1 : 0.8);
     if (calm) frameOnce();
   }
   const base = { y: 2, dist: 14 };
+  let flipped = false;
   const spot = V(0, 0, 0);
   const onScreen = (x, y, z) => { world.localToWorld(spot.set(x, y, z)).project(camera); return [((spot.x + 1) / 2) * width, ((1 - spot.y) / 2) * height]; };
   const place = (el, x, y, up) => { el.style.transform = `translate(-50%, ${up ? -100 : 0}%) translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`; };
@@ -454,7 +461,7 @@ export function createStage(canvas, labels, { calm = false } = {}) {
       const [x, y] = who === "drone" ? onScreen(a.x, a.y - 0.42, 0.4) : onScreen(a.x, 0, 0.9);
       const seen = a.g.visible && x > 12 && x < width - 12;
       el.style.opacity = seen ? 1 : 0;
-      if (who === "drone") place(el, x, y, false); else if (seen) names.push({ el, x, y: onScreen(0, 0, 0.9)[1] + 6, w: el.offsetWidth });
+      if (who === "drone") place(el, clamp(x, el.offsetWidth / 2 + 4, width - el.offsetWidth / 2 - 4), y, false); else if (seen) names.push({ el, x, y: onScreen(0, 0, 0.9)[1] + 6, w: el.offsetWidth });
     }
     const [sx] = onScreen(spots.safe, 0, 0.5);
     names.push({ el: labels.names.safe, x: sx, y: onScreen(0, 0, 0.9)[1] + 6, w: labels.names.safe.offsetWidth });
@@ -464,23 +471,37 @@ export function createStage(canvas, labels, { calm = false } = {}) {
     if (caseSeen) names.push({ el: labels.names.spare, x: cx, y: onScreen(0, 0, 0.9)[1] + 6, w: labels.names.spare.offsetWidth });
     names.sort((a, b) => a.x - b.x);
     let edge = 4;
-    for (const n of names) { n.x = Math.max(clamp(n.x, n.w / 2 + 4, width - n.w / 2 - 4), edge + n.w / 2); edge = n.x + n.w / 2 + 9; place(n.el, n.x, n.y, false); }
+    let below = 0; // a phone is too narrow for all the names in one line: what does not fit goes to a second one
+    for (const n of names) {
+      n.x = clamp(n.x, n.w / 2 + 4, width - n.w / 2 - 4);
+      if (!wide && n.x - n.w / 2 < edge && below <= edge) { n.x = Math.max(n.x, below + n.w / 2); below = n.x + n.w / 2 + 9; n.y += 18; }
+      else { n.x = Math.max(n.x, edge + n.w / 2); edge = n.x + n.w / 2 + 9; }
+      place(n.el, n.x, n.y, false);
+    }
 
+    const [bx, by] = onScreen(spots.boardX, spots.boardY, -0.3), bw = labels.board.offsetWidth, boardAt = clamp(bx, bw / 2 + 6, width - bw / 2 - 6), boardLow = Math.max(by, labels.board.offsetHeight + 6);
+    const free = labels.board.classList.contains("on") ? boardAt - bw / 2 - 10 : width - 6; // where the board begins
     const talk = [];
     for (const [who, el] of Object.entries(labels.says)) {
       if (!el.classList.contains("on")) continue;
+      if (who === "drone") { // the watch speaks from above: its words hang under its name
+        const [x, y] = onScreen(drone.x, drone.y - 0.42, 0.4), w = el.offsetWidth, at = clamp(x, w / 2 + 6, width - w / 2 - 6);
+        place(el, at, Math.max(y + labels.names.drone.offsetHeight + 14, at + w / 2 > free ? boardLow + 12 : 0), false);
+        el.style.setProperty("--tail", `${clamp(x - at, 18 - w / 2, w / 2 - 18).toFixed(0)}px`);
+        continue;
+      }
       const a = actors[who], [x, y] = onScreen(a.x, a.y + (!wide && who === "thief" ? 3.1 : a.height), 0.2), w = el.offsetWidth;
-      const lean = who === "thief" && a.x < guard.x ? w * 0.26 : who === "drone" ? w * 0.42 : 0; // keeps clear of the guard and of the list
-      talk.push({ el, head: x, x: clamp(x - lean, w / 2 + 6, width - w / 2 - 6), y: Math.max(y, el.offsetHeight + 6), w });
+      const lean = who === "thief" && a.x < guard.x ? w * 0.26 : 0; // keeps clear of the guard
+      talk.push({ el, who, h: el.offsetHeight, head: x, x: clamp(x - lean, w / 2 + 6, (x < free && y - el.offsetHeight < boardLow && free > w + 12 ? free : width - 6) - w / 2), y: Math.max(y, el.offsetHeight + 6), w });
     }
     talk.sort((a, b) => a.head - b.head);
     for (let i = 1; i < talk.length; i++) { // bubbles never cover each other
       const l = talk[i - 1], r = talk[i], over = l.x + l.w / 2 + 10 - (r.x - r.w / 2);
-      if (over > 0) { r.x = Math.min(r.x + over, width - r.w / 2 - 6); l.x = Math.max(l.w / 2 + 6, Math.min(l.x, r.x - r.w / 2 - 10 - l.w / 2)); }
+      if (over > 0) { r.x = Math.min(r.x + over, Math.max(r.x, (free > r.w + 12 ? free : width - 6) - r.w / 2)); l.x = Math.max(l.w / 2 + 6, Math.min(l.x, r.x - r.w / 2 - 10 - l.w / 2)); }
     }
-    for (const b of talk) { place(b.el, b.x, b.y, true); b.el.style.setProperty("--tail", `${clamp(b.head - b.x, 18 - b.w / 2, b.w / 2 - 18).toFixed(0)}px`); }
-    const [bx, by] = onScreen(spots.boardX, spots.boardY, -0.3), bw = labels.board.offsetWidth;
-    place(labels.board, clamp(bx, bw / 2 + 6, width - bw / 2 - 6), Math.max(by, labels.board.offsetHeight + 6), true);
+    const [l, r] = talk, tight = r && r.x - r.w / 2 < l.x + l.w / 2 + 2 && l.y - l.h < r.y + 8 && r.y - r.h < l.y + 8; // no room for two: the guard is heard
+    for (const b of talk) { b.el.style.visibility = tight && b.who !== "guard" ? "hidden" : ""; place(b.el, b.x, b.y, true); b.el.style.setProperty("--tail", `${clamp(b.head - b.x, 18 - b.w / 2, b.w / 2 - 18).toFixed(0)}px`); }
+    place(labels.board, boardAt, boardLow, true);
   }
 
   // ------------------------------------------------------------------ what the play may ask for
@@ -511,7 +532,8 @@ export function createStage(canvas, labels, { calm = false } = {}) {
       bitPos.fill(-99);
       sum = sumGoal = amount;
       sumSpare = 0;
-      maskOn = keyOn = false;
+      maskOn = keyOn = scrawl.visible = false;
+      thief.sack.visible = true;
       maskOff = keyDrop = -99;
       spare.visible = false;
       Object.assign(cam, { gx: 0, gy: 0, gz: 1, x: 0, y: 0, zoom: 1, shake: 0 });
@@ -536,10 +558,12 @@ export function createStage(canvas, labels, { calm = false } = {}) {
     /** The request on paper: "hand" of somebody → "desk" in front of the guard → "gone". */
     slip(at, who) { Object.assign(paperState, { from: slip.position.clone(), prev: paperState.at, at, who, t: now }); if (at === "hand") { paperState.rip = -99; want.stamp = props.stamp = 0; } },
     stamp() { want.stamp = 1; },
-    tear() { paperState.at = "torn"; paperState.rip = now; burst(slip.position, COLORS.no); },
+    tear() { if (calm) { slip.position.set(spots.guard - 1.12, 1.78, 1.25); slip.scale.setScalar(1); } paperState.at = "torn"; paperState.rip = now; burst(slip.position, COLORS.no); },
     pulse(color) { net.material.uniforms.pulse.value = now; net.material.uniforms.tint.value.set(COLORS[color]); net.material.uniforms.from.value.set(spots.guard, -0.3); },
     mask(on) { maskOn = on; if (on) maskOff = -99; },
     unmask() { maskFrom.set(thief.x, 2.05, 0.3); maskOff = now; maskOn = false; },
+    sack(on) { thief.sack.visible = on; },
+    scrawl(on) { scrawl.visible = on; },
     key(on) { keyOn = on; keyDrop = -99; },
     /** `n` bundles fly from the safe to a point; the display counts along. */
     pay(n, amount, to) {
@@ -554,7 +578,9 @@ export function createStage(canvas, labels, { calm = false } = {}) {
     spareAmount: 0,
     setBadge,
     frame: () => frameOnce(),
+    labels: () => placeLabels(),
     onTick: () => {},
+    onFlip: () => {},
   };
 
   // ------------------------------------------------------------------ every frame
@@ -658,7 +684,7 @@ export function createStage(canvas, labels, { calm = false } = {}) {
     alarm.intensity = props.alarm * (blinkOn ? 46 : 8);
     alarm.color.set(Math.sin(t * 6.5) > 0 ? 0xff2244 : 0x3d6bff);
     a1.set(a.x, a.y - 0.05, 0.9);
-    if (api.beamAt === "thief") a2.set(thief.x, 0.4, 0.2); else a2.set(spots.boardX, spots.boardY + 0.75, -0.3);
+    if (api.beamAt === "thief") a2.set(thief.x, 0.4, 0.2); else a2.set(spots.boardX - (wide ? 1.3 : 0), spots.boardY + 0.5, -0.3);
     beam.visible = a.g.visible && props.beam > 0.02;
     beam.position.lerpVectors(a1, a2, 0.5);
     beam.scale.set(1, a1.distanceTo(a2), 1);
@@ -683,7 +709,7 @@ export function createStage(canvas, labels, { calm = false } = {}) {
     }
 
     // the request
-    const s = paperState, since = t - s.rip, torn = s.at === "torn" && since < 1.6;
+    const s = paperState, since = calm ? 0.45 : t - s.rip, torn = s.at === "torn" && since < 1.6;
     slip.visible = s.at === "hand" || s.at === "desk" || torn || (s.at === "gone" && t - s.t < 0.5);
     paper.color.set(torn ? 0xe07f8c : 0xa9b3c6);
     if (s.at === "hand") { const h = actors[s.who]; a1.set(h.x + 0.95, h.y + 1.5, 0.95); slip.position.lerp(a1, s.prev === "hand" ? 1 : calm ? 1 : 1); slip.scale.setScalar(0.62 * Math.max(0.001, calm ? 1 : clamp((t - s.t) / 0.25))); }
@@ -760,10 +786,15 @@ export function createStage(canvas, labels, { calm = false } = {}) {
   }
   api.pause = (on) => { paused = on; };
   resize();
+  flipped = false;
   api.reset(0);
   new IntersectionObserver(([e]) => { visible = e.isIntersecting; wake(); }).observe(canvas);
   document.addEventListener("visibilitychange", wake);
-  new ResizeObserver(resize).observe(canvas.parentElement);
+  new ResizeObserver(() => {
+    resize();
+    if (paused && !flipped) update(0); // a paused picture follows the new size too
+    if (flipped) { flipped = false; api.onFlip(); }
+  }).observe(canvas.parentElement);
   wake();
   return api;
 }

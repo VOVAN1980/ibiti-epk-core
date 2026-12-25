@@ -82,21 +82,21 @@
     <div class="wrap">
       <div class="story-lang" role="group" aria-label="Language / Язык"><button type="button" data-story-lang="en" lang="en">English</button><button type="button" data-story-lang="ru" lang="ru">Русский</button></div>
       <h1 id="story-h1"><span>They fooled the AI agent.</span> <span class="grad">The money is still there.</span></h1>
-      <p class="lead" id="story-lead">An AI agent spends your money on its own. But the money lies in a safe, and the EPK guard stands at it. He knows your rules and lets nothing else out.</p>
+      <p class="lead" id="story-lead">An AI agent is a helper that pays your bills by itself. But it can be fooled. So the money lies in a safe, and the EPK guard stands at it: he knows your rules and lets nothing else out.</p>
       <div class="story-stage">
         <canvas id="story-canvas" aria-hidden="true"></canvas>
         <div class="story-board" id="story-board" aria-hidden="true"></div>
-        <span class="story-name" id="name-agent"></span><span class="story-name" id="name-thief"></span><span class="story-name" id="name-guard"></span><span class="story-name" id="name-drone"></span><span class="story-name" id="name-owner"></span><span class="story-name" id="name-safe"></span><span class="story-name" id="name-spare"></span>
+        <span class="story-name" id="name-agent" aria-hidden="true"></span><span class="story-name" id="name-thief" aria-hidden="true"></span><span class="story-name" id="name-guard" aria-hidden="true"></span><span class="story-name" id="name-drone" aria-hidden="true"></span><span class="story-name" id="name-owner" aria-hidden="true"></span><span class="story-name" id="name-safe" aria-hidden="true"></span><span class="story-name" id="name-spare" aria-hidden="true"></span>
         <div class="story-say" id="say-agent" aria-hidden="true"></div><div class="story-say bad" id="say-thief" aria-hidden="true"></div><div class="story-say" id="say-guard" aria-hidden="true"></div><div class="story-say" id="say-drone" aria-hidden="true"></div><div class="story-say" id="say-owner" aria-hidden="true"></div>
         <button type="button" class="story-play" id="story-play" hidden>Pause</button>
       </div>
-      <div class="story-tabs" id="story-tabs"></div>
-      <div class="story-caption" aria-live="polite">
+      <div class="story-caption" id="story-caption">
         <h2 id="story-title">An ordinary day</h2>
-        <p id="story-text">The agent asks, the guard looks at the owner's list and pays. No human needed.</p>
-        <a id="story-proof" target="_blank" rel="noopener" href="https://testnet.bscscan.com/tx/0x21f3e36e25ff8d59e76817a393c9eb449bd89c212968a777d3e393d92be6331a">This really happened: open the record ↗</a>
+        <p id="story-text">The agent asks, the guard looks at your list and pays. You do not have to do anything.</p>
+        <a id="story-proof" target="_blank" rel="noopener" href="https://testnet.bscscan.com/tx/0x21f3e36e25ff8d59e76817a393c9eb449bd89c212968a777d3e393d92be6331a">We tried this on a test network: see the record ↗</a>
       </div>
-      <p class="story-note" id="story-note">The scene is drawn, the records are real: a public test network, play dollars. No independent audit yet.</p>
+      <div class="story-tabs" id="story-tabs" role="group" aria-label="Scenes / Сцены"></div>
+      <p class="story-note" id="story-note">The scene is drawn, the records are real: we played the attacks ourselves, with play money. Independent security experts have not checked EPK yet.</p>
     </div>
   </section>
 
