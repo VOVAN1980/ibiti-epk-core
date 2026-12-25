@@ -20,6 +20,30 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;700&family=Outfit:wght@400;500;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="assets/epk.css">
+<link rel="stylesheet" href="assets/story.css">
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  },
+  "integrity": {
+    "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js": "sha384-8/hf5tabFfIo0BPku31TKUvGIKpWGYaMwNtlSNqNyZzXgZCMd4lnOGWbJElML9dv",
+    "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/environments/RoomEnvironment.js": "sha384-ZGqh+dJjt6z9NHsWYYt+TPDFj8y+2If7naI6a6AkkyNZyH51CVS3HTWFh0njp4k6",
+    "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/geometries/RoundedBoxGeometry.js": "sha384-S52/WAm3DaIIFna675h5dmavqea/akLlPFtPdnzgWWhnz+/nMqR6PPsSXPOd8Gpw",
+    "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/postprocessing/EffectComposer.js": "sha384-L+Ns9skCAqjab7aG8LH5VLknBCoENW7p37sOj39jnITwlWZFabWc29JwzgYf6ygy",
+    "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/postprocessing/RenderPass.js": "sha384-LwKrkOBAkmQ2KT4cv6P6q9Rb9L01GIFU34Zp16tGWZoBnrVuujfjpYZb7OxEMb0J",
+    "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/postprocessing/UnrealBloomPass.js": "sha384-R734/7SvtqjjeteDKG4qcQA0adDCZ1ZcKfYUZsbVr9qqHGlgSXH9eNN4b3NIgwuc",
+    "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/postprocessing/OutputPass.js": "sha384-RJJc+pg+Ue2ZwXlf8n78cPHMiHrqfr+AxxabF5vkXMXjNPF6nSUoqb20IQXkMo6c",
+    "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/postprocessing/Pass.js": "sha384-gSqIFh8vMmp1veyOysIS3KPVUl/A5JPefYvW4b89OeYeW0bwkrjN7qcC1h0XJK/K",
+    "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/postprocessing/ShaderPass.js": "sha384-zetU6HhR/vTtgSvnS9DE+GQPZhVT/ZOSLa/1+DSM6rkM9hvBgQWr9bCEosZt93ch",
+    "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/postprocessing/MaskPass.js": "sha384-SDM80tiGflO8UDV/QzR/mASjcc/+wF7KfRVFNHJUIPcTctwoPI8GoWVTlccZw7V4",
+    "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/shaders/CopyShader.js": "sha384-kzVlcj2amFaRNIWZ5zE0PmIN+QTNWWvrgKk31S8N/7w0nf7Qq3xqxHRLbD2UPPSl",
+    "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/shaders/LuminosityHighPassShader.js": "sha384-621kiA/kIdX8rtH6VU6+SwMVx+B8g7MQ6x0fei5dZVX3CQZSLkpOlglIk9sxE+/g",
+    "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/shaders/OutputShader.js": "sha384-fT4woAJJtXcAxElHG1cGfIZkiSxaj7u+24LHlfNVDZZ9aSjZvr2emMGPmcD9eF0V"
+  }
+}
+</script>
 </head>
 <body>
 <canvas id="universe" aria-hidden="true"></canvas>
@@ -53,12 +77,35 @@
 </header>
 
 <main>
-  <!-- HERO -->
-  <section class="hero">
+  <!-- HERO: the story, for everybody -->
+  <section class="hero story" id="story" lang="en">
     <div class="wrap">
-      <div class="reveal active"><span class="badge"><span class="dot"></span>EPK v2 · live on BSC Testnet and opBNB Testnet</span></div>
-      <h1 class="reveal active d1">Secure on-chain vaults<br><span class="grad">for autonomous AI agents.</span></h1>
-      <p class="lead reveal active d2"><strong>Policy-enforced spending limits, isolated agent sessions, emergency
+      <div class="story-lang" role="group" aria-label="Language / Язык"><button type="button" data-story-lang="en" lang="en">English</button><button type="button" data-story-lang="ru" lang="ru">Русский</button></div>
+      <h1 id="story-h1"><span>They fooled the AI agent.</span> <span class="grad">The money is still there.</span></h1>
+      <p class="lead" id="story-lead">An AI agent spends your money on its own. But the money lies in a safe, and the EPK guard stands at it. He knows your rules and lets nothing else out.</p>
+      <div class="story-stage">
+        <canvas id="story-canvas" aria-hidden="true"></canvas>
+        <div class="story-board" id="story-board" aria-hidden="true"></div>
+        <span class="story-name" id="name-agent"></span><span class="story-name" id="name-thief"></span><span class="story-name" id="name-guard"></span><span class="story-name" id="name-drone"></span><span class="story-name" id="name-owner"></span><span class="story-name" id="name-safe"></span><span class="story-name" id="name-spare"></span>
+        <div class="story-say" id="say-agent" aria-hidden="true"></div><div class="story-say bad" id="say-thief" aria-hidden="true"></div><div class="story-say" id="say-guard" aria-hidden="true"></div><div class="story-say" id="say-drone" aria-hidden="true"></div><div class="story-say" id="say-owner" aria-hidden="true"></div>
+        <button type="button" class="story-play" id="story-play" hidden>Pause</button>
+      </div>
+      <div class="story-tabs" id="story-tabs"></div>
+      <div class="story-caption" aria-live="polite">
+        <h2 id="story-title">An ordinary day</h2>
+        <p id="story-text">The agent asks, the guard looks at the owner's list and pays. No human needed.</p>
+        <a id="story-proof" target="_blank" rel="noopener" href="https://testnet.bscscan.com/tx/0x21f3e36e25ff8d59e76817a393c9eb449bd89c212968a777d3e393d92be6331a">This really happened: open the record ↗</a>
+      </div>
+      <p class="story-note" id="story-note">The scene is drawn, the records are real: a public test network, play dollars. No independent audit yet.</p>
+    </div>
+  </section>
+
+  <!-- The same for engineers -->
+  <section class="hero second">
+    <div class="wrap">
+      <div class="reveal"><span class="badge"><span class="dot"></span>EPK v2 · live on BSC Testnet and opBNB Testnet</span></div>
+      <h2 class="reveal d1">Secure on-chain vaults <span class="grad">for autonomous AI agents.</span></h2>
+      <p class="lead reveal d2"><strong>Policy-enforced spending limits, isolated agent sessions, emergency
         controls and owner-controlled upgrades</strong> — enforced by the contract itself, not by trust in a server,
         a bot, or us. Every customer gets their own vault; a compromised agent, server or operator key is still held
         to its limits.</p>
@@ -401,5 +448,6 @@ forge build &amp;&amp; python scripts/v2/verify_evidence.py --build</div>
   </div>
 </footer>
 <script src="assets/epk.js"></script>
+<script type="module" src="assets/story-play.js"></script>
 </body>
 </html>
