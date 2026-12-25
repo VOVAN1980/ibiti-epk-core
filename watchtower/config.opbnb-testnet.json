@@ -7,7 +7,7 @@
   ],
   "chainId": 5611,
   "explorer": "https://testnet.opbnbscan.com",
-  "vault": "0x8E75C650DD793567F5B6d02332c207216107867C",
+  "vault": "0x12d1b094F99Aa3F9f8215FEAF1489D96FCaC640D",
   "startBlock": "latest",
   "pollSeconds": 2,
   "recheckMinutes": 1,

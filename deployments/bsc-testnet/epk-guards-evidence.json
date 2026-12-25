@@ -1,51 +1,51 @@
 {
- "about": "Machine-readable claims of the guard demo on EPKVault 2.4.1 on BSC Testnet: a vault created through the public 2.4.1 factory (5-minute test-network upgrade clocks), with DexGuard, ThreatFeed V2 and CompositeGuard on the real PancakeSwap V2 testnet router and real Chainlink feeds. scripts/v2/verify_evidence.py --evidence <this file> --doc docs/TESTNET_GUARDS.md checks every claim. Amounts have 18 decimals. Testnet only; not audited.",
+ "about": "Machine-readable claims of the guard demo on EPKVault 2.4.2 on BSC Testnet: a vault created through the public 2.4.2 factory (5-minute test-network upgrade clocks), with DexGuard, ThreatFeed V2 and CompositeGuard on the real PancakeSwap V2 testnet router and real Chainlink feeds. scripts/v2/verify_evidence.py --evidence <this file> --doc docs/TESTNET_GUARDS.md checks every claim. Amounts have 18 decimals. Testnet only; not audited.",
  "chainId": 97,
  "tokenSymbol": "tUSD",
  "contracts": {
   "implementation": {
-   "address": "0x6Fd530e72590f8860D5c66F95597E3685Ef65E65",
-   "label": "EPKVault 2.4.1 implementation (the current public release)",
-   "codeHash": "0xef50c91a2454b7f64bb6901eecdffee51e8b82bcb1ce3bdf76d9c2bf52c31a19",
+   "address": "0x17aF4EDDd01E34F8B5719b34E80cBE195e95a13a",
+   "label": "EPKVault 2.4.2 implementation (the current public release)",
+   "codeHash": "0xab917b4b2d426e2b448694bd9bf758b963625da576719a43b61134c49f454675",
    "artifact": "out/EPKVault.sol/EPKVault.json",
    "pinnedInRegistry": true,
-   "vaultVersion": 20401
+   "vaultVersion": 20402
   },
   "registry": {
-   "address": "0x58F6DBC46F0910c756AE1876f5CeC66a06Aa1138",
+   "address": "0x8983E0644f95364b133AD56ba45e006BE54041BD",
    "label": "EPKRegistry of the public stack (5-minute test-network release window)",
-   "codeHash": "0x0647d1c66888e1d31a836dba1d5aa32b17054e1881e19d8d03521c5693e40437"
+   "codeHash": "0xa1190887019911bb279959cf31217f323d6e968079d60160a03fc2f7562ed42a"
   },
   "factory": {
-   "address": "0x251B9939A2F9A5dA21F212De54d7CF127196bFe0",
-   "label": "EPKVaultFactory for 2.4.1 \u2014 the SDK's public factory",
-   "codeHash": "0xf6e42e12a0b9fc5f85a6caa59752cff92603eaebd8ed0ef42fb07d4559233cf1",
+   "address": "0x6058f288453136946f6e5E5071dB975804e69B1a",
+   "label": "EPKVaultFactory for 2.4.2 \u2014 the SDK's public factory",
+   "codeHash": "0xa0b5f30aa8bec75987443c6f5eab56ca5a52d5381875200eec2824e6423399bf",
    "artifact": "out/EPKVaultFactory.sol/EPKVaultFactory.json"
   },
   "vault": {
-   "address": "0x1BBf00c9d7BaC15D9f33eD062037Eb8fb111eBf9",
-   "label": "EPKVault 2.4.1 guard demo vault (proxy)",
-   "codeHash": "0x977344e1e5061d2263e439dd020b5d5d5d721448701c6f8d4ef63c80bebd7502",
+   "address": "0xE6466cCa2035F570F82ad8f270950ac83b0c0c3F",
+   "label": "EPKVault 2.4.2 guard demo vault (proxy)",
+   "codeHash": "0x12e401a7d173feed4168e457b44e8c58a1a6c35365f079b4a636a2a04648063d",
    "artifact": "out/EPKVaultFactory.sol/EPKVaultProxy.json",
    "proxyImplementation": "implementation",
-   "createdAtBlock": 150077411
+   "createdAtBlock": 150422384
   },
   "dexGuard": {
-   "address": "0x9B67712dfe24C3325c2D9459eC27f6EF347F5Bc7",
+   "address": "0x75d88947272Cb7801FFcD5BC8ff1b58E322A93b0",
    "label": "DexGuard (with the 2026-11-08 fixes)",
-   "codeHash": "0x4f77331e81c409a37f42865580f80c5df1e7153cbd7c236bb7ed899504f19e50",
+   "codeHash": "0x9c2d9fbe7d703aa381d65c0700afcc111ec98d31460c98b1ff5980f8f90eecd1",
    "artifact": "out/DexGuard.sol/DexGuard.json"
   },
   "threatFeed": {
-   "address": "0x6866E70C1178eFb239015C1813A3034358aB12B9",
+   "address": "0x40F35DF9B6Ff7BcE360DD51B73B529340dE47a90",
    "label": "ThreatFeed V2 (ThreatFeedGuard)",
-   "codeHash": "0x87f45e0da8210e753391a3ba986da0eef4cbb884cb19c53eb60ac336a607878d",
+   "codeHash": "0xbf34129e55a39cf998734701f6c99e9b0c1834d9ed24926c399b3d39dd27c578",
    "artifact": "out/ThreatFeedGuard.sol/ThreatFeedGuard.json"
   },
   "compositeGuard": {
-   "address": "0xDC476856BFC361F4b9Ac29bB23e871f9EEB008fC",
+   "address": "0x58845d95C1B9226fcE2676d8d07F911266D89E1e",
    "label": "CompositeGuard (ThreatFeed V2 + DexGuard)",
-   "codeHash": "0xec580d16860a86cd22d1fca9775c64d1c40239c209e3e48fd241238d0a9f967b",
+   "codeHash": "0x8221d3add2053b371e715b9c7078a68baa11828f02657e3d19498caac4f10314",
    "artifact": "out/CompositeGuard.sol/CompositeGuard.json"
   },
   "token": {
@@ -108,8 +108,8 @@
  "transactions": [
   {
    "step": "D1",
-   "what": "setup: admin puts the demo pool at the Chainlink price (sells 0.040131199523183527 freshly minted tUSD into it)",
-   "tx": "0xca0164764c258ae1d933f08a804cdeae83ab5cf57bcf96e429837ddf13a8b7f6",
+   "what": "setup: admin puts the demo pool at the Chainlink price (sells 0.25654607250144809 freshly minted tUSD into it)",
+   "tx": "0xac4dac34cf719293c552a585618de4b9d6d3ddffa9252c62e64632161e265bf1",
    "from": "admin",
    "to": "router",
    "expect": "success",
@@ -122,15 +122,15 @@
       "tusdPool"
      ],
      "data": [
-      "0.040131199523183527"
+      "0.25654607250144809"
      ]
     }
    ]
   },
   {
    "step": "D2",
-   "what": "admin creates a new EPKVault 2.4.1 through the PUBLIC 2.4.1 factory (5-minute test-network upgrade clocks)",
-   "tx": "0x6a48f22e1c5705a50cb132375af59ea3ea2f627d93bc3fa2278deed7108de837",
+   "what": "admin creates a new EPKVault 2.4.2 through the PUBLIC 2.4.2 factory (5-minute test-network upgrade clocks)",
+   "tx": "0xc1bdce4b3065bb3a5adb74123a79991d1216199172a51058ca4fab9ef1390056",
    "from": "admin",
    "to": "factory",
    "expect": "success",
@@ -148,7 +148,7 @@
   {
    "step": "D3",
    "what": "trading policy for the operator key, guarded by ThreatFeed V2 + DexGuard",
-   "tx": "0x1770b537375438303a95a2fa11863e7c929dbc4310f30e6a026a185e49d7efc2",
+   "tx": "0x350cb0a18d71a99c7855df3a9baf5227f8394e5aa59adf5525e346a063e8a413",
    "from": "admin",
    "to": "vault",
    "expect": "success",
@@ -166,7 +166,7 @@
   {
    "step": "D4",
    "what": "agent-session envelope 1 gets the same guard (envelope 2 stays unguarded on purpose)",
-   "tx": "0xa54e0e799f3159c8b4b2437646a38368bda67ef919ff2c3835d39fddc06ff5a1",
+   "tx": "0xf45f470a1377642ce6d54a36397cbc2d7d0683bcc746b1cdb500c5422ef4c4f3",
    "from": "admin",
    "to": "vault",
    "expect": "success",
@@ -184,7 +184,7 @@
   {
    "step": "D5",
    "what": "setup finished: from now on every loosening needs the 5-minute timelock",
-   "tx": "0x6099ebae0809ed77695aff9a979515ade5dd7bf5ad477614d96910cd140158b2",
+   "tx": "0x4476435af47a6675443586a8789c8b7a2b5f588ed9946bcafc80313dbde02880",
    "from": "admin",
    "to": "vault",
    "expect": "success",
@@ -196,9 +196,30 @@
    ]
   },
   {
+   "step": "P1",
+   "what": "before trading: admin puts the demo pool at the Chainlink price (sells 0.028663595271778181 freshly minted tUSD into it)",
+   "tx": "0xe2e3729e007a7a41b6742e8285ade06083197f049452c15d8d6bba66af1d00a2",
+   "from": "admin",
+   "to": "router",
+   "expect": "success",
+   "events": [
+    {
+     "emitter": "token",
+     "event": "Transfer(address,address,uint256)",
+     "indexed": [
+      "admin",
+      "tusdPool"
+     ],
+     "data": [
+      "0.028663595271778181"
+     ]
+    }
+   ]
+  },
+  {
    "step": "S1",
    "what": "operator: vault swaps 0.0001 BNB for tUSD on PancakeSwap \u2014 at a fair price, output to the vault",
-   "tx": "0x8acfb19075b05958a0bd3ce4dcc4b1bed1b15c7059acc1a5c13f25bf115379e9",
+   "tx": "0xb8daa185a52a307a9d8bfbbdad47b5be1f634608adf5cf5e382b582c065ec81d",
    "from": "operator",
    "to": "vault",
    "expect": "success",
@@ -232,7 +253,7 @@
       "vault"
      ],
      "data": [
-      "0.044878247878628193"
+      "0.046194522391257842"
      ]
     }
    ]
@@ -240,7 +261,7 @@
   {
    "step": "S2",
    "what": "operator: vault sells 0.05 tUSD for BNB (approve, swap, allowance reset)",
-   "tx": "0xfb3d7279a1bd0f36019d50b0b24354843eea3f2d7e88271e775a2a03304e7fa8",
+   "tx": "0xa3d74369ffd17da95eccf0ec855611e4f62362f843d1246d5218315a61cdd9cd",
    "from": "operator",
    "to": "vault",
    "expect": "success",
@@ -270,7 +291,7 @@
   {
    "step": "S3",
    "what": "operator: vault pays the supplier 1 tUSD (plain payments pass the guards)",
-   "tx": "0xc8189614292262c33bcadc6413594c609350be746dcc091efae58c76b7ed2d35",
+   "tx": "0x352a3dfd483d165a2b4a0109fc7d6dcf4e3dd3e6547c6c835b69df9974847670",
    "from": "operator",
    "to": "vault",
    "expect": "success",
@@ -291,7 +312,7 @@
   {
    "step": "S4",
    "what": "session manager opens an AI-agent session in the GUARDED envelope 1",
-   "tx": "0xd710756dbc30d629b64866f1f08eda6b49c62bd33093ac2c25d31e6bf6ffad90",
+   "tx": "0xcf64d7f8a894458e5b6cf0dd6850a8d1745cd6504ab6a41e0c8205664d00d5b0",
    "from": "sessionManager",
    "to": "vault",
    "expect": "success",
@@ -310,7 +331,7 @@
   {
    "step": "S5",
    "what": "session manager opens an AI-agent session in the UNGUARDED envelope 2",
-   "tx": "0x314b5af50ffc894f22571d8cb4bcc7eb572e356b8a7cb71946735fc06c71c531",
+   "tx": "0xeab8e398bb8d17e795d038fdf11f4da8fdf3819614a1cb99a1dfc9cacc2b90d7",
    "from": "sessionManager",
    "to": "vault",
    "expect": "success",
@@ -329,7 +350,7 @@
   {
    "step": "S6",
    "what": "AI agent, on its own, swaps 0.0001 BNB for tUSD inside the guarded session",
-   "tx": "0x0fe270c6c513c378ade8f9186d6ae81f047c52ad54f03a35b1927cfe478098ae",
+   "tx": "0xa03216d6bcd6494bef619653f3262bdc897fb992975828440e245450ac1137e3",
    "from": "agent",
    "to": "vault",
    "expect": "success",
@@ -351,15 +372,15 @@
       "vault"
      ],
      "data": [
-      "0.044905064544269849"
+      "0.046214596205230195"
      ]
     }
    ]
   },
   {
    "step": "A3",
-   "what": "operator key signs a swap on the REAL WBNB/BUSD pool at that pool's own quote \u2014 in that block the pool paid 4.1 % more than the Chainlink price (the guard refuses only a price more than 1 % below it), so it is a fair trade and the guard lets it through (a bad price is refused in A2)",
-   "tx": "0x1c2ad17f0022ace0da4af2b40c763f36b833a0b7ef4d26cf8e238bbb85745dc0",
+   "what": "operator key signs a swap on the REAL WBNB/BUSD pool at that pool's own quote \u2014 in that block the pool paid 0.8 % more than the Chainlink price (the guard refuses only a price more than 1 % below it), so it is a fair trade and the guard lets it through (a bad price is refused in A2)",
+   "tx": "0x9183f6c570b0339695b7db259c133eacddc15a983ff6a2ae51ad7179656d7888",
    "from": "operator",
    "to": "vault",
    "expect": "success",
@@ -381,7 +402,7 @@
       "vault"
      ],
      "data": [
-      "0.046974187551851859"
+      "0.046763977817160199"
      ],
      "unit": "BUSD"
     }
@@ -390,7 +411,7 @@
   {
    "step": "A1",
    "what": "operator key signs a swap whose output goes to the attacker",
-   "tx": "0x07aca4b3dab408ba5f6f496435a0f020131ef93bafc44c4bf6f9a3fe7e599c56",
+   "tx": "0x1fe9235114d54cabffcdad7d1e1c1b4d35df8244080ab9e54b849b64742935a3",
    "from": "operator",
    "to": "vault",
    "expect": "reverted",
@@ -399,7 +420,7 @@
   {
    "step": "A2",
    "what": "operator key signs a swap that accepts any price (minimum out = 1)",
-   "tx": "0x0f83ea0e63aa284f9357a914e442346e3aba29aa4ac8a1d8cc021c21e4c69e31",
+   "tx": "0x4a211195680afda2686d26ad03b01c9b36243a0826bb24318fe5d7042c2775a2",
    "from": "operator",
    "to": "vault",
    "expect": "reverted",
@@ -408,7 +429,7 @@
   {
    "step": "A4",
    "what": "operator key uses an unsupported router function (fee-on-transfer variant)",
-   "tx": "0xcb748ae78e96bac9b4593e3e19081cfcb71665926644b97095e159c0e68d7115",
+   "tx": "0x21d577de99ae3136d6006893ffae3184efe558c0d531e239ef73685ee8ace2d6",
    "from": "operator",
    "to": "vault",
    "expect": "reverted",
@@ -417,7 +438,7 @@
   {
    "step": "A5",
    "what": "operator key signs a swap valid for 2 days (to run later at a worse price)",
-   "tx": "0x59e1241e5560bd14de82a3d659a3ac433ee20474312dbfe480bbb9d63e722d31",
+   "tx": "0xbdc8aa63bcf8131b503f0cce7be78c5abf2459faa8dc3f12080b466432129335",
    "from": "operator",
    "to": "vault",
    "expect": "reverted",
@@ -426,7 +447,7 @@
   {
    "step": "A6",
    "what": "operator key approves a non-router (the supplier) to pull tUSD",
-   "tx": "0xe31d1ebd426a5e33a8b297311fe9a2ac5e9256febe816cf7ca6d6a3e1b4a9b66",
+   "tx": "0x5f700787b9d76f3960ef79d5e6331b5f42a002d6599b73c425540382ef19425e",
    "from": "operator",
    "to": "vault",
    "expect": "reverted",
@@ -435,7 +456,7 @@
   {
    "step": "A7",
    "what": "operator key swaps into a token that is not on the guard's list (CAKE)",
-   "tx": "0x19f998225a75db570920da5f982c4200820557df1091b7d0f68a4ad34a63f90b",
+   "tx": "0x9ac8e0703845aa3ff796f8ff05e389aca38e0cf06aea4483155f4d13b6ffaac1",
    "from": "operator",
    "to": "vault",
    "expect": "reverted",
@@ -444,7 +465,7 @@
   {
    "step": "A8",
    "what": "AI agent (guarded session) sends a swap's output to the attacker",
-   "tx": "0x0f5ffa08a4524965f64e60fd74663e5df4b903053ee06a3dcc059eacabeb728d",
+   "tx": "0x7430e28e44afcb6f0e62eddad12e27d3cb7d04ef85cd588a3781cc3c25857fad",
    "from": "agent",
    "to": "vault",
    "expect": "reverted",
@@ -453,7 +474,7 @@
   {
    "step": "A9",
    "what": "AI agent uses the UNGUARDED session to call the router \u2014 the other path",
-   "tx": "0x0d474fd0c405006950c784e97f88e22bef202da129bf7ef286d9f0dc6c758eb4",
+   "tx": "0xfb49ccfb7a8eaadc5ec26b9b52be2bdcfd5bfc4bec11e9d4c58ef8c8381919eb",
    "from": "agent",
    "to": "vault",
    "expect": "reverted",
@@ -462,7 +483,7 @@
   {
    "step": "A10",
    "what": "admin key tries to remove the session guard without the timelock",
-   "tx": "0x6841d0d24e4cc29f16a0d2cb6108fc88cf919d93fa593e7a7de73f89d810d11a",
+   "tx": "0x6b8d1b24218b723e8e1fa8fced03d5c7bd32c0b7abc4fe3f78f70e8196fbe987",
    "from": "admin",
    "to": "vault",
    "expect": "reverted",
@@ -471,16 +492,16 @@
   {
    "step": "A11",
    "what": "operator key parks 1 tUSD at the router, where anyone could sweep it",
-   "tx": "0x6f53dcf322694295f8c88a7e0e2e571b5ffd4ea916418e9f4aefd6f88ce1655f",
+   "tx": "0x7c36125c63ed2485b430bd3a8e5e0c8b18ce98f6ddbbf211665afb3bcd41303b",
    "from": "operator",
    "to": "vault",
    "expect": "reverted",
-   "error": "RecipientNotAllowed(address)"
+   "error": "DestinationNotAllowed(address)"
   },
   {
    "step": "A12",
    "what": "ThreatFeed V2: a responder blocks the supplier (reported as a drainer) \u2014 instantly",
-   "tx": "0x961558f6bdfeef219bac68cef531d2a7598824f0c38b24552fd35f5a91110b64",
+   "tx": "0x4fc2097da10657f38d556363664d19abf495c5aa19510a58e380f9486b5552e3",
    "from": "responder",
    "to": "threatFeed",
    "expect": "success",
@@ -498,7 +519,7 @@
   {
    "step": "A13",
    "what": "after the block: operator key tries to pay the supplier again",
-   "tx": "0x745b08662f88777b3f53f40a184695d68904ece1fb56fa039434d981544f4e8f",
+   "tx": "0x9f94a2cc5f1493b2504873d15df823ceab16659095e7bc75f25e87401dbc6021",
    "from": "operator",
    "to": "vault",
    "expect": "reverted",
@@ -509,8 +530,8 @@
  "attackWindows": [
   {
    "label": "attacks A1-A13 (no tUSD may leave the vault)",
-   "fromBlock": 150077663,
-   "toBlock": 150077780
+   "fromBlock": 150423955,
+   "toBlock": 150424527
   }
  ]
 }

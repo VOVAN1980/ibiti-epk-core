@@ -49,7 +49,7 @@ contract DemoEvacuation is Script {
         string memory json = vm.serializeBytes(
             o, "i_guardianEvacuates", abi.encodeCall(IEPKVaultEmergency.evacuate, (new address[](0)))
         );
-        vm.writeJson(json, OUT());
+        EPKDemoNetwork.save(json, OUT());
     }
 
     function evacuate() external {

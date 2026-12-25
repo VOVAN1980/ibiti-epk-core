@@ -32,12 +32,12 @@ nobody can choose where the money goes, how much, or attach any call.
 |---|---|
 | `coldWallet` | one address per vault (new storage, appended). Zero = evacuation is off |
 | Setting it | during setup: directly by the admin. After setup: only through the timelock with `setColdWallet(address)`, waiting **max(3 × delay, 2 days)** on production networks and **3 × delay** on test networks (15 minutes with the 5-minute test delay). Any guardian or the recovery key can cancel it; a `panic` cancels it |
-| Allowed values | not zero, not the vault, not the admin, a guardian, the recovery key, the session manager or the co-signer — the cold wallet must not share a key with any role that runs the vault |
-| `evacuate(address[] tokens)` | callable by a **protective role** (see §4). Sends the **whole balance** of each listed asset to `coldWallet`; an empty list means every tracked asset. Only tracked assets and native coin; nothing else is called |
-| Side effects | the same as `panic`: the vault is paused and every policy, session and pending ordinary change is revoked (epoch bump). Limits are neither checked nor consumed: this is the only unlimited path, and its destination is fixed |
+| Allowed values | zero (switches evacuation off, through the same timelock), otherwise not the vault, not the admin, a guardian, the recovery key, the session manager, the co-signer or the evacuator — the cold wallet must not share a key with any role that runs the vault |
+| `evacuate(address[] tokens)` | callable by a **protective role** (see §4). Sends the **whole balance** of each listed asset to `coldWallet`; an empty list means every tracked asset. Only tracked assets, native coin too only if it is tracked (`setAsset(NATIVE, …)`); nothing else is called |
+| Side effects | the same as `panic`, also on a vault that is paused already: the vault is paused and every policy, session and pending ordinary change is revoked (epoch bump). The removal or replacement of a guardian and the recovery key's new admin go on, as after a panic: `cancel` those that are not yours. One more goes on when the **recovery key** evacuates: its own replacement (the one scheduled last), so a stolen recovery key cannot keep ending it. Limits are neither checked nor consumed: this is the only unlimited path, and its destination is fixed |
 | A token that refuses | the whole call reverts and names the token; evacuate again without it (the list parameter exists for this) |
 | Events | `ColdWalletSet(address)`, `Evacuated(address token, uint256 amount, address to, address by)` |
-| Errors | `NoColdWallet()`, `NotProtectiveRole()`, `UntrackedAsset(token)` (existing), `BadRole(address)` (existing) |
+| Errors | `NotEvacuator()`, `NoColdWallet()`, `SetupNotFinished()`, `UntrackedAsset(token)`, `TokenCallFailed(token)`, `BadRole(address)` |
 
 Untracked tokens are never touched by evacuation: calling an arbitrary contract under the vault's identity is
 exactly what EPK forbids. The owner moves them through an ordinary timelocked operation.
@@ -75,17 +75,17 @@ job. If the extra role costs too much code size (§6), fall back to A, not B.
 
 | # | Attacker holds | Tries to | Expected result |
 |---|---|---|---|
-| E1 | an agent / session / policy key | call `evacuate`, or put `evacuate` / `setColdWallet` in a batch | refused (`NotProtectiveRole`; `BadTarget` for the batch) |
+| E1 | an agent / session / policy key | call `evacuate`, or put `evacuate` / `setColdWallet` in a batch | refused (`NotEvacuator`; `BadTarget` for the batch) |
 | E2 | the admin key | set the cold wallet to their own address and evacuate | the change waits max(3 × delay, 2 days); the Watchtower or any guardian cancels it; a `panic` kills it; evacuation meanwhile goes only to the old cold wallet |
 | E3 | the admin key | evacuate to grief the owner | funds land in the owner's cold wallet; the vault is paused — disruption, no loss |
-| E4 | a guardian key (option B only) / the evacuator key (option C) | evacuate repeatedly | as E3; the owner removes the key through the timelock |
+| E4 | the evacuator key, or the recovery key | evacuate again and again, so that pending changes die — also the removal of that very key | the admin or any guardian removes the evacuator **at once**; the replacement of the recovery key outlives the evacuations of that key, so it takes its 3 × delay and no longer. Changes of guardians go on too; all others end until the stolen key is gone |
 | E5 | the cold wallet key only | get funds out | nothing: the cold wallet cannot trigger evacuation |
 | E6 | the cold wallet key **and** a trigger key | steal everything | possible by design — this is why the cold wallet must be offline (hardware or multisig) and never share a key with a vault role (§2) |
 | E7 | the recovery key | redirect the cold wallet | cannot schedule it (admin only); can only cancel |
 | E8 | a malicious cold wallet contract | re-enter the vault while receiving coin | refused by the shared reentrancy lock |
-| E9 | a token that reverts or charges fees | block the evacuation of other assets | the call names the token; evacuate the rest with an explicit list; fee tokens: no third party gains |
+| E9 | a token that reverts, charges fees or cannot say its balance | block the evacuation of other assets | the call names the token; evacuate the rest with an explicit list; fee tokens: no third party gains |
 | E10 | an attacker racing the owner | schedule a cold-wallet change right after a panic | the change is a normal (not panic-exempt) operation: the next `panic` or any guardian kills it |
-| E11 | anyone | evacuate when no cold wallet is set | refused (`NoColdWallet`) |
+| E11 | anyone | evacuate when no cold wallet is set, or before the setup is finished | refused (`NoColdWallet`, `SetupNotFinished`) |
 | E12 | the admin key, after an upgrade | rely on a cold-wallet change scheduled under the previous release | dies with the upgrade (ordinary operations are bound to the release that scheduled them) |
 
 ## 6. Engineering constraint: code size
@@ -102,10 +102,10 @@ limit. So the code lives in a module:
   immutable. The module is therefore part of the same release: the registry's pin of the implementation fixes
   the address, and the code at that address was created by the implementation's own creation code (checked
   byte for byte against this repository's build like every contract in the evidence).
-- `evacuate`, `setColdWallet` and `setEvacuator` are called **on the vault** (interface `IEPKVaultEmergency`,
+- `evacuate`, `setColdWallet`, `setEvacuator`, `setSpender` and `isSpender` are called **on the vault** (interface `IEPKVaultEmergency`,
   in the SDK's vault ABI). The vault has no code of its own for them: its fallback runs the module's code on the
   vault's storage (`delegatecall`); the module has no other functions, so any other unknown call still reverts.
-  Called directly, the module has no admin, no cold wallet and no assets, so every call fails.
+  Called directly, the module has no admin, no cold wallet and no assets, so every call that would change something fails.
 - Never by removing protections or the views the SDK and scripts rely on (`getExecuteDigest`, …).
 
 Storage: `coldWallet` is appended after all existing storage (the layout stays append-only, checked in CI). A

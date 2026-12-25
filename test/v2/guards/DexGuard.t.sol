@@ -154,6 +154,11 @@ contract DexGuardUnitTest is Test {
         wbnbFeed.set(0);
         vm.expectRevert(abi.encodeWithSelector(DexGuard.BadPrice.selector, address(wbnb)));
         guard.price(address(wbnb));
+        for (uint256 i = 0; i < 2; i++) { // exactly at a bound: what a clamped feed reports
+            wbnbFeed.set(i == 0 ? int256(1e8) : int256(100_000e8));
+            vm.expectRevert(abi.encodeWithSelector(DexGuard.BadPrice.selector, address(wbnb)));
+            guard.price(address(wbnb));
+        }
         wbnbFeed.set(0.5e8); // below the sanity bound
         vm.expectRevert(abi.encodeWithSelector(DexGuard.BadPrice.selector, address(wbnb)));
         guard.price(address(wbnb));
@@ -315,7 +320,7 @@ contract DexGuardUnitTest is Test {
     /// The minimum-out rule is exactly "fair value minus slippage", at any price.
     function testFuzz_minimumOutBoundary(uint256 amountIn, uint256 bnbPrice, uint256 minOut) public {
         amountIn = bound(amountIn, 1e6, 50_000e6);
-        bnbPrice = bound(bnbPrice, 1e8, 100_000e8);
+        bnbPrice = bound(bnbPrice, 1e8 + 1, 100_000e8 - 1); // inside the sanity bounds
         wbnbFeed.set(int256(bnbPrice));
         // the guard rounds a minimum output up (in the vault's favour)
         uint256 fair = Math.mulDiv(Math.mulDiv(amountIn, 1e18, 1e6, Math.Rounding.Ceil), 1e18, bnbPrice * 1e10, Math.Rounding.Ceil);

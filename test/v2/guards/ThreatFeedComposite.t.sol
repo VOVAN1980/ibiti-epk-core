@@ -11,7 +11,16 @@ import {RejectAllValidator} from "../V2Mocks.sol";
 import {MockV2Router} from "./GuardMocks.sol";
 import {GuardBase} from "./GuardBase.sol";
 
-/// ThreatFeed V2 and CompositeGuard, on a real vault 2.1.0 whose trading policy runs DexGuard AND the feed.
+/// A validate-only validator with state of its own, keyed by the caller.
+contract CountingValidator {
+    mapping(address => uint256) public calls;
+
+    function validate(uint256, address, address, address, uint256, bytes calldata) external {
+        calls[msg.sender]++;
+    }
+}
+
+/// ThreatFeed V2 and CompositeGuard, on a real vault whose trading policy runs DexGuard AND the feed.
 contract ThreatFeedCompositeTest is GuardBase {
     ThreatFeedGuard feed;
     CompositeGuard composite;
@@ -121,6 +130,54 @@ contract ThreatFeedCompositeTest is GuardBase {
         assertFalse(feed.blocked(friend));
     }
 
+    /// An unblock nobody finished lapses: a year later a stranger cannot surprise everybody with it.
+    function test_forgottenUnblockLapses() public {
+        _block(friend);
+        address[] memory a = _list(friend);
+        vm.prank(feedOwner);
+        feed.scheduleUnblock(a);
+        uint256 readyAt = _now() + 1 days;
+        vm.warp(readyAt + 14 days + 1);
+        vm.prank(attacker);
+        vm.expectRevert(abi.encodeWithSelector(ThreatFeedGuard.Lapsed.selector, friend, readyAt));
+        feed.executeUnblock(a);
+        vm.prank(feedOwner);
+        feed.scheduleUnblock(a); // the owner starts again
+        vm.warp(_now() + 1 days + 14 days);
+        feed.executeUnblock(a);
+        assertFalse(feed.blocked(friend));
+    }
+
+    /// Amounts and lengths are scanned as if they were addresses: small numbers cannot be blocked.
+    function test_smallNumbersCannotBeBlocked() public {
+        address[] memory a = _list(address(2)); // the length of every two-token path
+        vm.prank(responder);
+        vm.expectRevert(abi.encodeWithSelector(ThreatFeedGuard.NotAnAddress.selector, address(2)));
+        feed.blockAddresses(a, "typo");
+    }
+
+    /// A path that starts off the word boundary is invisible to the feed, so DexGuard refuses it.
+    function test_misalignedPathIsRefused() public {
+        _block(address(cake));
+        uint256 minOut = guard.minimumOut(address(usdt), address(cake), 600e6);
+        bytes memory good = abi.encodeCall(
+            MockV2Router.swapExactTokensForTokens, (600e6, minOut, _path(address(usdt), address(cake)), address(vault), _now() + 60)
+        );
+        _execFails(
+            pid, OP_PK, _approveSwap(address(usdt), address(v2), 600e6, 0, good),
+            abi.encodeWithSelector(ThreatFeedGuard.BlockedAddress.selector, address(cake))
+        );
+        // the same call with the path one byte further on, which a router decodes just as well
+        bytes memory shifted = abi.encodePacked(
+            MockV2Router.swapExactTokensForTokens.selector, uint256(600e6), minOut, uint256(0xa1), uint256(uint160(address(vault))),
+            _now() + 60, bytes1(0), uint256(2), uint256(uint160(address(usdt))), uint256(uint160(address(cake)))
+        );
+        assertFalse(feed.isCallBlocked(address(v2), shifted), "the feed alone sees nothing");
+        _execFails(
+            pid, OP_PK, _approveSwap(address(usdt), address(v2), 600e6, 0, shifted), abi.encodeWithSelector(DexGuard.BadPath.selector)
+        );
+    }
+
     function test_reblockCancelsPendingUnblock() public {
         _block(friend);
         vm.prank(feedOwner);
@@ -160,7 +217,7 @@ contract ThreatFeedCompositeTest is GuardBase {
 
     /// An address hidden anywhere in the arguments — any word position — is found.
     function testFuzz_blockedAddressAnywhereInArgs(uint8 position, uint8 words, address bad) public {
-        vm.assume(bad != address(0));
+        vm.assume(uint160(bad) > type(uint32).max);
         words = uint8(bound(words, 1, 20));
         position = uint8(bound(position, 0, words - 1));
         _block(bad);
@@ -219,5 +276,25 @@ contract ThreatFeedCompositeTest is GuardBase {
         vm.expectRevert(RejectAllValidator.Rejected.selector);
         c.validate(0, address(0), address(0), address(usdt), 0, "");
         c.afterBatch(0); // legacy children are skipped after the batch
+
+        // a validator that has disappeared refuses everything: a call to an address without code "succeeds"
+        vm.etch(kids[1], "");
+        vm.expectRevert();
+        c.validate(0, address(0), address(0), address(usdt), 0, "");
+    }
+
+    /// A legacy validator that counts per caller would count every vault, and every stranger, as one. It is refused.
+    function test_legacyChildThatWritesIsRefused() public {
+        address[] memory kids = new address[](1);
+        kids[0] = address(new CountingValidator());
+        bool[] memory legacy = new bool[](1);
+        legacy[0] = true;
+        CompositeGuard c = new CompositeGuard(kids, legacy);
+        vm.prank(attacker);
+        (bool ok,) = address(c).call{gas: 200_000}(
+            abi.encodeCall(CompositeGuard.validate, (0, address(0), address(0), address(usdt), 0, ""))
+        );
+        assertFalse(ok);
+        assertEq(CountingValidator(kids[0]).calls(address(c)), 0);
     }
 }

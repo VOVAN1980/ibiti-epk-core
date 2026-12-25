@@ -1,12 +1,12 @@
 {
   "chainId": 5611,
-  "codehash": "0x9356a66ecb3c4762894cc3d7521b9a70b2aa95dd6d2e5b8f8ad5698d6bf07cec",
+  "codehash": "0x227f36d8af6f9b6b3b258d23e9f6337ccbcbeb43fe5b040fafb013b89850ee3e",
   "deployer": "0xA2BD166173925E5b8E640f091b0f3bEcBbBE15f8",
-  "emergencyModule": "0xeD3e6286eD0cCc0d9852f91fFDffB506b5F40B0e",
-  "factory": "0x54F86671760437E672CA555c6F429D75aBba5611",
-  "implementation": "0x8b83BABACdC7E477F40Bd11c92CcBb8b692D4566",
-  "registry": "0x3Bb2d763d6171b355F8110b7ad695773d9d1de92",
+  "emergencyModule": "0x592c4cD1AF935fcC8b06bF738de66322Bba1DA3f",
+  "factory": "0xE2B458e55C9A580466bb3A283bc9b7942F9b3eCF",
+  "implementation": "0x76F4A114c50092e1022473eF6c6da15c8c6723B1",
+  "registry": "0x2Bab9ed8E900CCF320D64F0123d2C8aE7c90Cbbd",
   "council": "0x714889FEae680E012302679130AE880B010b9560",
   "token": "0xD0F6C69aD004230b4383B72Dc848701e566BeA7C",
-  "version": 20401
+  "version": 20402
 }

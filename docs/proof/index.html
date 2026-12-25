@@ -94,7 +94,7 @@ directly against <span class="net-name">BSC Testnet</span>.</p>
 <div class="note"><b>What this is and is not.</b> These are verified test scenarios on <span class="net-name">BSC Testnet</span> with a test token
 (eUSD). They prove that the listed protections worked in these scenarios. They are not a guarantee that no
 vulnerabilities exist. EPK v2 has not yet been independently audited; nothing goes to mainnet before an audit.
-<br><b>New, in development:</b> protected swaps for trading bots and AI agents (guards on EPKVault 2.4.1) have their
+<br><b>New, in development:</b> protected swaps for trading bots and AI agents (guards on EPKVault 2.4.2) have their
 own live proof on a separate demo vault — <a href="guards.html">Protected swaps</a>.</div>
 
 <div class="tiles">
@@ -124,7 +124,7 @@ own live proof on a separate demo vault — <a href="guards.html">Protected swap
   <p>The worst case: an attacker holds the vault's real admin key. Every change that could let money out has to
   wait in the vault's timelock, and any guardian may cancel it while it waits. The EPK Watchtower is a guardian
   that keeps watching while it runs. In steps <b>W1–W3</b> the attacker scheduled "allow payments to my address"; the Watchtower
-  cancelled it <span id="w-time">8 blocks (3.6 seconds)</span> later, and the attacker's attempt to push it through anyway was rejected with
+  cancelled it <span id="w-time">15 blocks (6.8 seconds)</span> later, and the attacker's attempt to push it through anyway was rejected with
   <code>UnknownOperation</code> — the change no longer existed. All three transactions are checked in the tables
   on this page. <a data-tree="watchtower">How the Watchtower works</a>.</p>
 </section>
@@ -134,7 +134,7 @@ own live proof on a separate demo vault — <a href="guards.html">Protected swap
   <p>When control is lost, the owner moves everything to safety in one transaction — but only to the cold wallet
   registered in advance, so nobody can choose a destination in the moment of the emergency. In step <b>E1</b> the
   attacker with the stolen admin key tried to point that cold wallet at their own address; the Watchtower cancelled
-  it <span id="e-time">14 blocks (6.3 seconds)</span> later (<b>E2</b>), and executing it anyway was rejected with
+  it <span id="e-time">10 blocks (4.5 seconds)</span> later (<b>E2</b>), and executing it anyway was rejected with
   <code>UnknownOperation</code> (<b>E3</b>). A guardian's attempt to evacuate was refused with
   <code>NotEvacuator</code> (<b>E4</b>) — guardians stop, they never move funds. Then the owner's recovery key
   evacuated all 9,940 eUSD to the registered cold wallet and paused the vault (<b>E5</b>). Every step is checked in
@@ -223,7 +223,7 @@ const REPO = "VOVAN1980/ibiti-epk-core";
 const NETS = {
   bsc: {
     name: "BSC Testnet", key: "bsc-testnet", doc: "docs/TESTNET_V2.md", explorer: "https://testnet.bscscan.com",
-    commit: (window.EPK && window.EPK.COMMIT) || "bca396a131b7eedbea5216e857bb6d8e5cc334e5",
+    commit: (window.EPK && window.EPK.COMMIT) || "b72e7fd2b2029b924cc7acf9beee43e8e3cd8977",
     nodes: [  // tested 2026-11-08
       "https://bsc-testnet.bnbchain.org",        // BNB Chain's own node: every transaction, but only the latest state, no logs
       "https://97.rpc.thirdweb.com",             // keeps old state and event logs (archive); strict rate limit, so asked second
@@ -233,17 +233,17 @@ const NETS = {
   opbnb: {
     name: "opBNB Testnet", key: "opbnb-testnet", doc: "docs/TESTNET_OPBNB.md", explorer: "https://testnet.opbnbscan.com",
     commit: window.EPK && window.EPK.COMMIT_OPBNB,
-    watchtowerTime: "24 blocks (6 seconds; opBNB makes a block every 0.25 s)",
-    coldWalletTime: "23 blocks (5.8 seconds)",
-    nodes: [  // tested 2026-11-14
+    watchtowerTime: "34 blocks (8.5 seconds; opBNB makes a block every 0.25 s)",
+    coldWalletTime: "33 blocks (8.3 seconds)",
+    nodes: [  // old state tested again 2026-12-24
       "https://opbnb-testnet-rpc.bnbchain.org",  // BNB Chain's own node: transactions and logs, recent state only
-      "https://5611.rpc.thirdweb.com",           // keeps old state (archive); logs only over 1,000 blocks at a time
+      "https://5611.rpc.thirdweb.com",           // recent state only since December 2026; logs 1,000 blocks at a time
       "https://opbnb-testnet.publicnode.com",    // recent state and logs
     ],
-    nodesNote: "The defaults, tested 2026-11-14: <code>opbnb-testnet-rpc.bnbchain.org</code> — BNB Chain's own node: "
-      + "transactions and event logs, but only recent state; <code>5611.rpc.thirdweb.com</code> — keeps old state, event logs "
+    nodesNote: "The defaults, tested 2026-12-24: <code>opbnb-testnet-rpc.bnbchain.org</code> — BNB Chain's own node: "
+      + "transactions and event logs, but only recent state; <code>5611.rpc.thirdweb.com</code> — recent state, event logs "
       + "1,000 blocks at a time; <code>opbnb-testnet.publicnode.com</code> — recent state and logs. No free opBNB node offers "
-      + "execution traces, so every rejection reason here is proven by <b>REPLAY</b>.",
+      + "execution traces, so a rejection reason can only be proven by <b>REPLAY</b>, and since December 2026 these nodes keep the state it needs for about 30 seconds: here it shows as OLD. The answers read during the run are in the repository's verification reports.",
   },
 };
 const NET = NETS[new URLSearchParams(location.search).get("net") === "opbnb" ? "opbnb" : "bsc"];
@@ -454,8 +454,8 @@ async function verify() {
     const tx = await rpc("eth_getTransactionByHash", t.tx), rc = await rpc("eth_getTransactionReceipt", t.tx), found = fromNode("from ");
     log("info", `step ${t.step}  ${t.what}`);
     if (!tx || !rc) {
-      log("old", "  no node asked still returns this transaction (public nodes drop old ones) — open it on the explorer, or put an archive node first");
-      set("x-" + t.tx, pill("warn", "not kept by nodes")); set("a-" + t.tx, pill("warn", "not kept by nodes")); continue;
+      log("old", "  NOT CHECKED: no node asked knows this transaction (dropped, or it never existed) — open it on the explorer, or put an archive node first");
+      set("x-" + t.tx, pill("warn", "no node knows it")); set("a-" + t.tx, pill("warn", "no node knows it")); continue;
     }
     receipts.push(rc);
     const block = parseInt(rc.blockNumber, 16), status = parseInt(rc.status, 16);

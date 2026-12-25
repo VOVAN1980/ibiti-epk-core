@@ -9,6 +9,11 @@ import {EPKVaultFactory} from "../../contracts/v2/EPKVaultFactory.sol";
 import {EPKRegistry} from "../../contracts/v2/EPKRegistry.sol";
 import {TestToken} from "./V2Mocks.sol";
 
+/// Registries deployed with releases 2.4.0 and 2.4.1.
+interface IRegistryBefore {
+    function fastTrack(address implementation) external;
+}
+
 /// A vault created with the REAL 2.4.0 code (the creation code deployed on BSC Testnet and opBNB Testnet,
 /// test/v2/fixtures/) and the real 2.4.0 registry, fully configured and used, upgrades to the current
 /// release: every storage slot stays as it was, and the vault keeps working by the same rules.
@@ -18,7 +23,7 @@ contract EPKVaultUpgrade240Test is Test {
 
     EPKVault old240; // the 2.4.0 implementation, not today's source
     EPKVault current;
-    EPKRegistry registry; // the 2.4.0 registry: no previousReleaseOf / latestRelease
+    EPKRegistry registry; // the 2.4.0 registry: its fastTrack takes only the patch
     EPKVault vault;
     TestToken token;
 
@@ -174,7 +179,7 @@ contract EPKVaultUpgrade240Test is Test {
         _upgrade(vault);
 
         assertEq(_impl(vault), address(current));
-        assertEq(vault.vaultVersion(), 20_401);
+        assertEq(vault.vaultVersion(), 20_402);
         assertEq(token.balanceOf(address(vault)), 985e18);
         assertEq(address(vault).balance, 5 ether);
         assertEq(_settings(), settings, "a setting changed");
@@ -262,7 +267,7 @@ contract EPKVaultUpgrade240Test is Test {
         vm.prank(ibiti);
         registry.proposeRelease(address(current));
         vm.prank(council);
-        registry.fastTrack(address(current));
+        IRegistryBefore(address(registry)).fastTrack(address(current));
         vm.prank(admin);
         vault.scheduleUpgrade(address(current), bytes32("fast"));
         bytes memory op = vault.upgradeOperationData(address(current));
@@ -273,6 +278,6 @@ contract EPKVaultUpgrade240Test is Test {
         vm.warp(_now() + 1);
         vm.prank(admin);
         vault.executeScheduled(op, bytes32("fast"));
-        assertEq(vault.vaultVersion(), 20_401);
+        assertEq(vault.vaultVersion(), 20_402);
     }
 }

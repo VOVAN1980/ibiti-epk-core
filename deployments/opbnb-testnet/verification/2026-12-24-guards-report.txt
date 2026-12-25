@@ -1,0 +1,196 @@
+EPK v2 evidence check — nodes, asked in this order (the next one only when a node has no answer):
+  1. https://opbnb-testnet-rpc.bnbchain.org
+  2. https://5611.rpc.thirdweb.com
+  3. https://opbnb-testnet.publicnode.com
+
+Network
+  OK   chainId 5611 (expected 5611, opBNB Testnet)
+
+Document vs evidence file
+  OK   docs/TESTNET_OPBNB_GUARDS.md and deployments/opbnb-testnet/epk-guards-evidence.json list the same 25 transactions
+  OK   every contract linked in the document is in the evidence file
+
+Contracts and bytecode
+  OK   0x76F4A114c50092e1022473eF6c6da15c8c6723B1  EPKVault 2.4.2 implementation (the current public release): has code (24,452 bytes)
+  OK   code hash 0x227f36d8af6f9b6b3b258d23e9f6337ccbcbeb43fe5b040fafb013b89850ee3e = recorded 0x227f36d8af...
+  OK   registry pins this exact code hash (version 20402, revoked: False)
+         usable by vaults from 2026-12-24 22:18 UTC
+  OK   vaultVersion() = 20402 (claimed 20402)
+  OK   0x2Bab9ed8E900CCF320D64F0123d2C8aE7c90Cbbd  EPKRegistry of the public stack (5-minute test-network release window): has code (3,780 bytes)
+  OK   code hash 0xa1190887019911bb279959cf31217f323d6e968079d60160a03fc2f7562ed42a = recorded 0xa119088701...
+  OK   0xE2B458e55C9A580466bb3A283bc9b7942F9b3eCF  EPKVaultFactory for 2.4.2 — the SDK's public factory: has code (2,331 bytes)
+  OK   code hash 0x255dab94dbaeaca4e9d4167367d49b1e0a30267ba234527f3e1449a8bfb8eb75 = recorded 0x255dab94db...
+  OK   0x7EfdBCaCC113E7F2887A718Ac20dbf2Be5CbBb1B  EPKVault 2.4.2 guard demo vault (proxy): has code (137 bytes)
+  OK   code hash 0x12e401a7d173feed4168e457b44e8c58a1a6c35365f079b4a636a2a04648063d = recorded 0x12e401a7d1...
+  OK   EIP-1967 implementation slot -> implementation (0x76f4a114c50092e1022473ef6c6da15c8c6723b1)
+  OK   0x6eDb1D6F7977F76376efeD1636783F4c4A475874  DexGuard (with the 2026-11-08 fixes): has code (9,400 bytes)
+  OK   code hash 0x375ed244e17afbff207a732ffd16ab56ca993104bd0347987c1e20f419f89107 = recorded 0x375ed244e1...
+  OK   0xC1F7cA79ff3f4309537Db9e8a22860e84C57A848  ThreatFeed V2 (ThreatFeedGuard): has code (3,431 bytes)
+  OK   code hash 0xbf34129e55a39cf998734701f6c99e9b0c1834d9ed24926c399b3d39dd27c578 = recorded 0xbf34129e55...
+  OK   0x251B9939A2F9A5dA21F212De54d7CF127196bFe0  CompositeGuard (ThreatFeed V2 + DexGuard): has code (3,315 bytes)
+  OK   code hash 0x8221d3add2053b371e715b9c7078a68baa11828f02657e3d19498caac4f10314 = recorded 0x8221d3add2...
+  OK   0x30B9761A7843594870aaF13FB1Fdc31d52D8743a  DexGuard on the official opBNB oracle (Binance Oracle BNB / USD), same rules: has code (9,400 bytes)
+  OK   code hash 0x375ed244e17afbff207a732ffd16ab56ca993104bd0347987c1e20f419f89107 = recorded 0x375ed244e1...
+  OK   0x65951ADB8861250c2f1846C0E6EE7cD405F37697  tUSD — the guard demo's test stablecoin (only the demo admin can mint): has code (1,912 bytes)
+  OK   code hash 0x20b2fb33b28d1ea360129475cbeb58c4488a71d8676777a9e4237acd673f8b70 = recorded 0x20b2fb33b2...
+  OK   0x9e12E5071Ed3DACA20a5D196793B9a85B73Cc1D6  fixed $1 test feed for tUSD: has code (656 bytes)
+  OK   code hash 0x5fa00845e589650bb7923507d7cca1cf5b9d7ad696dcebebcb0b02dcb6fb1c9f = recorded 0x5fa00845e5...
+  OK   reports the fixed price 1.00000000 USD (8 decimals)
+  OK   0x53F55Eed509b5Cfe42bf1d3f43967cd03394fb75  fixed BNB / USD test price, $462.74: copied from Chainlink BNB / USD on BSC Testnet (opBNB has no Chainlink feeds): has code (656 bytes)
+  OK   code hash 0x7e90bf3885f5a441929cfeea4bcfe79f3e7e3d04ead4be659521547ef1440d3c = recorded 0x7e90bf3885...
+  OK   reports the fixed price 462.73709166 USD (8 decimals)
+  OK   = the answer of round 36893488147419198012 of Chainlink BNB / USD (0x2514895c72f50D8bd4B4F9b1110F0D6bD2c97526, BSC Testnet)
+  OK   0x62FF25CFD64E55673168c3656f4902bD7Aa5F0f4  PancakeSwap V2 router (opBNB Testnet, not ours): has code (21,990 bytes)
+  OK   code hash 0xd865ef7d9b837c8a212bd27a632e3609da1959767100555e3885fa5d6f08fcc1 = recorded 0xd865ef7d9b...
+  OK   0x015e031356f285aeec188ef719f54d965fb67382  PancakeSwap tUSD/WBNB pool, created by the demo admin at the test BNB price: has code (11,296 bytes)
+  OK   code hash 0x6c493058c785430443392ae3dbbeb57addfc9c80f223772220c0e3ebbf5f2b86 = recorded 0x6c493058c7...
+  OK   0x73110e8602930f01bb584Bc683C5Aa2Fb4D42419  Binance Oracle BNB / USD feed adapter (opBNB Testnet, not ours): has code (6,914 bytes)
+  OK   code hash 0x943467cdb47fd40f2d221a8ba0aef06fb2311aa466b88ea7aedc7ebb04c69496 = recorded 0x943467cdb4...
+
+Transactions
+  D1  0xcf1c746277...  admin creates a tUSD/WBNB pool on PancakeSwap at the test BNB price (0.03 BNB + 13.8821127498 tUSD)
+         block 237373755, 2026-12-24 22:52:45 UTC
+  OK   sent by admin (0x8502c5cfdaf6dbad23995a68735534d813672a71) to router
+  OK   succeeded on-chain
+  OK   event Transfer from token, amounts 13.8821127498 tUSD
+  D2  0x50424d9f2e...  admin creates a new EPKVault 2.4.2 through the PUBLIC 2.4.2 factory (5-minute test-network upgrade clocks)
+         block 237373806, 2026-12-24 22:52:58 UTC
+  OK   sent by admin (0x8502c5cfdaf6dbad23995a68735534d813672a71) to factory
+  OK   succeeded on-chain
+  OK   event VaultCreated from factory
+  D3  0xc3733eb108...  trading policy for the operator key, guarded by ThreatFeed V2 + DexGuard
+         block 237373839, 2026-12-24 22:53:06 UTC
+  OK   sent by admin (0x8502c5cfdaf6dbad23995a68735534d813672a71) to vault
+  OK   succeeded on-chain
+  OK   event PolicyUpdated from vault
+  D3b 0xf2795bd1ff...  a second trading policy for the operator key, guarded by the same DEX rules priced by the official opBNB oracle (Binance Oracle BNB / USD)
+         block 237373868, 2026-12-24 22:53:13 UTC
+  OK   sent by admin (0x8502c5cfdaf6dbad23995a68735534d813672a71) to vault
+  OK   succeeded on-chain
+  OK   event PolicyUpdated from vault
+  D4  0x3fcb9b7009...  agent-session envelope 1 gets the same guard (envelope 2 stays unguarded on purpose)
+         block 237373945, 2026-12-24 22:53:32 UTC
+  OK   sent by admin (0x8502c5cfdaf6dbad23995a68735534d813672a71) to vault
+  OK   succeeded on-chain
+  OK   event EnvelopeGuardSet from vault
+  D5  0xd6d8da8ca8...  setup finished: from now on every loosening needs the 5-minute timelock
+         block 237373949, 2026-12-24 22:53:33 UTC
+  OK   sent by admin (0x8502c5cfdaf6dbad23995a68735534d813672a71) to vault
+  OK   succeeded on-chain
+  OK   event SetupFinalized from vault
+  S1  0xf3468970b8...  operator: vault swaps 0.0001 BNB for tUSD on PancakeSwap — at a fair price, output to the vault
+         block 237374142, 2026-12-24 22:54:22 UTC
+  OK   sent by operator (0x80ddc9c233ff9fef6e14eb1518af0d42010798ef) to vault
+  OK   succeeded on-chain
+  OK   event Executed from vault
+  OK   event Outflow from vault, amounts 0.0001 / 0.0019 BNB
+  OK   event Transfer from token, amounts 0.046005058074985672 tUSD
+  S2  0x693caf23cb...  operator: vault sells 0.05 tUSD for BNB (approve, swap, allowance reset)
+         block 237374146, 2026-12-24 22:54:23 UTC
+  OK   sent by operator (0x80ddc9c233ff9fef6e14eb1518af0d42010798ef) to vault
+  OK   succeeded on-chain
+  OK   event Executed from vault
+  OK   event Transfer from token, amounts 0.05 tUSD
+  S3  0xdb6193cfd2...  operator: vault pays the supplier 1 tUSD (plain payments pass the guards)
+         block 237374150, 2026-12-24 22:54:24 UTC
+  OK   sent by operator (0x80ddc9c233ff9fef6e14eb1518af0d42010798ef) to vault
+  OK   succeeded on-chain
+  OK   event Transfer from token, amounts 1 tUSD
+  S4  0xbcc886e7c0...  session manager opens an AI-agent session in the GUARDED envelope 1
+         block 237374155, 2026-12-24 22:54:25 UTC
+  OK   sent by sessionManager (0x81dc14f9b68a8ad78350815d28b75d78bc81442e) to vault
+  OK   succeeded on-chain
+  OK   event SessionOpened from vault
+  S5  0x22b698731c...  session manager opens an AI-agent session in the UNGUARDED envelope 2
+         block 237374159, 2026-12-24 22:54:26 UTC
+  OK   sent by sessionManager (0x81dc14f9b68a8ad78350815d28b75d78bc81442e) to vault
+  OK   succeeded on-chain
+  OK   event SessionOpened from vault
+  S6  0x5331aef223...  AI agent, on its own, swaps 0.0001 BNB for tUSD inside the guarded session
+         block 237374163, 2026-12-24 22:54:27 UTC
+  OK   sent by agent (0x602d636dc4ea21ac4a1278cc589e9ab1cfd03201) to vault
+  OK   succeeded on-chain
+  OK   event Executed from vault
+  OK   event Transfer from token, amounts 0.046030702265243748 tUSD
+  A1  0x94cc2bc290...  operator key signs a swap whose output goes to the attacker
+         block 237374243, 2026-12-24 22:54:47 UTC
+  OK   sent by operator (0x80ddc9c233ff9fef6e14eb1518af0d42010798ef) to vault
+  OK   rejected on-chain by revert, not out of gas (gas used 122,607 of 900,000)
+  OLD  REPLAY  no node asked still keeps the state of block 237374242: re-check the reason with an archive node (--rpc-url); earlier replays are archived in deployments/opbnb-testnet/verification/
+  A2  0x7762805596...  operator key signs a swap that accepts any price (minimum out = 1)
+         block 237374266, 2026-12-24 22:54:53 UTC
+  OK   sent by operator (0x80ddc9c233ff9fef6e14eb1518af0d42010798ef) to vault
+  OK   rejected on-chain by revert, not out of gas (gas used 142,293 of 900,000)
+  OLD  REPLAY  no node asked still keeps the state of block 237374265: re-check the reason with an archive node (--rpc-url); earlier replays are archived in deployments/opbnb-testnet/verification/
+  A4  0xa9ba30187e...  operator key uses an unsupported router function (fee-on-transfer variant)
+         block 237374290, 2026-12-24 22:54:59 UTC
+  OK   sent by operator (0x80ddc9c233ff9fef6e14eb1518af0d42010798ef) to vault
+  OK   rejected on-chain by revert, not out of gas (gas used 116,487 of 900,000)
+  OLD  REPLAY  no node asked still keeps the state of block 237374289: re-check the reason with an archive node (--rpc-url); earlier replays are archived in deployments/opbnb-testnet/verification/
+  A5  0x07aaa1e043...  operator key signs a swap valid for 2 days (to run later at a worse price)
+         block 237374313, 2026-12-24 22:55:04 UTC
+  OK   sent by operator (0x80ddc9c233ff9fef6e14eb1518af0d42010798ef) to vault
+  OK   rejected on-chain by revert, not out of gas (gas used 122,764 of 900,000)
+  OLD  REPLAY  no node asked still keeps the state of block 237374312: re-check the reason with an archive node (--rpc-url); earlier replays are archived in deployments/opbnb-testnet/verification/
+  A6  0x3b36f538f1...  operator key approves a non-router (the supplier) to pull tUSD
+         block 237374337, 2026-12-24 22:55:10 UTC
+  OK   sent by operator (0x80ddc9c233ff9fef6e14eb1518af0d42010798ef) to vault
+  OK   rejected on-chain by revert, not out of gas (gas used 107,331 of 900,000)
+  OLD  REPLAY  no node asked still keeps the state of block 237374336: re-check the reason with an archive node (--rpc-url); earlier replays are archived in deployments/opbnb-testnet/verification/
+  A7  0x55b84f492c...  operator key swaps into a token that is not on the guard's list (PancakeSwap's MOCK Token A)
+         block 237374360, 2026-12-24 22:55:16 UTC
+  OK   sent by operator (0x80ddc9c233ff9fef6e14eb1518af0d42010798ef) to vault
+  OK   rejected on-chain by revert, not out of gas (gas used 122,143 of 900,000)
+  OLD  REPLAY  no node asked still keeps the state of block 237374359: re-check the reason with an archive node (--rpc-url); earlier replays are archived in deployments/opbnb-testnet/verification/
+  A8  0xfaeabf394c...  AI agent (guarded session) sends a swap's output to the attacker
+         block 237374383, 2026-12-24 22:55:22 UTC
+  OK   sent by agent (0x602d636dc4ea21ac4a1278cc589e9ab1cfd03201) to vault
+  OK   rejected on-chain by revert, not out of gas (gas used 127,811 of 900,000)
+  OLD  REPLAY  no node asked still keeps the state of block 237374382: re-check the reason with an archive node (--rpc-url); earlier replays are archived in deployments/opbnb-testnet/verification/
+  A9  0x745edb0000...  AI agent uses the UNGUARDED session to call the router — the other path
+         block 237374407, 2026-12-24 22:55:28 UTC
+  OK   sent by agent (0x602d636dc4ea21ac4a1278cc589e9ab1cfd03201) to vault
+  OK   rejected on-chain by revert, not out of gas (gas used 53,790 of 900,000)
+  OLD  REPLAY  no node asked still keeps the state of block 237374406: re-check the reason with an archive node (--rpc-url); earlier replays are archived in deployments/opbnb-testnet/verification/
+  A10 0x68c17dd256...  admin key tries to remove the session guard without the timelock
+         block 237374431, 2026-12-24 22:55:34 UTC
+  OK   sent by admin (0x8502c5cfdaf6dbad23995a68735534d813672a71) to vault
+  OK   rejected on-chain by revert, not out of gas (gas used 29,036 of 900,000)
+  OLD  REPLAY  no node asked still keeps the state of block 237374430: re-check the reason with an archive node (--rpc-url); earlier replays are archived in deployments/opbnb-testnet/verification/
+  A11 0x497e9e2d8f...  operator key parks 1 tUSD at the router, where anyone could sweep it
+         block 237374457, 2026-12-24 22:55:40 UTC
+  OK   sent by operator (0x80ddc9c233ff9fef6e14eb1518af0d42010798ef) to vault
+  OK   rejected on-chain by revert, not out of gas (gas used 55,318 of 900,000)
+  OLD  REPLAY  no node asked still keeps the state of block 237374456: re-check the reason with an archive node (--rpc-url); earlier replays are archived in deployments/opbnb-testnet/verification/
+  A14 0x68e68a050e...  operator key, second policy: a fair swap priced by the official opBNB oracle (Binance Oracle BNB / USD), whose feed last updated on 2026-10-22
+         block 237374481, 2026-12-24 22:55:46 UTC
+  OK   sent by operator (0x80ddc9c233ff9fef6e14eb1518af0d42010798ef) to vault
+  OK   rejected on-chain by revert, not out of gas (gas used 158,757 of 900,000)
+  OLD  REPLAY  no node asked still keeps the state of block 237374480: re-check the reason with an archive node (--rpc-url); earlier replays are archived in deployments/opbnb-testnet/verification/
+  A12 0x38bdef14ca...  ThreatFeed V2: a responder blocks the supplier (reported as a drainer) — instantly
+         block 237374550, 2026-12-24 22:56:04 UTC
+  OK   sent by responder (0x303fdc8733f7ca4223d2bed55d02d3e22cdf10f3) to threatFeed
+  OK   succeeded on-chain
+  OK   event Blocked from threatFeed
+  A13 0xa62d56b993...  after the block: operator key tries to pay the supplier again
+         block 237374617, 2026-12-24 22:56:20 UTC
+  OK   sent by operator (0x80ddc9c233ff9fef6e14eb1518af0d42010798ef) to vault
+  OK   rejected on-chain by revert, not out of gas (gas used 89,831 of 900,000)
+  OLD  REPLAY  no node asked still keeps the state of block 237374616: re-check the reason with an archive node (--rpc-url); earlier replays are archived in deployments/opbnb-testnet/verification/
+
+Checkpoints — the vault at fixed blocks
+  STATE  = historical state read from a node (most free nodes keep it only for recent blocks)
+  EVENTS = derived from event logs, when no node asked keeps the state
+
+Attack windows (vault balance before the first and after the last attack)
+         event logs from opbnb-testnet-rpc.bnbchain.org
+  OK   EVENTS attacks A1-A14 (no tUSD may leave the vault): blocks 237374242..237374617, 49.042 -> 49.042 tUSD, moved out: 0
+
+Demo vault now
+  implementation implementation (0x76f4a114c50092e1022473ef6c6da15c8c6723b1), vaultVersion 20402
+  paused: False
+  tUSD balance: 49.042
+
+Rejection reasons proven by execution trace (STRICT): 0, by historical replay (REPLAY): 0
+Answers per node: opbnb-testnet-rpc.bnbchain.org 101, 5611.rpc.thirdweb.com 0, opbnb-testnet.publicnode.com 0
+RESULT: 105 checks OK, 0 mismatches, 0 not checkable, 12 need an archive node (OLD: history no node asked still keeps) — everything checkable matches the evidence

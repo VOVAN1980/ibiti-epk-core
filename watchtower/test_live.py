@@ -88,12 +88,12 @@ class TwoWatchtowersOnALocalChain(unittest.TestCase):
         return int(self.rpc("eth_call", {"to": self.vault, "data": wt.selector(sig)}, "latest"), 16)
 
     def tower(self, n):
-        """One Watchtower process, as an owner would start it; the first node in its list is dead."""
+        """One Watchtower process, as an owner would start it: three nodes, and the first one in the list is dead."""
         folder = os.path.join(self.tmp, str(n))
         os.makedirs(folder, exist_ok=True)
         cfg = os.path.join(folder, "config.json")
         with open(cfg, "w") as f:
-            json.dump({"rpcs": ["http://127.0.0.1:9", self.url], "chainId": 97, "vault": self.vault, "guardianKeyEnv": "GUARDIAN",
+            json.dump({"rpcs": ["http://127.0.0.1:9", self.url, self.url + "/?second"], "chainId": 97, "vault": self.vault, "guardianKeyEnv": "GUARDIAN",
                        "envFile": os.path.join(folder, "none"), "stateFile": os.path.join(folder, "state.json"), "pollSeconds": 0.2,
                        "alerts": {"logFile": os.path.join(folder, "alerts.log")}}, f)
         env = dict(os.environ, GUARDIAN=f"{KEYS[n]:#066x}")

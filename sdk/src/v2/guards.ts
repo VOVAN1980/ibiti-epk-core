@@ -175,14 +175,21 @@ export async function planGuardedSwap(args: {
   const g = new DexGuardClient(args.guard, args.publicClient);
   const tokenIn = args.path[0];
   const tokenOut = args.path[args.path.length - 1];
+  const buffer = args.bufferBps ?? 10n;
+  if (buffer < 0n || buffer >= 10_000n) throw new Error("bufferBps must be between 0 and 9999");
+  if (args.path.length < 2 || args.path.length > 4) throw new Error("the path must have 2 to 4 tokens: the guard refuses anything else");
+  if (new Set(args.path.map((t) => t.toLowerCase())).size !== args.path.length) {
+    throw new Error("a token appears twice in the path: the guard never lets a batch buy back what it has sold");
+  }
   const [guardMinimum, amounts, maxDl] = await Promise.all([
     g.minimumOut(tokenIn, tokenOut, args.amountIn),
     args.publicClient.readContract({ address: args.router, abi: v2RouterAbi, functionName: "getAmountsOut", args: [args.amountIn, [...args.path]] }),
     g.maxDeadline(),
   ]);
   const quote = amounts[amounts.length - 1];
-  const minOut = (quote * (10_000n - (args.bufferBps ?? 10n))) / 10_000n;
-  if (minOut < guardMinimum) {
+  const buffered = (quote * (10_000n - buffer)) / 10_000n;
+  const minOut = buffered > guardMinimum ? buffered : guardMinimum; // the guard accepts nothing below its own minimum
+  if (quote < guardMinimum) {
     throw new Error(
       `pool pays ${quote}, guard requires at least ${guardMinimum}: the trade would be refused (PriceTooLow) — pool is off the Chainlink price`,
     );

@@ -3,20 +3,41 @@ pragma solidity ^0.8.24;
 
 import "forge-std/Test.sol";
 import {EPKVault} from "../../contracts/v2/EPKVault.sol";
+import {EPKRegistry} from "../../contracts/v2/EPKRegistry.sol";
+import {EPKVaultFactory} from "../../contracts/v2/EPKVaultFactory.sol";
 import {DeployMainnet} from "../../scripts/v2/DeployMainnet.s.sol";
 
 /// Stand-in for a Safe: only what the deployment script reads.
 contract FakeSafe {
     uint256 public getThreshold;
     address[] internal _owners;
+    address[] internal _modules;
 
     constructor(uint256 threshold, address[] memory owners) {
         getThreshold = threshold;
         _owners = owners;
     }
 
+    function enableModule(address module) external {
+        _modules.push(module);
+    }
+
+    function getModulesPaginated(address, uint256) external view returns (address[] memory, address) {
+        return (_modules, address(1));
+    }
+
     function getOwners() external view returns (address[] memory) {
         return _owners;
+    }
+}
+
+/// Reports the version of the release and has a child where the emergency module would be.
+contract SaysItIsTheRelease {
+    uint64 public immutable vaultVersion;
+
+    constructor(uint64 version) {
+        vaultVersion = version;
+        new FakeSafe(0, new address[](0));
     }
 }
 
@@ -55,8 +76,44 @@ contract DeployMainnetTest is Test {
         d.factory.createVault(guardians, 1 hours - 1, makeAddr("recovery"), bytes32("a"));
         EPKVault v = EPKVault(payable(d.factory.createVault(guardians, 1 days, makeAddr("recovery"), bytes32("a"))));
         v.finalizeSetup();
-        assertEq(v.vaultVersion(), 20_401);
+        assertEq(v.vaultVersion(), 20_402);
         assertEq(v.registry(), address(d.registry));
+    }
+
+    /// `record()` writes down only this code: one address typed wrong, or a contract that merely says it is the
+    /// release, is refused.
+    function test_onlyThisCodeIsRecorded() public {
+        DeployMainnet.Deployed memory d = script.deploy(owner, council);
+        script.verify(d, owner, council);
+        DeployMainnet.Deployed memory e = script.deploy(owner, council);
+
+        address fake = address(new SaysItIsTheRelease(d.implementation.vaultVersion()));
+        e.implementation = EPKVault(payable(fake));
+        e.registry = new EPKRegistry(owner, fake, council);
+        e.factory = new EPKVaultFactory(fake, address(e.registry));
+        vm.expectRevert("the vault is not this code");
+        script.verify(e, owner, council);
+
+        e = script.deploy(owner, council);
+        e.registry = new EPKRegistry(owner, address(e.implementation), makeAddr("another council"));
+        vm.expectRevert("the registry is not this code");
+        script.verify(e, owner, council);
+
+        e = script.deploy(owner, council);
+        e.registry = d.registry; // the same code, but it lists another vault
+        e.factory = new EPKVaultFactory(address(e.implementation), address(e.registry));
+        vm.expectRevert("genesis release");
+        script.verify(e, owner, council);
+
+        e = script.deploy(owner, council);
+        e.factory = d.factory;
+        vm.expectRevert("the factory is not this code");
+        script.verify(e, owner, council);
+
+        e = script.deploy(owner, council);
+        vm.etch(vm.computeCreateAddress(address(e.implementation), 1), hex"00");
+        vm.expectRevert("the module is not this code");
+        script.verify(e, owner, council);
     }
 
     function test_onlySupportedMainnets() public {
@@ -84,6 +141,60 @@ contract DeployMainnetTest is Test {
         script.check(noSpare, council);
     }
 
+    /// A Safe module acts without the owners' signatures: one key behind it would hold both roles.
+    function test_multisigsWithModulesAreRefused() public {
+        address module = makeAddr("module");
+        FakeSafe(council).enableModule(module);
+        vm.expectRevert(abi.encodeWithSelector(DeployMainnet.HasModules.selector, "security council", module));
+        script.check(owner, council);
+    }
+
+    /// A guard is asked before every transaction and can refuse them all, for good.
+    function test_multisigsWithAGuardAreRefused() public {
+        address guard = makeAddr("guard");
+        vm.store(owner, keccak256("guard_manager.guard.address"), bytes32(uint256(uint160(guard))));
+        vm.expectRevert(abi.encodeWithSelector(DeployMainnet.HasGuard.selector, "registry owner", guard));
+        script.check(owner, council);
+    }
+
+    /// Whoever calls a Safe with an unknown function reaches its fallback handler in the Safe's name.
+    function test_aSafeWhoseHandlerIsTheRegistryIsRefused() public {
+        DeployMainnet.Deployed memory d = script.deploy(owner, council);
+        bytes32 slot = keccak256("fallback_manager.handler.address");
+        vm.store(council, slot, bytes32(uint256(uint160(makeAddr("another handler")))));
+        script.verify(d, owner, council);
+        vm.store(council, slot, bytes32(uint256(uint160(address(d.registry)))));
+        vm.expectRevert(abi.encodeWithSelector(DeployMainnet.HandlerIsTheRegistry.selector, council));
+        script.verify(d, owner, council);
+    }
+
+    /// An ordinary account may borrow a Safe's code (EIP-7702); its own key still acts alone.
+    function test_anAccountWithBorrowedCodeIsNoMultisig() public {
+        address person = makeAddr("person");
+        vm.etch(person, abi.encodePacked(hex"ef0100", council));
+        vm.expectRevert(abi.encodeWithSelector(DeployMainnet.NotAMultisig.selector, "security council", person));
+        script.check(owner, person);
+    }
+
+    /// The addresses follow from the deployer and its nonce, so no other contract can be written down.
+    function test_theAddressesFollowFromTheDeployer() public {
+        uint256 nonce = vm.getNonce(address(script));
+        DeployMainnet.Deployed memory d = script.deploy(owner, council);
+        DeployMainnet.Deployed memory e = script.at(address(script), nonce);
+        assertEq(address(e.implementation), address(d.implementation));
+        assertEq(address(e.registry), address(d.registry));
+        assertEq(address(e.factory), address(d.factory));
+    }
+
+    function test_aRegistryWithAnotherReleaseIsNotRecorded() public {
+        DeployMainnet.Deployed memory d = script.deploy(owner, council);
+        address other = address(new SaysItIsTheRelease(d.implementation.vaultVersion() + 1));
+        vm.prank(owner);
+        d.registry.proposeRelease(other);
+        vm.expectRevert("more than one release");
+        script.verify(d, owner, council);
+    }
+
     function test_theSamePeopleCannotActForBoth() public {
         vm.expectRevert(abi.encodeWithSelector(DeployMainnet.SameAddress.selector, owner));
         script.check(owner, owner);
@@ -91,5 +202,9 @@ contract DeployMainnetTest is Test {
         vm.expectRevert(abi.encodeWithSelector(DeployMainnet.SameSigners.selector, 2));
         script.check(owner, samePeople);
         script.check(owner, _safe(2, 3, 3)); // one shared person is not enough for either
+        // owner 2 of {1,2,3}, council 3 of {2,3,4,5}: three people of the council would include two of the owner
+        address bigger = _safe(3, 2, 4);
+        vm.expectRevert(abi.encodeWithSelector(DeployMainnet.SameSigners.selector, 2));
+        script.check(owner, bigger);
     }
 }

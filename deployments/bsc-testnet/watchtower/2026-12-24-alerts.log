@@ -1,0 +1,11 @@
+2026-12-24 22:27:36 UTC [INFO] watching vault 0xdfa35ce3b2d5c86cfd793eb4fd811ecaad4d711e on chain 97; guardian 0xd1e73f683515d4a7a26d06ad6b0c64c62d4c7fa0 (confirmed by the vault); 0 approved change(s); live
+2026-12-24 22:28:33 UTC [CRITICAL] UNEXPECTED change scheduled by 0xa2bd166173925e5b8e640f091b0f3becbbbe15f8: allow payments to a new address: addDestination(0x000000000000000000000000000000000000bad1); would take effect 2026-12-24 22:33 UTC — cancelling 0x39dc2dd509b510b2d7c2899dc9d3e94cf3fd323df6aa0588200bb667bbe1d6f6
+2026-12-24 22:28:37 UTC [CRITICAL] STOPPED: unexpected change 0x39dc2dd509b510b2d7c2899dc9d3e94cf3fd323df6aa0588200bb667bbe1d6f6 cancelled — tx 0xc4a41536fef4534f769061efedd591cce8464b2a009ed81194b99acd3d318529
+2026-12-24 22:28:43 UTC [INFO] change 0x39dc2dd509b510b2d7c2899dc9d3e94cf3fd323df6aa0588200bb667bbe1d6f6 cancelled by 0xd1e73f683515d4a7a26d06ad6b0c64c62d4c7fa0
+2026-12-24 22:29:12 UTC [CRITICAL] COLD WALLET CHANGE: if it went through, an evacuation would send every tracked asset to the new address — a guardian or the owner must make sure 0x182843f3c0ff13222a3ff72ec63318009d906acc9019ca63f1aace40062171fe is cancelled before 2026-12-24 22:44 UTC
+2026-12-24 22:29:12 UTC [CRITICAL] UNEXPECTED change scheduled by 0xa2bd166173925e5b8e640f091b0f3becbbbe15f8: CHANGE THE COLD WALLET evacuation sends all funds to: setColdWallet(0x000000000000000000000000000000000000bad2); would take effect 2026-12-24 22:44 UTC — cancelling 0x182843f3c0ff13222a3ff72ec63318009d906acc9019ca63f1aace40062171fe
+2026-12-24 22:29:17 UTC [CRITICAL] STOPPED: unexpected change 0x182843f3c0ff13222a3ff72ec63318009d906acc9019ca63f1aace40062171fe cancelled — tx 0x7220e49df9b9df1e0001c746fbe28bbcb6ab4eb42ef3f46609b0255fc47b4fb6
+2026-12-24 22:29:21 UTC [INFO] change 0x182843f3c0ff13222a3ff72ec63318009d906acc9019ca63f1aace40062171fe cancelled by 0xd1e73f683515d4a7a26d06ad6b0c64c62d4c7fa0
+2026-12-24 22:29:41 UTC [WARNING] vault PAUSED by 0x858cd2931f1b4afd83b4ef4f2b2cc6ea964ab41c
+2026-12-24 22:29:41 UTC [WARNING] all policies and sessions revoked, and the pending changes a panic ends (epoch bumped)
+2026-12-24 22:29:41 UTC [CRITICAL] EVACUATED: 9940000000000000000000 of 0x84649b8cb58a572a9da6f00b24d1dc6412443d8b sent to the cold wallet 0x85d4f59f0466ed56d0e7567b3e4ed100e61b3289 by 0x858cd2931f1b4afd83b4ef4f2b2cc6ea964ab41c

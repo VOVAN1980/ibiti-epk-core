@@ -14,6 +14,7 @@ import {
   threatFeedGuardAbi,
   compositeGuardAbi,
   epkErrorHelp,
+  epkErrorsAbi,
   explainEpkError,
   networks,
   epkRegistryAbi,
@@ -35,12 +36,11 @@ test("configuration actions encode exactly the vault's functions", () => {
 
 // errors from OpenZeppelin internals or from feed / composite management, not from a vault batch
 const NOT_BATCH = new Set([
-  "AddressEmptyCode", "ERC1967InvalidImplementation", "ERC1967NonPayable", "InvalidInitialization",
+  "ERC1967InvalidImplementation", "ERC1967NonPayable", "InvalidInitialization",
   "NotInitializing", "UUPSUnauthorizedCallContext", "UUPSUnsupportedProxiableUUID", "SafeCastOverflowedUintToInt",
-  "NotOwner", "NotOwnerOrBlocker", "NotBlocked", "NotReady", "NotScheduled", "TooMany", "BadChildren",
 ]);
 
-test("every error a vault batch can return has a plain explanation", () => {
+test("every error of the vault and the guards has a plain explanation, and every explanation an error", () => {
   const names = new Set(
     [...epkVaultAbi, ...dexGuardAbi, ...threatFeedGuardAbi, ...compositeGuardAbi]
       .filter((x) => x.type === "error")
@@ -49,6 +49,9 @@ test("every error a vault batch can return has a plain explanation", () => {
   );
   const missing = [...names].filter((n) => !epkErrorHelp[n]);
   assert.deepEqual(missing, []);
+  const known = new Set(epkErrorsAbi.map((x) => (x as { name: string }).name));
+  assert.deepEqual(Object.keys(epkErrorHelp).filter((n) => !known.has(n)), []); // also those of older registries
+  assert.match(explainEpkError(undefined), /no revert data/);
 });
 
 test("every error of the registry and the factory decodes and has a plain explanation", () => {
@@ -99,6 +102,13 @@ test("network presets are valid addresses", () => {
 test("explainEpkError never pushes the owner to loosen rules on an error alone", () => {
   const data = encodeErrorResult({ abi: epkVaultAbi, errorName: "DestinationNotAllowed", args: ["0x000000000000000000000000000000000000bad1"] });
   assert.match(explainEpkError(data), /confirm on the vault before loosening/);
+  const others = [
+    encodeErrorResult({ abi: parseAbi(["error AddressEmptyCode(address target)"]), errorName: "AddressEmptyCode", args: ["0x000000000000000000000000000000000000bad1"] }),
+    encodeErrorResult({ abi: dexGuardAbi, errorName: "TokenNotAllowed", args: ["0x000000000000000000000000000000000000bad1"] }),
+    encodeErrorResult({ abi: dexGuardAbi, errorName: "AmountTooLarge", args: ["0x000000000000000000000000000000000000bad1", 2n, 1n] }),
+    encodeErrorResult({ abi: epkVaultAbi, errorName: "NotTimelocked" }),
+  ];
+  for (const x of others) assert.match(explainEpkError(x), /confirm on the vault before loosening/);
   const guardErr = encodeErrorResult({ abi: dexGuardAbi, errorName: "RecipientNotAllowed", args: ["0x000000000000000000000000000000000000beef"] });
   assert.match(explainEpkError(guardErr), /never transfer to it/);
   const limit = encodeErrorResult({ abi: dexGuardAbi, errorName: "PriceLimitNotAllowed" });

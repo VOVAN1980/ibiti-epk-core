@@ -15,7 +15,8 @@ A public node of that network (BSC Testnet by default, or the one chosen with --
                 implementations the hash must equal the one pinned in EPKRegistry, and the
                 demo vault's EIP-1967 slot must point to the claimed implementation;
                 with --build (after `forge build`) the on-chain bytecode must also equal the
-                bytecode compiled from this repository (immutable values masked);
+                bytecode compiled from this repository. The values its constructor wrote into the code
+                (immutables) are printed; where the evidence file names contracts they must be, they are compared;
   transactions  each tx exists, was sent by the claimed role to the claimed contract, and:
                 - successful ones emitted the claimed events (emitter, indexed args, amounts);
                 - rejected ones failed by revert (not out of gas), and the claimed custom error is
@@ -36,10 +37,12 @@ is asked only when a node has no answer — a transaction it no longer returns, 
 request it refuses, or no response. A revert is an answer and is never retried elsewhere. Event logs
 are taken from one node only, and only if they contain every event of the evidence transactions
 (a node that pruned old logs returns an empty list instead of an error). What no node can answer is
-reported as OLD (history no node asked still keeps), never as passed and never as a mismatch.
+reported as OLD (state no node asked still keeps), never as passed and never as a mismatch. A transaction that no node
+knows is more than that: it may never have existed. It counts as not checkable (SKIP).
 No free node keeps traces of old transactions; Binance's own node traces recent ones, so
 right after an attack is sent, `--save-traces` stores its trace for later strict checks.
-Exit code 0 = everything matches, 1 = a mismatch, 2 = something could not be checked.
+Exit code 0 = everything checkable matches (old state no node asked still keeps is only listed as OLD), 1 = a mismatch,
+2 = something else could not be checked, for example a transaction no node knows.
 """
 import json
 import os
@@ -64,11 +67,11 @@ NETWORKS = {
         ],
         "trace": "https://data-seed-prebsc-1-s1.binance.org:8545",  # traces recent transactions only
     },
-    "opbnb-testnet": {  # tested 2026-11-14
+    "opbnb-testnet": {  # old state tested again 2026-12-24: every node keeps about 30 seconds
         "name": "opBNB Testnet", "chainId": 5611, "explorer": "testnet.opbnbscan.com", "doc": "docs/TESTNET_OPBNB.md",
         "nodes": [
             "https://opbnb-testnet-rpc.bnbchain.org",  # BNB Chain's own node: transactions and logs, recent state only
-            "https://5611.rpc.thirdweb.com",           # keeps old state (archive); logs only over 1,000 blocks at a time
+            "https://5611.rpc.thirdweb.com",           # an archive until December 2026; now recent state only
             "https://opbnb-testnet.publicnode.com",    # recent state and logs
         ],
         "trace": None,  # no free opBNB node offers debug_traceTransaction: rejections are proven by REPLAY
@@ -346,6 +349,32 @@ class History:
         return int(ev[-1]["data"][66:130], 16) if ev else None  # Outflow.availableAfter, only at a payment block
 
 
+def check_immutables(rep, chain, contracts, roles, c, values):
+    """The addresses a constructor wrote into the code decide what a contract trusts: a vault delegatecalls the module named
+    there, a factory creates the implementation named there. In a vault they must be its own address and the first contract it
+    has created itself, its emergency module. In any other contract: a contract or a role of the evidence file, or the
+    router's own wrapped native coin."""
+    own = int(c["address"], 16)
+    child = int.from_bytes(keccak(b"\xd6\x94" + bytes.fromhex(c["address"][2:]) + b"\x01")[12:], "big")
+    if c["artifact"].endswith("/EPKVault.json"):
+        rep.line(sorted(values, key=str) == sorted([own, child], key=str),
+                 f"immutables are its own address and its own emergency module {'0x' + format(child, '040x')}")
+        return
+    known = {int(a, 16): f"the {name} of this demo" for name, a in roles.items()}
+    known.update({int(x["address"], 16): x["label"] for x in contracts.values()})
+    if "router" in contracts:
+        known[int(chain.call(contracts["router"]["address"], selector("WETH()")), 16)] = "the router's wrapped native coin"
+    for v in values:
+        if v is None:
+            rep.line(False, "an immutable has different values in different places")
+        elif v in known:
+            rep.line(True, f"immutable {'0x' + format(v, '040x')} = {known[v]}")
+        elif v < 2 ** 64:
+            print(f"         immutable {v}")
+        else:
+            rep.line(False, f"immutable {'0x' + format(v, '040x')} is no contract and no role of the evidence file")
+
+
 class Report:
     def __init__(self):
         self.ok = self.bad = self.skip = self.pruned = 0
@@ -480,12 +509,16 @@ def main():
             except FileNotFoundError:
                 rep.line(None, f"no build artifact {c['artifact']} — run `forge build` first")
                 continue
-            local, onchain = bytearray.fromhex(art["object"][2:]), bytearray.fromhex(code[2:])
+            local, onchain, values = bytearray.fromhex(art["object"][2:]), bytearray.fromhex(code[2:]), []
             for refs in art.get("immutableReferences", {}).values():
+                places = set()
                 for ref in refs:
+                    places.add(int.from_bytes(onchain[ref["start"]:ref["start"] + ref["length"]], "big"))
                     for buf in (local, onchain):
                         buf[ref["start"]:ref["start"] + ref["length"]] = bytes(ref["length"])
-            rep.line(local == onchain, f"bytecode equals this repository's build ({c['artifact']}, immutables masked)")
+                values.append(places.pop() if len(places) == 1 else None)
+            rep.line(local == onchain, f"bytecode equals this repository's build ({c['artifact']}), apart from its immutables")
+            check_immutables(rep, chain, ev["contracts"], roles, c, values)
 
     # ---- transactions ----------------------------------------------------------------------------
     print("\nTransactions")
@@ -495,8 +528,8 @@ def main():
         rc = chain("eth_getTransactionReceipt", t["tx"])
         head = f"{t['step']:<3} {t['tx'][:12]}...  {t['what']}"
         if not tx or not rc:
-            rep.line(None, f"{head}: no node asked still returns this transaction (public nodes drop old ones) — "
-                           f"check it on {NETWORK['explorer']} or put an archive node first (--rpc-url)", pruned=True)
+            rep.line(None, f"{head}: no node asked knows this transaction (dropped, or it never existed) — "
+                           f"check it on {NETWORK['explorer']} or put an archive node first (--rpc-url)")
             continue
         receipts.append(rc)
         found_on = chain.last

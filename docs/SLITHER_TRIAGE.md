@@ -27,7 +27,7 @@ Verified locally on 2026-11-07: `0 result(s) found` for `contracts/v2/`; the ful
 (including all v2 fuzz and invariant tests) passed after the changes. Re-run on 2026-11-08 after the fifth review
 (guard fixes): 0 results.
 
-**Current state (2026-12-23, release 2.4.1): 32 results, all explained in §2e–§2g and listed in
+**Current state (release 2.4.2, 2026-12-24): 31 results, all explained in §2e–§2h and listed in
 [`slither-baseline.json`](slither-baseline.json).** They come from the emergency module (`EPKVaultEmergency`), which shares the
 vault's storage layout and is reached only through the vault; none needs a change in the code.
 
@@ -63,7 +63,7 @@ Side effect: `EPKVault` bytecode went from 23,271 B to 21,329 B (margin to the 2
 
 - `(target, selector)` allowlisted for the policy (timelocked to add);
 - `value <= maxValuePerCall`;
-- the native asset is tracked and the target is an **allowlisted destination** (timelocked to add, instant to remove);
+- the native asset is tracked and the target is an **allowlisted destination** or, for a call with data, an **allowlisted spender** (both timelocked to add, instant to remove);
 - the whole batch is signed by the policy signer (EIP-712, bound to agent, nonce, deadline, vault, chain) and submitted by an allowed agent.
 
 Afterwards the real outflow is charged against the per-window limit.
@@ -159,7 +159,7 @@ VOVAN1980/ibiti-epk-core#29. GitHub's code-scanning run (no path filter) shows t
 | `reentrancy-eth` | 1 | `EPKVaultEmergency.evacuate` | False positive: `evacuate` takes the vault's own lock (`_locked`, shared with `execute` / `executeScheduled`) before any call; `_locked = false` after the calls is the lock's release. The only recipient is the owner's cold wallet, set through the timelock. Proof: `test_E8_reentrantColdWalletIsRefused` |
 | `uninitialized-state` | 8 | `EPKVaultLayout` (`admin`, `recovery`, `isGuardian`, `coSigner`, `setupDone`, `assets`, `_trackedAssets`, `sessionManager`) as used by `EPKVaultEmergency` | False positive: the module only runs through the vault's `delegatecall`, on the vault's storage, which the vault initializes. Called directly it has no admin and no assets, so every call fails (`test_moduleCalledDirectlyDoesNothing`) |
 | `constable-states` | 12 | `EPKVaultLayout` | False positive, same reason: these are the vault's storage slots, mirrored so the module writes the same layout. Making them constant would break the append-only storage layout of an upgradeable vault |
-| `unused-state` | 1 | `EPKVaultLayout.operations` in `EPKVaultEmergency` | Kept on purpose: the slot is part of the shared layout; removing it would shift every later slot |
+| `unused-state` | 1 | `EPKVaultLayout.operations` in `EPKVaultEmergency` | Kept on purpose: the slot is part of the shared layout; removing it would shift every later slot. No longer reported since §2h |
 | `incorrect-equality` | 2 | `EPKVaultEmergency.evacuate` | Not a balance check: `amount == 0` skips an empty asset; `ret.length == 0` accepts tokens whose `transfer` returns nothing (USDT-style). A failed transfer reverts (`TokenCallFailed`) |
 | `missing-zero-check` | 2 | `EPKVaultEmergency.setColdWallet`, `setEvacuator` | Valid on purpose: `address(0)` switches evacuation off (`evacuate` then reverts `NoColdWallet`) or removes the optional evacuator (`test_separateKeysAreEnforced`: switching the evacuator off is always possible); both run only through the timelock |
 | `assembly` | 1 | `EPKVault.fallback` | Justified in the code next to it: one `delegatecall` to `_emergency`, an immutable deployed by the implementation's own constructor. The existing `slither-disable-next-line` comment sits two lines above `fallback()` (a plain comment line is in between), so Slither does not apply it; moved with the next code change |
@@ -187,9 +187,28 @@ Local run on the final contracts: `32 result(s) found` (35 contracts, 102 detect
 
 | Detector | Count | Where | Handling |
 |---|---|---|---|
-| `unused-state` | 1 | `EPKVaultLayout.exemptOperation` in `EPKVaultEmergency` | Kept on purpose, like `operations` in §2e: the module mirrors the vault's storage; only the vault itself uses this slot |
+| `unused-state` | 1 | `EPKVaultLayout.exemptOperation` in `EPKVaultEmergency` | Kept on purpose, like `operations` in §2e: the module mirrors the vault's storage; only the vault itself uses this slot. No longer reported since §2h |
 
-All 32 are listed in [`slither-baseline.json`](slither-baseline.json), by detector, contract and function.
+At that point all 32 were listed in [`slither-baseline.json`](slither-baseline.json), by detector, contract and function.
+
+## 2h. After our own audit: release 2.4.2 (2026-12-23)
+
+The first run on the fixed contracts gave four new results. One was fixed in the code: `EPKRegistry._list` was split
+(`_requireFreeVersion`). Two are suppressed inline:
+
+| Detector | Where | Handling |
+|---|---|---|
+| `unused-return` | `CompositeGuard._validate` | Suppressed: the call goes through `Address.functionStaticCall`, which reverts when the validator reverts or has no code; `validate` returns nothing, so there is nothing to read |
+| `timestamp` | `EPKRegistry.revokeRelease` | Suppressed: was the 7-day window over? A few seconds of validator skew are irrelevant, as for its neighbours |
+
+The second look at the fixes made the module use two slots it
+only mirrored before (`operations` and `exemptOperation`, no longer "unused"), and one of the two `incorrect-equality` results of §2e
+is gone since the evacuation reads a token's answer like a payment does. Two results stay:
+
+| Detector | Count | Where | Handling |
+|---|---|---|---|
+| `uninitialized-state` | 1 | `EPKVaultLayout.spenders` as used by `EPKVault._checkCall` and `_checkTokenCall` | False positive, same reason as §2e: it is written only by the emergency module (`setSpender`), through the vault's `delegatecall`, on the vault's own storage (`test_aSpenderIsApprovedAndCalled`) |
+| `uninitialized-state` | 1 | `EPKVaultLayout.exemptOperation` as used by `EPKVaultEmergency.evacuate` | False positive, the other way round: it is written by the vault (`_schedule`) and read by the module on the vault's storage (`test_stolenRecoveryKeyCannotEndItsOwnReplacement`) |
 
 ## 3. How to reproduce
 

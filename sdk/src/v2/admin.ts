@@ -12,6 +12,7 @@ import {
   toBytes,
   toFunctionSelector,
 } from "viem";
+import { readOrAbsent, requireSameChain } from "./chain.js";
 import type { AnyPublicClient } from "./client.js";
 
 import { epkVaultAbi } from "./abi/epkVaultAbi.js";
@@ -47,8 +48,14 @@ export const vaultActions = {
    */
   setAsset: (token: Address, maxPerWindow: bigint, windowSeconds: number, coSignAbove: bigint = maxUint128) =>
     act("setAsset", [token, maxPerWindow, windowSeconds, coSignAbove], `track ${token === NATIVE ? "native coin" : token}: ${maxPerWindow} per ${windowSeconds}s`),
-  /** Allow payments / approvals / native value to this address (e.g. your treasury, a router). */
+  /** Allow payments to this address (e.g. your treasury). Not for a router: what lies in one can be taken by anyone, use `addSpender`. */
   addDestination: (destination: Address) => act("addDestination", [destination], `allow payments to ${destination}`),
+  /**
+   * Allow a contract that takes tokens through an approval, or native value with a call, within a batch: a DEX router, a
+   * lending pool. It never receives a plain transfer. Taking it off the list works at once: `EPKEmergency.removeSpender`.
+   * Vaults from release 2.4.2; an older one is upgraded first.
+   */
+  addSpender: (spender: Address) => act("setSpender", [spender, true], `allow ${spender} to take tokens within a batch`),
   /** A policy for a bot / operator key. `guard`: an EPK guard (DexGuard, CompositeGuard…) or zero. Returns its id via VaultAdmin. */
   createPolicy: (signer: Address, validUntil: number, maxValuePerCall: bigint, guard: Address = NATIVE) =>
     act("createPolicy", [signer, validUntil, maxValuePerCall, guard], `create a policy for signer ${signer}`),
@@ -83,7 +90,10 @@ export const vaultActions = {
    * key with no other role. Vault 2.3.0+.
    */
   setColdWallet: (coldWallet: Address) => act("setColdWallet", [coldWallet], `set the cold wallet ${coldWallet}`),
-  /** Optional extra key that may trigger the evacuation, e.g. a monitoring service (NATIVE = none). Vault 2.3.0+. */
+  /**
+   * Optional extra key that may trigger the evacuation, e.g. a monitoring service (NATIVE = none). Vault 2.3.0+. A stolen
+   * one is removed at once with `EPKEmergency.removeEvacuator` (vaults from release 2.4.2).
+   */
   setEvacuator: (evacuator: Address) => act("setEvacuator", [evacuator], `set the evacuator ${evacuator}`),
   /** Hand the vault to another admin key. If the admin key is lost, use `EPKEmergency.recoverAdmin` instead. */
   setAdmin: (newAdmin: Address) => act("setAdmin", [newAdmin], `change the admin to ${newAdmin}`),
@@ -120,6 +130,7 @@ export class VaultAdmin {
 
   private async send(functionName: string, args: readonly unknown[]): Promise<Hex> {
     const w = this.walletClient;
+    await requireSameChain(this.publicClient, w);
     const hash = await w.writeContract({
       address: this.vault,
       abi: epkVaultAbi,
@@ -140,6 +151,11 @@ export class VaultAdmin {
    */
   async apply(actions: VaultAction[], saltPrefix = "epk-sdk"): Promise<ApplyResult> {
     const out: ApplyResult = { sent: [], scheduled: [], policyIds: [] };
+    if (actions.some((a) => a.functionName === "setSpender")) {
+      // scheduled on an older vault it would wait out the whole timelock and then fail without a reason
+      const known = await readOrAbsent(() => this.publicClient.readContract({ address: this.vault, abi: epkVaultAbi, functionName: "isSpender", args: [NATIVE] }));
+      if (known === undefined) throw new Error("this vault's release has no list of spenders yet: upgrade the vault first, then allow the router with addSpender");
+    }
     const direct = !(await this.setupDone());
     for (const [i, action] of actions.entries()) {
       if (direct) {
@@ -208,6 +224,7 @@ export class EPKFactoryClient {
   async createVault(args: { guardians: readonly Address[]; delay: bigint; recovery: Address; salt: Hex }): Promise<{ vault: Address; hash: Hex }> {
     const w = this.walletClient;
     if (!w) throw new Error("EPKFactoryClient: a walletClient is needed to create a vault");
+    await requireSameChain(this.publicClient, w);
     const hash = await w.writeContract({
       address: this.address,
       abi: epkVaultFactoryAbi,

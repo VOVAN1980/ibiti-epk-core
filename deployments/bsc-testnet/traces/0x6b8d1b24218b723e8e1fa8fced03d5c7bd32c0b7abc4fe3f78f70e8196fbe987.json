@@ -1,0 +1,30 @@
+{
+  "tx": "0x6b8d1b24218b723e8e1fa8fced03d5c7bd32c0b7abc4fe3f78f70e8196fbe987",
+  "node": "https://data-seed-prebsc-1-s1.binance.org:8545",
+  "tracer": "callTracer",
+  "capturedAt": "2026-12-24 22:33:38 UTC",
+  "trace": {
+    "from": "0x8502c5cfdaf6dbad23995a68735534d813672a71",
+    "gas": "0xdbba0",
+    "gasUsed": "0x716c",
+    "to": "0xe6466cca2035f570f82ad8f270950ac83b0c0c3f",
+    "input": "0x4af9c24700000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000",
+    "output": "0xb48b74db",
+    "error": "execution reverted",
+    "calls": [
+      {
+        "from": "0xe6466cca2035f570f82ad8f270950ac83b0c0c3f",
+        "gas": "0xd2038",
+        "gasUsed": "0xb38",
+        "to": "0x17af4eddd01e34f8b5719b34e80cbe195e95a13a",
+        "input": "0x4af9c24700000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000",
+        "output": "0xb48b74db",
+        "error": "execution reverted",
+        "value": "0x0",
+        "type": "DELEGATECALL"
+      }
+    ],
+    "value": "0x0",
+    "type": "CALL"
+  }
+}

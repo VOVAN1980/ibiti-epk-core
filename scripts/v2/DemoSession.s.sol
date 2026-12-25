@@ -91,7 +91,7 @@ contract DemoSession is Script {
             o, "e_notTheAgent", _exec(sid, c, deadline, _sign(agentPk, sid, agent, c, nonce, deadline))
         );
         json = vm.serializeString(o, "e_notTheAgent_from", "guardian2");
-        vm.writeJson(json, OUT());
+        EPKDemoNetwork.save(json, OUT());
         console2.log("Prepared 5 attack transactions:", OUT());
     }
 

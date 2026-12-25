@@ -22,7 +22,6 @@ contract DeployStack is Script {
     function run() external {
         string memory out = EPKDemoNetwork.file("epk-v2.json"); // reverts on a mainnet
         require(!vm.exists(out), "EPK: this network already has a record; move it away first");
-        vm.createDir(EPKDemoNetwork.dir(), true);
 
         uint256 pk = vm.envUint("PRIVATE_KEY");
         address deployer = vm.addr(pk);
@@ -50,7 +49,7 @@ contract DeployStack is Script {
         vm.serializeAddress(o, "council", council);
         vm.serializeAddress(o, "factory", address(factory));
         string memory json = vm.serializeAddress(o, "token", address(token));
-        vm.writeJson(json, out);
+        EPKDemoNetwork.save(json, out);
 
         console2.log("EPKVault", implementation.vaultVersion(), address(implementation));
         console2.log("registry (release window, s):", address(registry), registry.approvalDelay());

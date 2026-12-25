@@ -1,9 +1,9 @@
 # EPK guards — protected swaps for trading bots and AI agents
 
-Status (2026-12-23): **built and tested** (preview), and **running on BSC Testnet on a separate demo vault on
-release 2.4.1**: allowed trades and 11 attacks through the real PancakeSwap V2 router with real Chainlink
+Status (2026-12-24): **built and tested** (preview), and **running on BSC Testnet on a separate demo vault on
+release 2.4.2**: allowed trades and 11 attacks through the real PancakeSwap V2 router with real Chainlink
 feeds, every claim re-checkable — [`TESTNET_GUARDS.md`](TESTNET_GUARDS.md), live check in the
-browser: `docs/proof/guards.html`. The same demo on **opBNB Testnet** (2026-12-23), on the real PancakeSwap V2
+browser: `docs/proof/guards.html`. The same demo on **opBNB Testnet** (2026-12-24), on the real PancakeSwap V2
 router of opBNB with a fixed BNB test price (opBNB has no Chainlink feeds) and a guard that refuses the frozen
 official opBNB oracle: [`TESTNET_OPBNB_GUARDS.md`](TESTNET_OPBNB_GUARDS.md), `docs/proof/guards.html?net=opbnb`.
 Not audited, not on mainnet. The main EPK v2 demo
@@ -37,13 +37,13 @@ Each line is a test that sends the attack through a real `EPKVault` and expects 
 | 8 | Sign a swap now, hold it back, run it later | `BadDeadline` | `test_attack_farDeadline` |
 | 9 | One oversized trade | `AmountTooLarge` | `test_attack_tooLargeTrade` |
 | 10 | Trade on a stale, broken or out-of-bounds price | `StalePrice` / `BadPrice` | `test_attack_staleOrBrokenPrice` |
-| 11 | Router or token delivers less than promised (e.g. a transfer tax switched on) | `BalanceCheckFailed` (after the batch) | `test_attack_routerDeliversLess` |
+| 11 | Router or token delivers less than promised (e.g. a transfer tax switched on), so that an asset ends below its guaranteed net change | `BalanceCheckFailed` (after the batch) | `test_attack_routerDeliversLess` |
 | 12 | AI agent takes another path: a session without a guard calls a router | `GuardRequired` (vault) | `test_session_withoutGuardCannotSwap` |
 | 13 | Add, swap or remove a session guard without notice (e.g. a stolen admin key installing a guard that lets everything through) | `NotTimelocked` — every change waits in the timelock; guardians / Watchtower can cancel | `test_session_guardChangesAreTimelocked` |
 | 14 | Trade through a token or pay an address that turned out to be malicious | `BlockedAddress` (ThreatFeed) | `test_blockedTokenStopsSwaps`, `test_blockedRecipientStopsPayments` |
 | 15 | V3 single-pool swap with a price limit: the router stops early, charges the maximum and delivers dust (found in the 2026-11-08 audit) | `PriceLimitNotAllowed` | `test_v3PriceLimitPartialFillIsRefused` |
 | 16 | Hide a short swap by wrapping the vault's own BNB into the output token in the same batch | `BalanceCheckFailed` (wraps are booked) | `test_wrapCannotHideAShortSwap` |
-| 17 | Send tokens straight to a router (an allowlisted destination) and sweep them out (`sweepToken`, `removeLiquidity…SupportingFeeOnTransferTokens`) | `RecipientNotAllowed` | `test_transferToRouterIsRefused`, `test_transferFromToRouterIsRefused` |
+| 17 | Send tokens straight to a router (where a vault lists it as a destination) and sweep them out (`sweepToken`, `removeLiquidity…SupportingFeeOnTransferTokens`) | `RecipientNotAllowed` | `test_transferToRouterIsRefused`, `test_transferFromToRouterIsRefused` |
 
 The vault's own limits still bound everything a guard allows (`test_vaultLimitsStillApply`,
 `test_session_budgetStillApplies`).
@@ -64,7 +64,7 @@ batch, and every swap that went through returned at least the fair value minus t
 
 Stated openly, so integrators can plan around it:
 
-- **MEV inside the allowed slippage.** Each trade can still lose up to `maxSlippageBps` of its value.
+- **MEV inside the allowed slippage.** Each trade can still lose up to `maxSlippageBps` of its value, and each hop of a chain again. A batch never buys back what it has sold (`BuysBackWhatItSold`): the vault charges the net outflow of a batch, so trades there and back would otherwise turn a whole daily limit into slippage. One way, a trade counts in full, so the loss per day stays near the slippage limit times the daily limit of each asset sold, once for every hop. A chain (A → B → C in one batch) nets the asset in the middle out: it passes through B even where B's own limit or session budget is 0, and adds one more slippage.
 - **The oracle itself.** The guard trusts the configured Chainlink feeds within their staleness limit and
   price bounds. A wrong feed inside those bounds is not detected.
 - **Unsupported trading venues are refused, not inspected:** Universal Router command streams,
@@ -72,7 +72,7 @@ Stated openly, so integrators can plan around it:
   and rebasing tokens are not supported.
 - **Swapping and sending the swapped token in one batch** fails the after-batch check (it counts the net
   change). Do them in separate batches.
-- **Vaults on 2.0.x**: no after-batch check, and sessions cannot use guards — never give router calls to a
+- **Vaults on 2.0.x**: no after-batch check, no refusal of trades there and back in one batch, and sessions cannot use guards — never give router calls to a
   2.0.x session envelope (the timelock and the Watchtower stand in front of that change).
 - **Ordinary policies without a guard** can call whatever the admin allowlisted through the timelock.
   Always give a trading policy a guard.
@@ -83,11 +83,18 @@ Stated openly, so integrators can plan around it:
 - **ThreatFeed as the only envelope guard** lifts `GuardRequired`: sessions may then make every allowlisted
   call uninspected. Put it in a CompositeGuard together with DexGuard.
 - **The feed owner** can remove blockers at once, so a stolen owner key can open a blocked address after
-  `unblockDelay`. Keep the owner key cold (a multisig).
+  `unblockDelay`. Keep the owner key cold (a multisig). A scheduled unblock nobody finishes lapses after 14 days.
 - **Validators with `validate` only**: the vault also calls `afterBatch` on a policy's
-  validator, so such a validator makes every batch revert. Wrap it in a CompositeGuard with `legacy = true`.
-- **Older DexGuard deployments** (such as `0x5A00…4209`) predate the 2026-11-08 fixes (rows 15–17): deploy a
-  fresh guard (`deployDexGuard` in the SDK) for any new setup. The current demos use guards with these fixes.
+  validator, so such a validator makes every batch revert. Wrap it in a CompositeGuard with `legacy = true`. There it is
+  called read-only: one that keeps state of its own is refused, because behind a composite it cannot tell vaults apart.
+- **A guard is not upgraded with the vault.** Guards are immutable, and a policy or envelope keeps the one it was given. A
+  DexGuard or CompositeGuard without `RULES() >= 2` lets a batch buy back what it has sold and calls legacy validators with
+  write access. After upgrading an older vault, deploy both again (`deployDexGuard`, `deployCompositeGuard` in the SDK) and
+  switch to them through the timelock; `getVaultHealth` reports `old-guard` until then.
+- **Wrapping** native coin is accepted as `deposit()` on the wrapped token, which is then a *spender* of the vault, or as a
+  plain transfer to it, which needs it as a *destination*. Prefer `deposit()`: tokens a payments key sends to WBNB are lost.
+- **`wrappedNative = address(0)`** refuses native swaps, and with them the rules for wrapping: tokens sent to WBNB / WETH are
+  then not refused. Leave that contract off the vault's lists.
 - **Immutable configuration**: a mistake in a guard's settings means deploying a new guard and switching
   to it through the timelock.
 - Not audited yet.
@@ -123,19 +130,23 @@ During setup the admin does this directly; after `finalizeSetup()` it goes throu
 delay → `executeScheduled(...)` (guardians and the Watchtower can cancel).
 
 ```solidity
-vault.addDestination(PANCAKE_V2_ROUTER);                 // the router may receive approvals / native coin
+IEPKVaultEmergency(address(vault)).setSpender(PANCAKE_V2_ROUTER, true); // approvals and calls, never a plain transfer
 vault.setAsset(USDT, maxPerDay, 1 days, coSignAbove);    // every traded token is tracked and limited
 
 // an ordinary trading policy
 uint256 pid = vault.createPolicy(botSigner, 0, maxNativePerCall, address(guard));
+vault.setAgent(pid, bot, true, 0);                       // who may submit the signed batches (0 = no expiry)
 vault.setCall(pid, PANCAKE_V2_ROUTER, IRouter.swapExactTokensForTokens.selector, true);
 vault.setCall(pid, USDT, IERC20.approve.selector, true);
 
 // or: AI-agent sessions
 vault.setEnvelope(envId, true, maxTtl, maxNativePerCall);
 vault.setEnvelopeCall(envId, PANCAKE_V2_ROUTER, IRouter.swapExactTokensForTokens.selector, true);
+vault.setEnvelopeCall(envId, USDT, IERC20.approve.selector, true);
 vault.setEnvelopeBudgetCap(envId, USDT, perSessionBudget);
 vault.setEnvelopeGuard(envId, address(guard));           // every guard change is timelocked after setup
+vault.setSessionManager(backend);                        // only this key opens sessions, after finalizeSetup:
+// vault.openSession(envId, agentKey, agentKey, validUntil);
 ```
 
 ### 3.3 What the bot signs

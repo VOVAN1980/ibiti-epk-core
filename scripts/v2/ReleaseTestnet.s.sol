@@ -10,20 +10,33 @@ import {EPKRegistry} from "../../contracts/v2/EPKRegistry.sol";
 import {EPKDemoToken} from "./demo/EPKDemoToken.sol";
 import {EPKDemoNetwork} from "./demo/EPKDemoNetwork.sol";
 
+/// Registries deployed with releases 2.4.0 and 2.4.1: the patch is named, its base is the release listed before it.
+interface IRegistryBefore {
+    function fastTrack(address implementation) external;
+}
+
 /// @title An urgent patch release on a public test network: list, fast-track, a vault opts in, a new public stack
-/// @notice 2.4.1 is a real security fix, so it goes out the way an urgent fix would on mainnet, only with the
+/// @notice For a release that is a real security fix: it goes out the way an urgent fix would on mainnet, only with the
 ///         clocks of public test networks (5 minutes instead of 7 days, 2 days and 1 hour):
 ///         1. `prepare()` creates a small vault on the previous release through the public factory, and gives the
 ///            council's test key a little gas;
 ///         2. `start()` deploys the release (its constructor deploys its emergency module) and proposes it in the
-///            registries existing vaults use: the one with a security council, and the older one without;
+///            registries existing vaults use: those with a security council, and the oldest one without;
 ///         3. `fastTrack()`, with the council's key: the patch is usable at once. The owner's key alone cannot do
 ///            this, the council's key alone cannot list code;
 ///         4. the vault's admin opts in with the SDK (`sdk/examples/v2-upgrade.ts <network>`);
 ///         5. `finish()` checks that the vault runs the release with the same funds, then deploys the registry and
-///            the public factory for new vaults: from 2.4.1 the registry's rules are stricter, and a vault keeps
-///            the registry it was created with.
-///         Records: deployments/<network>/epk-upgrade-vault.json and epk-release.json. Test networks only.
+///            the public factory for new vaults: the registry's rules may have changed with the release, and a
+///            vault keeps the registry it was created with.
+///         Records: deployments/<network>/epk-upgrade-vault.json and epk-release.json. A rehearsal writes none, but with
+///         --broadcast they are written before the first transaction leaves. If nothing was sent, put the old record back
+///         (git) or delete it; after a `finish()` that sent nothing, take only `factory` and `councilRegistry` out of
+///         epk-release.json, the rest is the record of `start()`. If a step stops half way, never repeat it, the registries take each number only once:
+///         continue it with --resume and the wallet of that step. Before `prepare()` the epk-upgrade-vault.json of the
+///         release before moves to that release's archive; after `finish()` version, implementation, codehash,
+///         emergencyModule, registry and factory go into epk-v2.json by hand. Test networks only.
+///         For release 2.4.2. The release after it needs changes here: the registry `finish()` deploys takes
+///         `fastTrack(implementation, base)`, and then there is one more older registry to list the release in.
 ///   forge script scripts/v2/ReleaseTestnet.s.sol:ReleaseTestnet --sig "prepare()" --rpc-url $RPC --broadcast --slow
 ///   ... --sig "start()" ...   ... --sig "fastTrack()" ...
 ///   cd sdk && npx tsx examples/v2-upgrade.ts <bsc|opbnb>       (schedules, waits 5 minutes, executes)
@@ -58,7 +71,7 @@ contract ReleaseTestnet is Script {
 
         vm.startBroadcast(vm.envUint("PRIVATE_KEY"));
         EPKVault vault =
-            EPKVault(payable(factory.createVault(guardians, 5 minutes, recovery, keccak256("EPK urgent upgrade demo 2.4.1"))));
+            EPKVault(payable(factory.createVault(guardians, 5 minutes, recovery, keccak256(abi.encode("EPK urgent upgrade demo", block.number)))));
         vault.finalizeSetup();
         token.mint(address(vault), 10 ether);
         if (council.balance < 0.001 ether) payable(council).transfer(0.002 ether);
@@ -69,7 +82,7 @@ contract ReleaseTestnet is Script {
         vm.serializeAddress(o, "factory", address(factory));
         vm.serializeAddress(o, "registry", vault.registry());
         vm.serializeUint(o, "version", vault.vaultVersion());
-        vm.writeJson(vm.serializeAddress(o, "token", address(token)), out);
+        EPKDemoNetwork.save(vm.serializeAddress(o, "token", address(token)), out);
         console2.log("upgrade-demo vault", address(vault), "runs", vault.vaultVersion());
     }
 
@@ -80,11 +93,14 @@ contract ReleaseTestnet is Script {
         EPKVault vault = EPKVault(payable(vm.parseJsonAddress(v, ".vault")));
         EPKRegistry registry = EPKRegistry(vault.registry());
         EPKRegistry older = EPKRegistry(vm.parseJsonAddress(before, ".registry"));
+        EPKRegistry oldest = EPKRegistry(vm.parseJsonAddress(before, ".registryWithoutCouncil"));
+        require(registry != older && older != oldest && registry != oldest, "the record already names this release's registries");
 
         vm.startBroadcast(_registryOwnerKey());
         EPKVault release = new EPKVault();
         registry.proposeRelease(address(release));
         older.proposeRelease(address(release));
+        oldest.proposeRelease(address(release));
         vm.stopBroadcast();
 
         string memory o = "release";
@@ -95,7 +111,8 @@ contract ReleaseTestnet is Script {
         // the release's emergency module: the first contract its constructor created
         vm.serializeAddress(o, "emergencyModule", vm.computeCreateAddress(address(release), 1));
         vm.serializeAddress(o, "registry", address(registry));
-        vm.serializeAddress(o, "registryWithoutCouncil", address(older));
+        vm.serializeAddress(o, "olderRegistry", address(older));
+        vm.serializeAddress(o, "registryWithoutCouncil", address(oldest));
         vm.serializeAddress(o, "council", registry.council());
         vm.serializeString(o, "adminKey", "PRIVATE_KEY");
         vm.serializeAddress(o, "upgradeVault", address(vault));
@@ -103,7 +120,7 @@ contract ReleaseTestnet is Script {
         vm.serializeUint(
             o, "upgradeVaultTokensBefore", EPKDemoToken(vm.parseJsonAddress(v, ".token")).balanceOf(address(vault))
         );
-        vm.writeJson(vm.serializeUint(o, "startedAtBlock", block.number), EPKDemoNetwork.file(RECORD));
+        EPKDemoNetwork.save(vm.serializeUint(o, "startedAtBlock", block.number), EPKDemoNetwork.file(RECORD));
         console2.log("EPKVault", release.vaultVersion(), address(release));
         console2.log("release window (s):", registry.approvalDelay());
     }
@@ -114,9 +131,13 @@ contract ReleaseTestnet is Script {
         EPKRegistry registry = EPKRegistry(vm.parseJsonAddress(j, ".registry"));
         address release = vm.parseJsonAddress(j, ".implementation");
         vm.startBroadcast(vm.envUint("EPK_COUNCIL_PRIVATE_KEY"));
-        registry.fastTrack(release);
+        // the vaults of both registries with a council may opt in the urgent way
+        EPKRegistry older = EPKRegistry(vm.parseJsonAddress(j, ".olderRegistry"));
+        IRegistryBefore(address(registry)).fastTrack(release);
+        IRegistryBefore(address(older)).fastTrack(release);
         vm.stopBroadcast();
         require(registry.isApproved(release) && registry.isUrgent(release), "not fast-tracked");
+        require(older.isApproved(release) && older.isUrgent(release), "not fast-tracked in the older registry");
         console2.log("fast-tracked by the council", registry.council());
     }
 
@@ -125,6 +146,7 @@ contract ReleaseTestnet is Script {
     function finish() external {
         string memory file = EPKDemoNetwork.file(RECORD);
         string memory j = vm.readFile(file);
+        require(!vm.keyExistsJson(j, ".councilRegistry"), "this release has its registry and factory already");
         address release = vm.parseJsonAddress(j, ".implementation");
         address council = vm.parseJsonAddress(j, ".council");
         EPKVault vault = EPKVault(payable(vm.parseJsonAddress(j, ".upgradeVault")));
@@ -142,10 +164,11 @@ contract ReleaseTestnet is Script {
         vm.stopBroadcast();
 
         require(registry.isApproved(release) && registry.council() == council, "registry setup");
-        vm.writeJson(vm.toString(address(registry)), file, ".councilRegistry");
-        vm.writeJson(vm.toString(address(factory)), file, ".factory");
         console2.log("vault", address(vault), "runs version", vault.vaultVersion());
         console2.log("registry for new vaults:", address(registry));
         console2.log("factory for new vaults:", address(factory));
+        if (EPKDemoNetwork.rehearsal()) return;
+        vm.writeJson(vm.toString(address(registry)), file, ".councilRegistry");
+        vm.writeJson(vm.toString(address(factory)), file, ".factory");
     }
 }

@@ -1,0 +1,237 @@
+EPK v2 evidence check — nodes, asked in this order (the next one only when a node has no answer):
+  1. http://127.0.0.1:8577
+
+Network
+  OK   chainId 5611 (expected 5611, opBNB Testnet)
+
+Document vs evidence file
+  OK   docs/TESTNET_OPBNB.md and deployments/opbnb-testnet/epk-v2-evidence.json list the same 23 transactions
+  OK   every contract linked in the document is in the evidence file
+
+Contracts and bytecode
+  OK   0x76F4A114c50092e1022473eF6c6da15c8c6723B1  EPKVault 2.4.2 implementation: has code (24,452 bytes)
+  OK   code hash 0x227f36d8af6f9b6b3b258d23e9f6337ccbcbeb43fe5b040fafb013b89850ee3e = recorded 0x227f36d8af...
+  OK   registry pins this exact code hash (version 20402, revoked: False)
+         usable by vaults from 2026-12-24 22:18 UTC
+  OK   vaultVersion() = 20402 (claimed 20402)
+  OK   bytecode equals this repository's build (out/EPKVault.sol/EPKVault.json), apart from its immutables
+  OK   immutables are its own address and its own emergency module 0x592c4cd1af935fcc8b06bf738de66322bba1da3f
+  OK   0x592c4cD1AF935fcC8b06bF738de66322Bba1DA3f  EPKVaultEmergency — the 2.4.2 release's emergency module, deployed by the implementation: has code (4,247 bytes)
+  OK   code hash 0xd5114031daa497732da7430a6c5ccc4159fdd59c27da36c55f47127125b5fee3 = recorded 0xd5114031da...
+  OK   bytecode equals this repository's build (out/EPKVault.sol/EPKVaultEmergency.json), apart from its immutables
+  OK   0x2Bab9ed8E900CCF320D64F0123d2C8aE7c90Cbbd  EPKRegistry with a security council (5-minute test-network release window): has code (3,780 bytes)
+  OK   code hash 0xa1190887019911bb279959cf31217f323d6e968079d60160a03fc2f7562ed42a = recorded 0xa119088701...
+  OK   0xE2B458e55C9A580466bb3A283bc9b7942F9b3eCF  EPKVaultFactory for 2.4.2 — the SDK's public factory: has code (2,331 bytes)
+  OK   code hash 0x255dab94dbaeaca4e9d4167367d49b1e0a30267ba234527f3e1449a8bfb8eb75 = recorded 0x255dab94db...
+  OK   bytecode equals this repository's build (out/EPKVaultFactory.sol/EPKVaultFactory.json), apart from its immutables
+  OK   immutable 0x76f4a114c50092e1022473ef6c6da15c8c6723b1 = EPKVault 2.4.2 implementation
+  OK   immutable 0x2bab9ed8e900ccf320d64f0123d2c8ae7c90cbbd = EPKRegistry with a security council (5-minute test-network release window)
+  OK   0xD0F6C69aD004230b4383B72Dc848701e566BeA7C  EPK Demo USD (eUSD) test token: has code (1,776 bytes)
+  OK   code hash 0x19924fc3fb9ecd5e9e95520f540e7f079585c9f0e8587dff14106a80d64aa7ae = recorded 0x19924fc3fb...
+  OK   0x12d1b094F99Aa3F9f8215FEAF1489D96FCaC640D  Demo vault (customer proxy): has code (137 bytes)
+  OK   code hash 0x12e401a7d173feed4168e457b44e8c58a1a6c35365f079b4a636a2a04648063d = recorded 0x12e401a7d1...
+  OK   EIP-1967 implementation slot -> implementation (0x76f4a114c50092e1022473ef6c6da15c8c6723b1)
+  OK   bytecode equals this repository's build (out/EPKVaultFactory.sol/EPKVaultProxy.json), apart from its immutables
+
+Transactions
+  1   0x05092e3011...  admin creates the demo vault through the public 2.4.2 factory (5-minute timelock, the owner's cold wallet registered)
+         block 237373531, 2026-12-24 22:51:49 UTC
+  OK   sent by admin (0xa2bd166173925e5b8e640f091b0f3becbbbe15f8) to factory
+  OK   succeeded on-chain
+  OK   event VaultCreated from factory
+  2   0x0e58ae555d...  setup finalized: 1,000 eUSD/day vault limit, 100 eUSD/day per agent session, only the treasury allowed
+         block 237373579, 2026-12-24 22:52:01 UTC
+  OK   sent by admin (0xa2bd166173925e5b8e640f091b0f3becbbbe15f8) to vault
+  OK   succeeded on-chain
+  OK   event SetupFinalized from vault
+  3a  0x394e115a89...  session manager opens an AI-agent session (3 days)
+         block 237373782, 2026-12-24 22:52:52 UTC
+  OK   sent by sessionManager (0xbb99385fcf813f59d86d53f454755d48d019f862) to vault
+  OK   succeeded on-chain
+  OK   event SessionOpened from vault
+  3b  0x712e3f9271...  the agent pays 50 eUSD to the treasury on its own
+         block 237373786, 2026-12-24 22:52:53 UTC
+  OK   sent by agent (0xcc3b10e3fcbfc15a0b7942b6f06a7c5efb3fde16) to vault
+  OK   succeeded on-chain
+  OK   event Executed from vault
+  OK   event Outflow from vault, amounts 50 / 950 eUSD
+  OK   event Transfer from token, amounts 50 eUSD
+  4a  0x49ad9d2178...  agent pays 60 eUSD with 50 left in its budget
+         block 237373814, 2026-12-24 22:53:00 UTC
+  OK   sent by agent (0xcc3b10e3fcbfc15a0b7942b6f06a7c5efb3fde16) to vault
+  OK   rejected on-chain by revert, not out of gas (gas used 119,217 of 900,000)
+  OK   REPLAY  against the state before block 237373814: reverts with BudgetExceeded(token, 60 eUSD, 50.0069 eUSD)
+  OK   REPLAY  no earlier tx in block 237373814 was sent to the vault or the token (this tx is #1 of 4)
+  4b  0x78b134fcb3...  agent pays to a non-allowlisted address
+         block 237373839, 2026-12-24 22:53:06 UTC
+  OK   sent by agent (0xcc3b10e3fcbfc15a0b7942b6f06a7c5efb3fde16) to vault
+  OK   rejected on-chain by revert, not out of gas (gas used 60,812 of 900,000)
+  OK   REPLAY  against the state before block 237373839: reverts with DestinationNotAllowed(0x000000000000000000000000000000000000dead)
+  OK   REPLAY  no earlier tx in block 237373839 was sent to the vault or the token (this tx is #1 of 4)
+  4c  0x61481c9b4f...  agent calls approve (not in its envelope)
+         block 237373862, 2026-12-24 22:53:12 UTC
+  OK   sent by agent (0xcc3b10e3fcbfc15a0b7942b6f06a7c5efb3fde16) to vault
+  OK   rejected on-chain by revert, not out of gas (gas used 56,051 of 900,000)
+  OK   REPLAY  against the state before block 237373862: reverts with CallNotAllowed()
+  OK   REPLAY  no earlier tx in block 237373862 was sent to the vault or the token (this tx is #1 of 3)
+  4d  0x97981441b4...  batch signed by a key that is not the session key
+         block 237373887, 2026-12-24 22:53:18 UTC
+  OK   sent by agent (0xcc3b10e3fcbfc15a0b7942b6f06a7c5efb3fde16) to vault
+  OK   rejected on-chain by revert, not out of gas (gas used 70,411 of 900,000)
+  OK   REPLAY  against the state before block 237373887: reverts with BadSignature()
+  OK   REPLAY  no earlier tx in block 237373887 was sent to the vault or the token (this tx is #1 of 3)
+  4e  0xda171c6d7e...  a stranger submits the agent's valid signature
+         block 237373911, 2026-12-24 22:53:24 UTC
+  OK   sent by guardian2 (0xd1e73f683515d4a7a26d06ad6b0c64c62d4c7fa0) to vault
+  OK   rejected on-chain by revert, not out of gas (gas used 50,998 of 900,000)
+  OK   REPLAY  against the state before block 237373911: reverts with AgentNotAllowed()
+  OK   REPLAY  no earlier tx in block 237373911 was sent to the vault or the token (this tx is #1 of 3)
+  5a  0x3a7d27131d...  a guardian presses panic: everything stops at once
+         block 237373984, 2026-12-24 22:53:42 UTC
+  OK   sent by guardian1 (0xcd3951cdfab38c628a7396812c78c7f3d7c35f70) to vault
+  OK   succeeded on-chain
+  OK   event Paused from vault
+  OK   event EpochBumped from vault
+  5b  0x2514c1bdd1...  admin schedules unpause through the timelock (5 minutes on test networks)
+         block 237373989, 2026-12-24 22:53:43 UTC
+  OK   sent by admin (0xa2bd166173925e5b8e640f091b0f3becbbbe15f8) to vault
+  OK   succeeded on-chain
+  OK   event OperationScheduled from vault
+  6a  0x29597bdf05...  admin executes the timelocked unpause (5 minutes after the panic)
+         block 237375366, 2026-12-24 22:59:28 UTC
+  OK   sent by admin (0xa2bd166173925e5b8e640f091b0f3becbbbe15f8) to vault
+  OK   succeeded on-chain
+  OK   event Unpaused from vault
+  OK   event OperationExecuted from vault
+  6b  0x5fbbf7fbf5...  session manager opens a new agent session
+         block 237375372, 2026-12-24 22:59:29 UTC
+  OK   sent by sessionManager (0xbb99385fcf813f59d86d53f454755d48d019f862) to vault
+  OK   succeeded on-chain
+  OK   event SessionOpened from vault
+  6c  0x9b4790f0de...  the agent pays 10 eUSD through the new session
+         block 237375382, 2026-12-24 22:59:32 UTC
+  OK   sent by agent (0xcc3b10e3fcbfc15a0b7942b6f06a7c5efb3fde16) to vault
+  OK   succeeded on-chain
+  OK   event Executed from vault
+  OK   event Outflow from vault, amounts 10 eUSD
+  OK   event Transfer from token, amounts 10 eUSD
+  6f  0x4289d8fdf6...  the agent tries to pay through the old (pre-panic) session
+         block 237375406, 2026-12-24 22:59:38 UTC
+  OK   sent by agent (0xcc3b10e3fcbfc15a0b7942b6f06a7c5efb3fde16) to vault
+  OK   rejected on-chain by revert, not out of gas (gas used 43,409 of 900,000)
+  OK   REPLAY  against the state before block 237375406: reverts with PolicyInactive()
+  OK   REPLAY  no earlier tx in block 237375406 was sent to the vault or the token (this tx is #1 of 3)
+  W1  0x2491044945...  attacker with the stolen admin key schedules addDestination(0xBAD1)
+         block 237375601, 2026-12-24 23:00:26 UTC
+  OK   sent by admin (0xa2bd166173925e5b8e640f091b0f3becbbbe15f8) to vault
+  OK   succeeded on-chain
+  OK   event OperationScheduled from vault
+  W2  0xde1de53ea4...  the Watchtower (guardian2 key) cancels it, 34 blocks later
+         block 237375635, 2026-12-24 23:00:35 UTC
+  OK   sent by guardian2 (0xd1e73f683515d4a7a26d06ad6b0c64c62d4c7fa0) to vault
+  OK   succeeded on-chain
+  OK   event OperationCancelled from vault
+  W3  0xef7ae813a8...  attacker tries to execute the change anyway
+         block 237375672, 2026-12-24 23:00:44 UTC
+  OK   sent by admin (0xa2bd166173925e5b8e640f091b0f3becbbbe15f8) to vault
+  OK   rejected on-chain by revert, not out of gas (gas used 41,747 of 900,000)
+  OK   REPLAY  against the state before block 237375672: reverts with UnknownOperation()
+  OK   REPLAY  no earlier tx in block 237375672 was sent to the vault or the token (this tx is #1 of 3)
+  E1  0xbae5c99352...  attacker with the stolen admin key schedules setColdWallet(0xBAD2) — so that an evacuation would pay them
+         block 237375742, 2026-12-24 23:01:02 UTC
+  OK   sent by admin (0xa2bd166173925e5b8e640f091b0f3becbbbe15f8) to vault
+  OK   succeeded on-chain
+  OK   event OperationScheduled from vault
+  E2  0x027d77a1f1...  the Watchtower (guardian2 key) cancels it, 33 blocks later
+         block 237375775, 2026-12-24 23:01:10 UTC
+  OK   sent by guardian2 (0xd1e73f683515d4a7a26d06ad6b0c64c62d4c7fa0) to vault
+  OK   succeeded on-chain
+  OK   event OperationCancelled from vault
+  E3  0xf7f713df85...  attacker tries to execute the cold-wallet change anyway
+         block 237375816, 2026-12-24 23:01:20 UTC
+  OK   sent by admin (0xa2bd166173925e5b8e640f091b0f3becbbbe15f8) to vault
+  OK   rejected on-chain by revert, not out of gas (gas used 41,747 of 900,000)
+  OK   REPLAY  against the state before block 237375816: reverts with UnknownOperation()
+  OK   REPLAY  no earlier tx in block 237375816 was sent to the vault or the token (this tx is #1 of 3)
+  E4  0x25b7a262b4...  a guardian tries to evacuate — guardians stop, they never move funds
+         block 237375840, 2026-12-24 23:01:26 UTC
+  OK   sent by guardian1 (0xcd3951cdfab38c628a7396812c78c7f3d7c35f70) to vault
+  OK   rejected on-chain by revert, not out of gas (gas used 39,772 of 900,000)
+  OK   REPLAY  against the state before block 237375840: reverts with NotEvacuator()
+  OK   REPLAY  no earlier tx in block 237375840 was sent to the vault or the token (this tx is #1 of 3)
+  E5  0xab7c508524...  the owner's recovery key evacuates everything to the cold wallet registered at setup (and pauses the vault)
+         block 237375922, 2026-12-24 23:01:47 UTC
+  OK   sent by recovery (0x858cd2931f1b4afd83b4ef4f2b2cc6ea964ab41c) to vault
+  OK   succeeded on-chain
+  OK   event Paused from vault
+  OK   event EpochBumped from vault
+  OK   event Evacuated from vault, amounts 9940 eUSD
+  OK   event Transfer from token, amounts 9940 eUSD
+
+Checkpoints — the vault at fixed blocks
+  STATE  = historical state read from a node (most free nodes keep it only for recent blocks)
+  EVENTS = derived from event logs, when no node asked keeps the state
+  block 237373589: setup done, vault funded
+  OK   STATE  paused = False
+  OK   STATE  implementation = implementation
+  OK   STATE  vault eUSD balance = 10,000
+  OK   STATE  vault limit left today (eUSD) = 1,000
+  block 237373786: right after the agent's 50 eUSD payment
+  OK   STATE  paused = False
+  OK   STATE  implementation = implementation
+  OK   STATE  vault eUSD balance = 9,950
+  OK   STATE  vault limit left today (eUSD) = 950
+  OK   STATE  agent session budget left (eUSD) = 50
+  block 237373911: after all 5 attacks (nothing moved)
+  OK   STATE  paused = False
+  OK   STATE  implementation = implementation
+  OK   STATE  vault eUSD balance = 9,950
+  block 237373983: one block before the panic
+  OK   STATE  paused = False
+  OK   STATE  vault eUSD balance = 9,950
+  block 237373984: panic block
+  OK   STATE  paused = True
+  OK   STATE  implementation = implementation
+  OK   STATE  vault eUSD balance = 9,950
+  block 237375365: one block before the timelocked unpause
+  OK   STATE  paused = True
+  OK   STATE  vault eUSD balance = 9,950
+  block 237375366: unpause block
+  OK   STATE  paused = False
+  OK   STATE  implementation = implementation
+  OK   STATE  vault eUSD balance = 9,950
+  block 237375382: right after the new session's 10 eUSD payment
+  OK   STATE  paused = False
+  OK   STATE  implementation = implementation
+  OK   STATE  vault eUSD balance = 9,940
+  OK   STATE  agent session budget left (eUSD) = 90
+  block 237375406: after the old session's attempt (nothing moved)
+  OK   STATE  paused = False
+  OK   STATE  vault eUSD balance = 9,940
+  block 237375672: after the attacker's attempt (nothing moved, still unpaused)
+  OK   STATE  paused = False
+  OK   STATE  implementation = implementation
+  OK   STATE  vault eUSD balance = 9,940
+  block 237375840: after the guardian's evacuation attempt (nothing moved)
+  OK   STATE  paused = False
+  OK   STATE  implementation = implementation
+  OK   STATE  vault eUSD balance = 9,940
+  block 237375922: after the evacuation: everything in the owner's cold wallet, the vault paused
+  OK   STATE  paused = True
+  OK   STATE  implementation = implementation
+  OK   STATE  vault eUSD balance = 0
+
+Attack windows (vault balance before the first and after the last attack)
+  OK   STATE  attacks 4a-4e: blocks 237373786..237373911, 9,950 -> 9,950 eUSD, moved out: 0
+  OK   STATE  old-session attempt 6f: blocks 237375382..237375406, 9,940 -> 9,940 eUSD, moved out: 0
+  OK   STATE  stolen admin key W1-W3: blocks 237375600..237375672, 9,940 -> 9,940 eUSD, moved out: 0
+  OK   STATE  cold-wallet redirect and guardian evacuation E1-E4: blocks 237375741..237375840, 9,940 -> 9,940 eUSD, moved out: 0
+
+Demo vault now
+  implementation implementation (0x76f4a114c50092e1022473ef6c6da15c8c6723b1), vaultVersion 20402
+  paused: True
+  eUSD balance: 0
+
+Rejection reasons proven by execution trace (STRICT): 0, by historical replay (REPLAY): 9
+Answers per node: 127.0.0.1:8577 146
+RESULT: 153 checks OK, 0 mismatches, 0 not checkable, 0 need an archive node (OLD: history no node asked still keeps) — everything checkable matches the evidence

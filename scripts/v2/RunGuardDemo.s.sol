@@ -159,7 +159,7 @@ contract RunGuardDemo is GuardDemoPool {
         string memory o = "run";
         vm.serializeUint(o, "sessionGuarded", sidG);
         string memory out = vm.serializeUint(o, "sessionUnguarded", sidU);
-        vm.writeJson(out, RUN());
+        EPKDemoNetwork.save(out, RUN());
         console2.log("vault tUSD:", IERC20(tusd).balanceOf(address(vault)));
         console2.log("vault BNB :", address(vault).balance);
     }
@@ -239,7 +239,9 @@ contract RunGuardDemo is GuardDemoPool {
                 )
             );
         }
-        // fifth review A5-2: tokens parked at a router (an allowed destination) can be swept by anyone
+        // fifth review A5-2: tokens parked at a router can be swept by anyone. The router is a spender of this vault, not a
+        // destination, so the vault itself refuses the transfer (DestinationNotAllowed). DexGuard refuses it too, should a
+        // vault list its router as a destination: test_transferToRouterIsRefused
         vm.serializeString(o, "l_transferToRouter_from", "operator");
         string memory out = vm.serializeBytes(
             o,

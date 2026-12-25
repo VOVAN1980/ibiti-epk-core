@@ -3,7 +3,7 @@ pragma solidity ^0.8.24;
 
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
-import {EPKVault} from "../../../contracts/v2/EPKVault.sol";
+import {EPKVault, IEPKVaultEmergency} from "../../../contracts/v2/EPKVault.sol";
 import {DexGuard} from "../../../contracts/v2/guards/DexGuard.sol";
 import {GuardBase} from "./GuardBase.sol";
 import {DecToken, MockFeed, MockV2Router, MockV3Router, MockVersionedVault} from "./GuardMocks.sol";
@@ -13,6 +13,10 @@ contract MockWrapped is DecToken {
     constructor() DecToken("WBNB", 18) {}
 
     receive() external payable {
+        _mint(msg.sender, msg.value);
+    }
+
+    function deposit() external payable {
         _mint(msg.sender, msg.value);
     }
 }
@@ -136,10 +140,45 @@ contract DexGuardAuditTest is GuardBase {
         assertEq(wbnb.balanceOf(address(vault)), before + 1 ether);
     }
 
-    /// F2: routers are allowlisted destinations (they must be, to receive approvals), but tokens sent
-    /// to a router can be swept by anyone (V3 `sweepToken`, V2 `removeLiquidity...SupportingFeeOnTransfer`).
+    /// The same wrap as a `deposit()` call: the wrapped token is then a spender and never a payee, so a payments key
+    /// cannot lock tokens in it. It hides a short swap no better than the plain one.
+    function test_wrapWithDepositNeedsNoPayee() public {
+        bytes memory deposit = abi.encodeWithSignature("deposit()");
+        _timelocked(abi.encodeCall(IEPKVaultEmergency.setSpender, (address(wbnb), true)));
+        _timelocked(abi.encodeCall(EPKVault.setCall, (pid, address(wbnb), bytes4(deposit), true)));
+        assertFalse(vault.isDestination(address(wbnb)));
+        uint256 before = wbnb.balanceOf(address(vault));
+        _exec(pid, OP_PK, _one(address(wbnb), 1 ether, deposit));
+        assertEq(wbnb.balanceOf(address(vault)), before + 1 ether);
+
+        v2.setShortBps(9_990);
+        EPKVault.Call[] memory c = new EPKVault.Call[](4);
+        c[0] = EPKVault.Call(address(usdt), 0, abi.encodeCall(IERC20.approve, (address(v2), 6_060e6)));
+        c[1] = EPKVault.Call(
+            address(v2),
+            0,
+            abi.encodeCall(
+                MockV2Router.swapTokensForExactTokens,
+                (10e18, 6_060e6, _path(address(usdt), address(wbnb)), address(vault), _now() + 5 minutes)
+            )
+        );
+        c[2] = EPKVault.Call(address(wbnb), 9.99 ether, deposit);
+        c[3] = EPKVault.Call(address(usdt), 0, abi.encodeCall(IERC20.approve, (address(v2), 0)));
+        _execFailsWith(pid, OP_PK, c, DexGuard.BalanceCheckFailed.selector);
+    }
+
+    /// F2: tokens sent to a router can be swept by anyone (V3 `sweepToken`, V2 `removeLiquidity...
+    /// SupportingFeeOnTransfer`). A router is a spender, not a destination, so the vault refuses; on a vault whose
+    /// owner still lists it as a destination the guard does.
     function test_transferToRouterIsRefused() public {
         bytes memory payRouter = abi.encodeCall(IERC20.transfer, (address(v3), 50_000e6));
+        _execFailsWith(pid, OP_PK, _one(address(usdt), 0, payRouter), EPKVault.DestinationNotAllowed.selector);
+        bytes memory add = abi.encodeCall(EPKVault.addDestination, (address(v3)));
+        vm.prank(admin);
+        vault.schedule(add, 0);
+        vm.warp(_now() + DELAY);
+        vm.prank(admin);
+        vault.executeScheduled(add, 0);
         _execFailsWith(pid, OP_PK, _one(address(usdt), 0, payRouter), DexGuard.RecipientNotAllowed.selector);
         // had it gone through, this is all the attacker would need:
         vm.prank(attacker);

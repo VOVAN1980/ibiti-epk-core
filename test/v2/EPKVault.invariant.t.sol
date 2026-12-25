@@ -4,7 +4,7 @@ pragma solidity ^0.8.24;
 import "forge-std/Test.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
-import {EPKVault} from "../../contracts/v2/EPKVault.sol";
+import {EPKVault, IEPKVaultEmergency} from "../../contracts/v2/EPKVault.sol";
 import {EPKVaultFactory} from "../../contracts/v2/EPKVaultFactory.sol";
 import {EPKRegistry} from "../../contracts/v2/EPKRegistry.sol";
 import {TestToken, MockRouter} from "./V2Mocks.sol";
@@ -138,7 +138,7 @@ contract EPKVaultInvariantTest is Test {
         vault.setAsset(address(token), TOKEN_CAP, WINDOW, 50e18);
         vault.setAsset(vault.NATIVE(), NATIVE_CAP, WINDOW, type(uint128).max);
         vault.addDestination(friend);
-        vault.addDestination(address(router));
+        IEPKVaultEmergency(address(vault)).setSpender(address(router), true);
         uint256 pid = vault.createPolicy(vm.addr(signerPk), 0, 2 ether, address(0));
         vault.setAgent(pid, agent, true, 0);
         vault.setCall(pid, address(token), IERC20.transfer.selector, true);

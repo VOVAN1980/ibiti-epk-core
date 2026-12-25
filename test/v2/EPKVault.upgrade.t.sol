@@ -196,9 +196,9 @@ contract EPKVaultUpgradeTest is UpgradeBase {
 
     function test_vaultIsProxyOnGenesis() public view {
         assertEq(_impl(), address(genesis));
-        assertEq(vault.vaultVersion(), 20_401);
+        assertEq(vault.vaultVersion(), 20_402);
         assertEq(vault.registry(), address(registry));
-        assertEq(registry.versionOf(address(genesis)), 20_401);
+        assertEq(registry.versionOf(address(genesis)), 20_402);
     }
 
     function test_upgradeKeepsAddressFundsAndSettings() public {
@@ -395,7 +395,7 @@ contract EPKVaultUpgradeTest is UpgradeBase {
         _listV21();
         _upgradeV21();
         vm.prank(admin);
-        vm.expectRevert(abi.encodeWithSelector(EPKVault.NotNewerVersion.selector, 20_500, 20_401));
+        vm.expectRevert(abi.encodeWithSelector(EPKVault.NotNewerVersion.selector, 20_500, 20_402));
         vault.scheduleUpgrade(address(genesis), bytes32(0));
     }
 
@@ -551,9 +551,9 @@ contract EPKVaultUpgradeTest is UpgradeBase {
         registry.proposeRelease(address(v21));
 
         vm.startPrank(registryOwner);
-        vm.expectRevert(abi.encodeWithSelector(EPKRegistry.VersionNotHigher.selector, 20_401, 20_401));
+        vm.expectRevert(abi.encodeWithSelector(EPKRegistry.VersionTooOld.selector, 20_402, 20_402));
         registry.proposeRelease(address(same));
-        vm.expectRevert(abi.encodeWithSelector(EPKRegistry.VersionStepTooLarge.selector, 20_401, 90_000));
+        vm.expectRevert(abi.encodeWithSelector(EPKRegistry.VersionStepTooLarge.selector, 20_402, 90_000));
         registry.proposeRelease(address(far));
         vm.expectRevert(abi.encodeWithSelector(EPKRegistry.NoCode.selector, attacker));
         registry.proposeRelease(attacker);
@@ -711,7 +711,7 @@ contract Upgrade210To220Test is UpgradeBase {
         _upgradeTo(address(current));
 
         assertEq(_impl(), address(current));
-        assertEq(vault.vaultVersion(), 20_401);
+        assertEq(vault.vaultVersion(), 20_402);
         assertEq(vault.recovery(), recoveryKey);
         assertTrue(vault.isDestination(friend));
         assertEq(token.balanceOf(address(vault)), 1_000e18);

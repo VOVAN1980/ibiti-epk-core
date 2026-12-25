@@ -16,6 +16,7 @@ export function describeScheduledCall(data: Hex): { functionName: string; args: 
 /** Plain-language labels for the vault's timelocked functions (same wording as the Watchtower). */
 export const scheduledCallLabels: Record<string, string> = {
   addDestination: "allow payments to a new address",
+  setSpender: "allow or forbid a contract that may take tokens within a batch (e.g. an exchange)",
   setAsset: "track an asset / raise its limit",
   untrackAsset: "stop tracking an asset",
   createPolicy: "create a policy",
@@ -52,6 +53,8 @@ export type VaultEvent =
   | { kind: "evacuated"; token: Address; amount: bigint; to: Address; by: Address }
   | { kind: "cold-wallet"; coldWallet: Address }
   | { kind: "evacuator"; evacuator: Address }
+  | { kind: "session-manager"; manager: Address }
+  | { kind: "co-signer"; coSigner: Address }
   | { kind: "admin"; previous: Address; current: Address }
   | { kind: "recovery"; recovery: Address }
   | { kind: "guardian"; guardian: Address; enabled: boolean }
@@ -114,6 +117,12 @@ export function watchVault(
             break;
           case "EvacuatorSet":
             onEvent({ kind: "evacuator", evacuator: a.evacuator as Address });
+            break;
+          case "SessionManagerSet":
+            onEvent({ kind: "session-manager", manager: a.manager as Address });
+            break;
+          case "CoSignerSet":
+            onEvent({ kind: "co-signer", coSigner: a.coSigner as Address });
             break;
           case "AdminChanged":
             onEvent({ kind: "admin", previous: a.previousAdmin as Address, current: a.newAdmin as Address });

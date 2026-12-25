@@ -142,6 +142,19 @@ export const dexGuardAbi = [
   },
   {
     "type": "function",
+    "name": "RULES",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "afterBatch",
     "inputs": [
       {
@@ -556,6 +569,17 @@ export const dexGuardAbi = [
         "name": "required",
         "type": "int256",
         "internalType": "int256"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "BuysBackWhatItSold",
+    "inputs": [
+      {
+        "name": "asset",
+        "type": "address",
+        "internalType": "address"
       }
     ]
   },
