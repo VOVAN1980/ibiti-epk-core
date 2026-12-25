@@ -1063,12 +1063,17 @@ class RoundTheClock(unittest.TestCase):
 
     def test_what_is_due_is_done_even_when_no_events_can_be_read(self):
         chain = FakeChain()
-        t = self.tower(chain)
+        t = self.tower(chain, confirmSeconds=0.5)  # two seconds in all for one transaction: time enough also on a slow machine
         op = chain.schedule()
-        chain.mining = False
+
+        def takes_nothing(m, p):
+            if m == "eth_sendRawTransaction":
+                raise OSError("node error: busy")
+        for u in chain.urls:
+            chain.broken[u] = takes_nothing
         t.poll()
         self.assertIn(op, chain.waiting())
-        chain.mining = True
+        self.assertEqual((chain.sent, chain.mempool), ([], {}))  # nothing is under way: only another try can stop it
 
         def no_logs(m, p):
             if m == "eth_getLogs":
